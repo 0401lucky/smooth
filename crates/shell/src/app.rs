@@ -1875,8 +1875,8 @@ impl App {
         let asked = u.stage == Stage::Looking;
         u.stage = Stage::Rest;
         match a {
-            Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
+            Answer::Newest(r) => u.record(Some(r), util::local_now()),
+            Answer::Nothing => u.record(None, util::local_now()),
             Answer::Silence => {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());

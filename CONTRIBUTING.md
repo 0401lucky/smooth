@@ -13,6 +13,17 @@ target\fast\smooth.exe --try                   beside your taskbar, no keys take
 
 Please use `--try` while working. If you do hide the taskbar and something goes wrong, `smooth --restore` brings it back.
 
+## Building on GitHub
+
+For a Windows x64 build without a local toolchain, open [Actions → ci](https://github.com/0401lucky/smooth/actions/workflows/ci.yml).
+Pull requests and pushes to `main` run it automatically when Actions is enabled. A maintainer can also choose **Run workflow** and select a branch.
+Sign in, open the successful run for the commit you want and download **Artifacts → smooth-x64**. Unzip it to get `smooth.exe`.
+This builds a preview; it does not create a tag or a Release. CI builds the distributed EXE with a static MSVC runtime and checks that
+it has no Visual C++ redistributable DLL imports. It also executes the Chinese and English command help with isolated settings.
+
+首次在 fork 使用时，如果 **Actions** 页提示尚未启用工作流，需由维护者先启用。手动的 **Run workflow** 按钮要等包含
+`workflow_dispatch` 的 `ci.yml` 合入默认分支后才会出现。仅下载预览包无需发布版本。
+
 ## Before you send a change
 
 ```
@@ -35,13 +46,20 @@ cargo test --workspace
 
 ## Making a release
 
-1. Write a section `## x.y.z` at the top of [CHANGELOG.md](CHANGELOG.md). It is the text of the release and what people read before they update.
-   Use headings, lists and plain sentences; the program shows nothing else.
-2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.
-3. Commit, then `git tag vx.y.z` and `git push origin main vx.y.z`.
+Releases belong to [0401lucky/smooth](https://github.com/0401lucky/smooth/releases). Unlike CI artifacts, a published Release keeps the program available
+to everyone and makes it eligible for in-app updates. The tag workflow prepares a **draft**; a maintainer decides when to publish it.
 
-[The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Smooth offers the new version within six hours,
-so try the build before the tag. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
+1. Choose a new, higher `X.Y.Z` version. Write its notes under `## X.Y.Z` at the top of [CHANGELOG.md](CHANGELOG.md), set the same workspace
+   version in `Cargo.toml`, and run `cargo check` to update `Cargo.lock`. Have these changes reviewed and included on the fork's default branch before tagging.
+2. Test the CI build from that exact commit. When ready, create a `vX.Y.Z` tag on it and push **only that tag** to `0401lucky/smooth`
+   (use `git tag vX.Y.Z <tested-commit>` then `git push origin vX.Y.Z`, substituting the real version and commit; check that `origin` is your fork).
+3. Wait for the [release workflow](https://github.com/0401lucky/smooth/actions/workflows/release.yml) to succeed. Open the draft under **Releases**,
+   check the version, notes and **Assets → smooth.exe**, and keep the asset name unchanged. Publish it as the latest stable release when ready.
+
+维护者：日常试用只需运行 **ci**。准备正式发布时，推送与项目版本号一致的标签（格式为 `vX.Y.Z`），成功后在 **Releases** 检查草稿中的
+`smooth.exe`，确认无误再发布为最新稳定版。草稿、预发布版及不高于当前版本的版本均不会作为程序内更新提供。
+
+Do not reuse a version tag or replace a published asset. To correct an already published build, ship a higher version: clients do not downgrade.
 
 ## Reporting a problem
 

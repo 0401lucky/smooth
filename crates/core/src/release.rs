@@ -4,7 +4,15 @@ use serde_json::Value;
 use std::fmt;
 
 /// Where releases come from.
-pub const REPO: &str = "fursonek/smooth";
+pub const REPO: &str = "0401lucky/smooth";
+/// The path accepted by GitHub's REST API (and `gh api`, when signed in).
+pub fn latest_path() -> String {
+    format!("repos/{REPO}/releases/latest")
+}
+/// Notifications and rollback messages belong to this update channel, not the original program.
+pub fn memory_name() -> String {
+    format!("update-{}.json", REPO.replace('/', "-"))
+}
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -59,8 +67,14 @@ pub fn read(json: &str) -> Option<Release> {
     }
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
     let digest = text(file, "digest").to_lowercase();
+    let tag = v.get("tag_name")?.as_str()?;
+    let version = Version::parse(tag)?;
+    // This feed uses exactly the tag spelling allowed by the release workflow.
+    if tag != format!("v{version}") {
+        return None;
+    }
     let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
+        version,
         notes: notes(&text(&v, "body")),
         url: text(file, "browser_download_url"),
         api: text(file, "url"),
@@ -68,9 +82,10 @@ pub fn read(json: &str) -> Option<Release> {
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+    // Only the binary and release page for this tag, and a single GitHub asset ID in this fork.
+    let root = format!("https://github.com/{REPO}/releases");
+    let id = r.api.strip_prefix(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))?;
+    let ours = r.url == format!("{root}/download/{tag}/{FILE}") && r.page == format!("{root}/tag/{tag}") && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
 }
@@ -114,7 +129,7 @@ fn plain(s: &str) -> String {
     out.replace("**", "").replace('`', "").trim().chars().take(400).collect()
 }
 
-/// Kept in `update.json`.
+/// The update history for the running channel.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memory {
@@ -155,18 +170,23 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/fursonek/smooth/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/0401lucky/smooth/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
                 "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/fursonek/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe",
+                "url": "https://api.github.com/repos/0401lucky/smooth/releases/assets/1",
+                "browser_download_url": "https://github.com/0401lucky/smooth/releases/download/v0.3.0/smooth.exe",
             }],
         });
         change(&mut v);
         read(&v.to_string())
     }
 
+    #[test]
+    fn the_fork_has_its_own_feed_and_update_history() {
+        assert_eq!(latest_path(), "repos/0401lucky/smooth/releases/latest");
+        assert_eq!(memory_name(), "update-0401lucky-smooth.json");
+    }
     #[test]
     fn versions() {
         let v = |s| Version::parse(s);
@@ -187,14 +207,48 @@ mod tests {
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
+        assert_eq!(answer(|v| v["draft"] = true.into()), None);
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/0401lucky/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/0401lucky/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+    }
+    #[test]
+    fn only_canonical_workflow_tags_are_offered() {
+        let offer = |tag: &str| {
+            answer(|v| {
+                let root = format!("https://github.com/{REPO}/releases");
+                v["tag_name"] = tag.into();
+                v["html_url"] = format!("{root}/tag/{tag}").into();
+                v["assets"][0]["browser_download_url"] = format!("{root}/download/{tag}/{FILE}").into();
+            })
+        };
+        assert_eq!(offer("v1.10.2").unwrap().version, Version(1, 10, 2));
+        for tag in ["1.10.2", "vv1.10.2", "v01.10.2", "v1.010.2", "v1.10.02"] {
+            assert!(offer(tag).is_none(), "{tag}");
+        }
+        // Saved versions are unprefixed and must keep working.
+        assert_eq!(Version::parse("1.10.2"), Some(Version(1, 10, 2)));
+    }
+    #[test]
+    fn the_asset_and_page_must_belong_to_this_fork_and_tag() {
+        for field in ["html_url", "url", "browser_download_url"] {
+            assert_eq!(
+                answer(|v| {
+                    let url = if field == "html_url" { &mut v[field] } else { &mut v["assets"][0][field] };
+                    *url = url.as_str().unwrap().replace(REPO, "fursonek/smooth").into();
+                }),
+                None,
+                "{field}"
+            );
+        }
+        assert_eq!(answer(|v| v["tag_name"] = "v0.3.1".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["url"] = format!("https://api.github.com/repos/{REPO}/releases/assets/").into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("https://github.com/{REPO}/releases/download/v0.3.0/checksum.txt").into()), None);
     }
     #[test]
     fn told_once() {

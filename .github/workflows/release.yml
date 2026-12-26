@@ -1,32 +1,95 @@
-name: release
+name: Draft Windows release
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
+  build:
+    # Only a maintainer's newly pushed tag in this fork can stage a release.
+    if: github.repository == '0401lucky/smooth' && github.event.created && !github.event.deleted
+    uses: ./.github/workflows/windows-build.yml
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - name: The tag, the program and the changelog agree
+      # No checkout or execution of the EXE in the job that can write releases.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: package
+      - name: Verify the tested bytes and prepare the draft with smooth.exe attached
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
-          v="${TAG#v}"
-          grep -qx "version = \"$v\"" Cargo.toml
-          awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md
-      - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
-      - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-      # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+          set -euo pipefail
+          fail() { echo "Release not staged: $*" >&2; exit 1; }
+          repo="$GITHUB_REPOSITORY"
+          api="repos/$repo"
+          exe=package/smooth.exe
+          number='(0|[1-9][0-9]*)'
+          [[ "$TAG" =~ ^v${number}\.${number}\.${number}$ && "$TAG" == "v$VERSION" ]] ||
+            fail "tag must be vX.Y.Z and match the tested executable"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            fail "missing build provenance"
+          [[ -f "$exe" && ! -L "$exe" ]] || fail "missing smooth.exe"
+          size=$(stat -c %s "$exe")
+          (( size > 0 && size <= 64 * 1024 * 1024 )) || fail "invalid update size"
+          printf '%s  %s\n' "$SHA256" "$exe" | sha256sum --check --strict
+
+          # Pin the notes to the same commit, not the moving head of the branch.
+          [[ "$(gh api "$api/commits/tags/$TAG" --jq .sha)" == "$COMMIT" ]] ||
+            fail "tag no longer points to the tested commit"
+          base=$(gh api "$api/commits/heads/$BRANCH" --jq .sha)
+          [[ "$(gh api "$api/compare/$COMMIT...$base?per_page=1" --jq .merge_base_commit.sha)" == "$COMMIT" ]] ||
+            fail "tagged commit must be on the fork's default branch"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "$api/contents/CHANGELOG.md?ref=$COMMIT" > changelog.md
+          awk -v header="## $VERSION" '
+            { sub(/\r$/, "") }
+            /^## / { if (seen || $0 != header) exit; seen=1; next }
+            seen { print }
+          ' changelog.md > notes.md
+          grep -q '[^[:space:]]' notes.md || fail "expected a non-empty first CHANGELOG section for $VERSION"
+
+          # GraphQL finds both published releases and drafts by pending tag name.
+          # Never replace an existing asset. A retry may verify an identical draft.
+          id=$(gh api graphql -f owner="${repo%/*}" -f name="${repo#*/}" -f tag="$TAG" \
+            -f query='query($owner:String!, $name:String!, $tag:String!) { repository(owner:$owner, name:$name) { release(tagName:$tag) { databaseId } } }' \
+            --jq '.data.repository.release.databaseId // 0')
+          if [[ "$id" == 0 ]]; then
+            gh release create "$TAG" "$exe" --repo "$repo" --verify-tag --draft \
+              --title "Smooth $VERSION" --notes-file notes.md
+          fi
+          # Validate the Release asset (not the Actions ZIP) against the raw EXE.
+          # Draft visibility/digest propagation may lag briefly after uploading.
+          for delay in 0 2 5; do
+            sleep "$delay"
+            if gh release view "$TAG" --repo "$repo" --json isDraft,tagName,assets |
+              jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" --argjson size "$size" '
+                .isDraft and .tagName == $tag and
+                ([.assets[] | select(.name == "smooth.exe")] |
+                 length == 1 and (.[0] | .state == "uploaded" and .size == $size and .digest == $digest))
+              ' >/dev/null; then
+              echo "Draft $TAG verified. Review its notes and smooth.exe in GitHub Releases before publishing."
+              exit 0
+            fi
+          done
+          fail "no matching, complete draft; inspect Releases (nothing is overwritten or published)"
