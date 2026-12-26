@@ -36,6 +36,11 @@ fn numeric_text(s: &str) -> String {
 }
 
 fn time(tok: &str) -> Option<i64> {
+    // In fullwidth input only an explicit colon signals a clock. Keep versions/prices such as
+    // “３．１４” in the title; the existing ASCII “12.00” / “3pm” grammar still works.
+    if !tok.is_ascii() && !tok.contains([':', '：']) {
+        return None;
+    }
     let t = numeric_text(tok);
     let (body, pm) = if let Some(b) = t.strip_suffix("pm") {
         (b.to_string(), Some(true))
@@ -239,7 +244,7 @@ mod tests {
         for q in ["明天15：00开会：Ａ３", "明天１５：００开会：Ａ３", "明天 １５：００ 开会：Ａ３", "明天 15:00 开会：Ａ３"] {
             assert_eq!(parse(q, today), Some(Entry { day: today.add(1), minutes: Some(900), title: "开会：Ａ３".into() }), "{q}");
         }
-        for title in ["配置项：Ａ１", "明天２５：００开会", "今天的报告：１５"] {
+        for title in ["配置项：Ａ１", "明天２５：００开会", "今天的报告：１５", "版本 ３．１４ 发布", "预算 ３.１４ 元"] {
             assert_eq!(parse(title, today), Some(Entry { day: today, minutes: None, title: title.into() }));
         }
     }
