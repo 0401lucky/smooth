@@ -5,6 +5,13 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.5.0
 
+### 简体中文 fork 版本
+
+- 新增简体中文界面，覆盖任务栏、快捷设置、设置及相关操作提示；保留原有语言。可在设置中选择简体中文。
+- 可以在本仓库的 GitHub Releases 下载 Windows x64 `smooth.exe`；程序内更新也使用本仓库的发布渠道。
+- 本版基于 [fursonek/smooth](https://github.com/fursonek/smooth)，中文翻译参考 [niufox 的上游翻译贡献](https://github.com/fursonek/smooth/pull/484)。
+  原作更新内容保留如下，源代码见 [0401lucky/smooth](https://github.com/0401lucky/smooth)。
+
 ### New
 
 - Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings → Bar → Tray

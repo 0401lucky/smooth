@@ -2,19 +2,31 @@ name: Draft Windows release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable version tag (vX.Y.Z, matching Cargo.toml and CHANGELOG.md on main)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build:
-    # Only a maintainer's newly pushed tag in this fork can stage a release.
-    if: github.repository == '0401lucky/smooth' && github.event.created && !github.event.deleted
+    # Only this fork's new tags or explicit maintainer dispatch from main.
+    if: >-
+      github.repository == '0401lucky/smooth' &&
+      ((github.event_name == 'push' && github.event.created && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        github.event.repository.default_branch == 'main'))
     uses: ./.github/workflows/windows-build.yml
+    with:
+      release_build: true
 
   draft:
     needs: build
@@ -33,7 +45,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           BRANCH: ${{ github.event.repository.default_branch }}
           COMMIT: ${{ needs.build.outputs.commit }}
           VERSION: ${{ needs.build.outputs.version }}
@@ -41,25 +53,61 @@ jobs:
         run: |
           set -euo pipefail
           fail() { echo "Release not staged: $*" >&2; exit 1; }
-          repo="$GITHUB_REPOSITORY"
+          repo=0401lucky/smooth
+          [[ "$GITHUB_REPOSITORY" == "$repo" ]] || fail "wrong repository"
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch)
+              [[ "$GITHUB_REF" == refs/heads/main && "$BRANCH" == main ]] || fail "dispatch must use main"
+              ;;
+            push)
+              [[ "$GITHUB_REF" == "refs/tags/$TAG" ]] || fail "wrong event tag"
+              ;;
+            *) fail "unsupported event" ;;
+          esac
           api="repos/$repo"
           exe=package/smooth.exe
           number='(0|[1-9][0-9]*)'
           [[ "$TAG" =~ ^v${number}\.${number}\.${number}$ && "$TAG" == "v$VERSION" ]] ||
             fail "tag must be vX.Y.Z and match the tested executable"
-          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$SHA256" =~ ^[0-9a-f]{64}$ ]] ||
-            fail "missing build provenance"
+          # The in-app updater stores each component as u32. Check lengths first
+          # so Bash arithmetic cannot overflow on a very long version component.
+          IFS=. read -r major minor patch <<< "$VERSION"
+          for component in "$major" "$minor" "$patch"; do
+            (( ${#component} <= 10 )) && (( 10#$component <= 4294967295 )) ||
+              fail "version component exceeds the updater's range"
+          done
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$SHA256" =~ ^[0-9a-f]{64}$ && "$COMMIT" == "$GITHUB_SHA" ]] ||
+            fail "build provenance must match the event commit"
           [[ -f "$exe" && ! -L "$exe" ]] || fail "missing smooth.exe"
           size=$(stat -c %s "$exe")
           (( size > 0 && size <= 64 * 1024 * 1024 )) || fail "invalid update size"
           printf '%s  %s\n' "$SHA256" "$exe" | sha256sum --check --strict
 
           # Pin the notes to the same commit, not the moving head of the branch.
-          [[ "$(gh api "$api/commits/tags/$TAG" --jq .sha)" == "$COMMIT" ]] ||
-            fail "tag no longer points to the tested commit"
-          base=$(gh api "$api/commits/heads/$BRANCH" --jq .sha)
-          [[ "$(gh api "$api/compare/$COMMIT...$base?per_page=1" --jq .merge_base_commit.sha)" == "$COMMIT" ]] ||
-            fail "tagged commit must be on the fork's default branch"
+          verify_branch() {
+            local base
+            base=$(gh api "$api/commits/heads/$BRANCH" --jq .sha) || fail "cannot read default branch"
+            [[ "$base" =~ ^[0-9a-f]{40}$ ]] || fail "invalid branch commit"
+            [[ "$(gh api "$api/compare/$COMMIT...$base?per_page=1" --jq .merge_base_commit.sha)" == "$COMMIT" ]] ||
+              fail "tested commit must be on the fork's default branch"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$base" != "$COMMIT" ]]; then
+              fail "main moved since dispatch; select the current tested commit"
+            fi
+          }
+          verify_branch
+          # A successful empty matching-refs result means the exact tag is absent.
+          # Do not treat arbitrary API/auth failures as absence or accept a prefix match.
+          tag_count=$(gh api "$api/git/matching-refs/tags/$TAG" |
+            jq -er --arg ref "refs/tags/$TAG" '[.[] | select(.ref == $ref)] | length')
+          verify_tag() {
+            [[ "$(gh api "$api/commits/tags/$TAG" --jq .sha)" == "$COMMIT" ]] ||
+              fail "tag does not point to the tested commit"
+          }
+          case "$tag_count" in
+            1) verify_tag ;;
+            0) [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail "event tag no longer exists" ;;
+            *) fail "unexpected tag lookup result" ;;
+          esac
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "$api/contents/CHANGELOG.md?ref=$COMMIT" > changelog.md
           awk -v header="## $VERSION" '
@@ -71,23 +119,48 @@ jobs:
 
           # GraphQL finds both published releases and drafts by pending tag name.
           # Never replace an existing asset. A retry may verify an identical draft.
-          id=$(gh api graphql -f owner="${repo%/*}" -f name="${repo#*/}" -f tag="$TAG" \
-            -f query='query($owner:String!, $name:String!, $tag:String!) { repository(owner:$owner, name:$name) { release(tagName:$tag) { databaseId } } }' \
-            --jq '.data.repository.release.databaseId // 0')
+          find_release() {
+            gh api graphql -f owner="${repo%/*}" -f name="${repo#*/}" -f tag="$TAG" \
+              -f query='query($owner:String!, $name:String!, $tag:String!) { repository(owner:$owner, name:$name) { release(tagName:$tag) { databaseId } } }' |
+              jq -er 'if .errors or (.data.repository | type) != "object" then error("release lookup failed")
+                      else .data.repository.release.databaseId // 0 end'
+          }
+          id=$(find_release)
+          [[ "$id" =~ ^(0|[1-9][0-9]*)$ ]] || fail "invalid release lookup result"
+          if [[ "$tag_count" == 0 ]]; then
+            [[ "$id" == 0 ]] || fail "existing release without its tag; inspect Releases"
+            # Create only after the native build, provenance, version, notes and branch
+            # pass. A workflow token's tag push does not trigger another workflow;
+            # this same job proceeds to the draft. Never force-update a tag.
+            verify_branch
+            [[ "$(find_release)" == 0 ]] || fail "release appeared without the expected tag"
+            if ! gh api --method POST "$api/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" >/dev/null; then
+              # Another maintainer or an interrupted response may have created it.
+              # Only an exact, already existing tag can proceed.
+              verify_tag
+            fi
+          fi
+          verify_tag
+          verify_branch
+          id=$(find_release)
+          [[ "$id" =~ ^(0|[1-9][0-9]*)$ ]] || fail "invalid release lookup result"
           if [[ "$id" == 0 ]]; then
-            gh release create "$TAG" "$exe" --repo "$repo" --verify-tag --draft \
+            gh release create "$TAG" "$exe" --repo "$repo" --verify-tag --draft --target "$COMMIT" \
               --title "Smooth $VERSION" --notes-file notes.md
           fi
           # Validate the Release asset (not the Actions ZIP) against the raw EXE.
           # Draft visibility/digest propagation may lag briefly after uploading.
           for delay in 0 2 5; do
             sleep "$delay"
-            if gh release view "$TAG" --repo "$repo" --json isDraft,tagName,assets |
-              jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" --argjson size "$size" '
-                .isDraft and .tagName == $tag and
+            if gh release view "$TAG" --repo "$repo" --json isDraft,isPrerelease,tagName,assets,name,body |
+              jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" --argjson size "$size" \
+                --arg title "Smooth $VERSION" --rawfile notes notes.md '
+                .isDraft and (.isPrerelease | not) and .tagName == $tag and
+                .name == $title and .body == $notes and
                 ([.assets[] | select(.name == "smooth.exe")] |
                  length == 1 and (.[0] | .state == "uploaded" and .size == $size and .digest == $digest))
               ' >/dev/null; then
+              verify_tag
               echo "Draft $TAG verified. Review its notes and smooth.exe in GitHub Releases before publishing."
               exit 0
             fi
