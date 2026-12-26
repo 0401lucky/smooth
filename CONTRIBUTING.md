@@ -18,7 +18,8 @@ Please use `--try` while working. If you do hide the taskbar and something goes 
 For a Windows x64 build without a local toolchain, open [Actions → ci](https://github.com/0401lucky/smooth/actions/workflows/ci.yml).
 Pull requests and pushes to `main` run it automatically when Actions is enabled. A maintainer can also choose **Run workflow** and select a branch.
 Sign in, open the successful run for the commit you want and download **Artifacts → smooth-x64**. Unzip it to get `smooth.exe`.
-This builds a preview; it does not create a tag or a Release.
+This builds a preview; it does not create a tag or a Release. CI builds the distributed EXE with a static MSVC runtime and checks that
+it has no Visual C++ redistributable DLL imports. It also executes the Chinese and English command help with isolated settings.
 
 首次在 fork 使用时，如果 **Actions** 页提示尚未启用工作流，需由维护者先启用。手动的 **Run workflow** 按钮要等包含
 `workflow_dispatch` 的 `ci.yml` 合入默认分支后才会出现。仅下载预览包无需发布版本。

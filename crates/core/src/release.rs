@@ -68,8 +68,13 @@ pub fn read(json: &str) -> Option<Release> {
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
     let digest = text(file, "digest").to_lowercase();
     let tag = v.get("tag_name")?.as_str()?;
+    let version = Version::parse(tag)?;
+    // This feed uses exactly the tag spelling allowed by the release workflow.
+    if tag != format!("v{version}") {
+        return None;
+    }
     let r = Release {
-        version: Version::parse(tag)?,
+        version,
         notes: notes(&text(&v, "body")),
         url: text(file, "browser_download_url"),
         api: text(file, "url"),
@@ -211,6 +216,23 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/0401lucky/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/0401lucky/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+    }
+    #[test]
+    fn only_canonical_workflow_tags_are_offered() {
+        let offer = |tag: &str| {
+            answer(|v| {
+                let root = format!("https://github.com/{REPO}/releases");
+                v["tag_name"] = tag.into();
+                v["html_url"] = format!("{root}/tag/{tag}").into();
+                v["assets"][0]["browser_download_url"] = format!("{root}/download/{tag}/{FILE}").into();
+            })
+        };
+        assert_eq!(offer("v1.10.2").unwrap().version, Version(1, 10, 2));
+        for tag in ["1.10.2", "vv1.10.2", "v01.10.2", "v1.010.2", "v1.10.02"] {
+            assert!(offer(tag).is_none(), "{tag}");
+        }
+        // Saved versions are unprefixed and must keep working.
+        assert_eq!(Version::parse("1.10.2"), Some(Version(1, 10, 2)));
     }
     #[test]
     fn the_asset_and_page_must_belong_to_this_fork_and_tag() {
