@@ -15,9 +15,12 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 这个分支的简体中文内置在 Smooth 中，不需要另外安装语言包。在 **Settings → General → Language**（设置 → 常规 → 语言）选择 **简体中文**，
 也可以保留 **Automatic**，让 Smooth 跟随 Windows 的简体中文显示语言。应用名、无线网络名、设备名以及通知、剪贴板、日历等外部内容保持原样。
 
-试用时请先退出正在运行的旧版本，在 Windows 11 x64 上运行这份构建的 `smooth.exe --try`。你可以从本 fork 的 PR 构建工件
-`smooth-x64` 取得它（需要该 PR 的 Windows 构建成功），也可以按照 [构建说明](CONTRIBUTING.md#building) 从此分支编译；
-下方上游 Release 的旧程序不包含本分支的改动。设置里的更新仍指向上游，主动安装上游版本可能会替换这份构建。
+**下载：** 在[本 fork 的 Releases](https://github.com/0401lucky/smooth/releases) 中，展开最新稳定版的 **Assets**，下载 `smooth.exe`。
+如果还没有公开的稳定版，可以登录 GitHub，从[本 fork 的 CI](https://github.com/0401lucky/smooth/actions/workflows/ci.yml) 中选中所需分支上成功的构建，
+在 **Artifacts** 下载并解压 `smooth-x64`。这是有保留期限的预览构建，不是正式版。
+
+先退出正在运行的旧版本，再在 Windows 11 x64 上运行 `.\smooth.exe --try`。这个版本只从 `0401lucky/smooth` 检查更新；
+使用原版或仍指向上游的旧构建时，需要先手动换成本 fork 的程序。维护者可[在云端构建和发布](CONTRIBUTING.md#making-a-release)。
 
 ## What it does
 
@@ -109,7 +112,8 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Download `smooth.exe` from the **Assets** of [this fork's latest stable release](https://github.com/0401lucky/smooth/releases/latest).
+If no stable release has been published yet, use a [CI build](CONTRIBUTING.md#building-on-github) instead. It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -153,7 +157,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [this fork on GitHub](https://github.com/0401lucky/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |

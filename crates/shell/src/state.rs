@@ -291,6 +291,12 @@ pub enum Stage {
     Failed(String),
 }
 impl Update {
+    /// A successful check replaces, rather than extends, the previous offer. A withdrawn release
+    /// (or one missing a usable asset) must no longer be offered even while Smooth stays open.
+    pub fn record(&mut self, release: Option<Release>, checked: i64) {
+        self.release = release;
+        self.looked = Some(checked);
+    }
     /// A version newer than this one.
     pub fn newer(&self) -> Option<&Release> {
         self.release.as_ref().filter(|r| r.version > Version::own())
@@ -648,6 +654,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_missing_or_unusable_release_clears_the_previous_offer() {
+        let mut u = Update::default();
+        let r = Release { version: Version(u32::MAX, 0, 0), notes: vec![], url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
+        u.record(Some(r), 1);
+        assert!(u.newer().is_some());
+        u.record(None, 2);
+        assert!(u.release.is_none() && u.newer().is_none());
+        assert_eq!(u.looked, Some(2));
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: Default::default(), accent: None });
