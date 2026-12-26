@@ -19,8 +19,29 @@ const DAYS: [&[&str]; 7] = [
     &["sunday", "sun", "niedziela", "niedzielę", "niedziele", "nd", "周日", "周天", "星期日", "星期天"],
 ];
 
+// Match the fullwidth numeric forms commonly produced by Chinese IMEs, but only while
+// interpreting a clock/duration. The original tokens remain the source of event titles.
+fn numeric_char(c: char) -> char {
+    match c {
+        '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
+        '：' => ':',
+        '．' => '.',
+        '，' => ',',
+        _ => c,
+    }
+}
+
+fn numeric_text(s: &str) -> String {
+    s.chars().map(numeric_char).flat_map(char::to_lowercase).collect()
+}
+
 fn time(tok: &str) -> Option<i64> {
-    let t = tok.to_lowercase();
+    // In fullwidth input only an explicit colon signals a clock. Keep versions/prices such as
+    // “３．１４” in the title; the existing ASCII “12.00” / “3pm” grammar still works.
+    if !tok.is_ascii() && !tok.contains([':', '：']) {
+        return None;
+    }
+    let t = numeric_text(tok);
     let (body, pm) = if let Some(b) = t.strip_suffix("pm") {
         (b.to_string(), Some(true))
     } else if let Some(b) = t.strip_suffix("am") {
@@ -39,11 +60,16 @@ fn time(tok: &str) -> Option<i64> {
         Some(_) => return None,
         None => h,
     };
-    ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+    ((0..24).contains(&h) && (0..60).contains(&m)).then(|| h * 60 + m)
 }
 
 pub fn parse(text: &str, today: Date) -> Option<Entry> {
-    let mut day = today;
+    parse_on(text, today, today)
+}
+
+/// Relative names always refer to today; only an *unnamed* day inherits the selected calendar page.
+pub fn parse_on(text: &str, today: Date, selected: Date) -> Option<Entry> {
+    let mut day = None;
     let mut minutes = None;
     let mut words: Vec<&str> = Vec::new();
     let toks: Vec<&str> = text.split_whitespace().flat_map(chinese_date_time).filter(|t| !t.is_empty()).collect();
@@ -68,7 +94,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
                 continue;
             }
         }
-        if day == today {
+        if day.is_none() {
             let hit = match low.as_str() {
                 "today" | "dzisiaj" | "dziś" | "dzis" | "今天" => Some(today),
                 "tomorrow" | "jutro" | "明天" => Some(today.add(1)),
@@ -79,7 +105,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
                 }),
             };
             if let Some(d) = hit {
-                day = d;
+                day = Some(d);
                 drop_joiner(&mut words);
                 continue;
             }
@@ -87,7 +113,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
         words.push(raw);
     }
     let title = words.join(" ").trim_matches([',', ' ']).to_string();
-    (!title.is_empty()).then_some(Entry { title, day, minutes })
+    (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(selected), minutes })
 }
 
 // A date followed by an explicit clock time does not need spaces in Chinese.
@@ -98,7 +124,7 @@ fn chinese_date_time(tok: &str) -> [&str; 3] {
     const DATES: [&str; 19] = ["今天", "明天", "后天", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日", "星期天", "周一", "周二", "周三", "周四", "周五", "周六", "周日", "周天"];
     for d in DATES {
         if let Some(rest) = tok.strip_prefix(d) {
-            let end = rest.find(|c: char| !(c.is_ascii_digit() || c == ':')).unwrap_or(rest.len());
+            let end = rest.find(|c| !matches!(numeric_char(c), '0'..='9' | ':')).unwrap_or(rest.len());
             if time(&rest[..end]).is_some() {
                 return [d, &rest[..end], &rest[end..]];
             }
@@ -123,7 +149,7 @@ pub fn timer_command(query: &str) -> Option<i64> {
     }
     for word in ["计时器", "定时器", "计时"] {
         if let Some(rest) = q.strip_prefix(word) {
-            if rest.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+            if rest.trim_start().starts_with(|c| numeric_char(c).is_ascii_digit()) {
                 return duration(rest);
             }
         }
@@ -133,7 +159,7 @@ pub fn timer_command(query: &str) -> Option<i64> {
 
 /// `25`, `10m`, `1h 30m`, `90s`, `1:30` → seconds.
 pub fn duration(text: &str) -> Option<i64> {
-    let t = text.trim().to_lowercase();
+    let t = numeric_text(text.trim());
     if let Ok(m) = t.parse::<i64>() {
         return (1..=1440).contains(&m).then(|| m * 60);
     }
@@ -212,6 +238,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fullwidth_ime_time_is_parsed_without_normalizing_the_title() {
+        let today = Date::new(2026, 12, 26);
+        for q in ["明天15：00开会：Ａ３", "明天１５：００开会：Ａ３", "明天 １５：００ 开会：Ａ３", "明天 15:00 开会：Ａ３"] {
+            assert_eq!(parse(q, today), Some(Entry { day: today.add(1), minutes: Some(900), title: "开会：Ａ３".into() }), "{q}");
+        }
+        for title in ["配置项：Ａ１", "明天２５：００开会", "今天的报告：１５", "版本 ３．１４ 发布", "预算 ３.１４ 元"] {
+            assert_eq!(parse(title, today), Some(Entry { day: today, minutes: None, title: title.into() }));
+        }
+    }
+    #[test]
+    fn fullwidth_ime_timer_duration() {
+        for (q, secs) in [("计时 1：30", 90), ("计时器０１：３０", 90), ("计时 １０ 分钟", 600), ("定时器１小时３０分", 5400), ("计时１．５小时", 5400)] {
+            assert_eq!(timer_command(q), Some(secs), "{q}");
+        }
+        assert_eq!(duration("０１：３０"), Some(90)); // The timer panel uses duration directly.
+        for q in ["计时器设置", "计时器零分钟", "定时器Ａ２", "计时 ２５小时"] {
+            assert_eq!(timer_command(q), None, "{q}");
+        }
+    }
+    #[test]
+    fn naming_today_on_another_calendar_page() {
+        let today = Date::new(2026, 12, 26);
+        let page = today.add(2);
+        let parse_page = |q| parse_on(q, today, page).unwrap().day;
+        for q in ["今天15:00开会", "call today at 15:00", "obiad dziś 15:00"] {
+            assert_eq!(parse_page(q), today, "{q}");
+        }
+        assert_eq!(parse_page("15:00 开会"), page);
+        assert_eq!(parse_page("明天15:00开会"), today.add(1));
+    }
     #[test]
     fn durations() {
         for (s, v) in [
