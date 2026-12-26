@@ -47,17 +47,25 @@ cargo test --workspace
 ## Making a release
 
 Releases belong to [0401lucky/smooth](https://github.com/0401lucky/smooth/releases). Unlike CI artifacts, a published Release keeps the program available
-to everyone and makes it eligible for in-app updates. The tag workflow prepares a **draft**; a maintainer decides when to publish it.
+to everyone and makes it eligible for in-app updates. The release workflow prepares a **draft**; a maintainer decides when to publish it.
 
 1. Choose a new, higher `X.Y.Z` version. Write its notes under `## X.Y.Z` at the top of [CHANGELOG.md](CHANGELOG.md), set the same workspace
    version in `Cargo.toml`, and run `cargo check` to update `Cargo.lock`. Have these changes reviewed and included on the fork's default branch before tagging.
-2. Test the CI build from that exact commit. When ready, create a `vX.Y.Z` tag on it and push **only that tag** to `0401lucky/smooth`
-   (use `git tag vX.Y.Z <tested-commit>` then `git push origin vX.Y.Z`, substituting the real version and commit; check that `origin` is your fork).
-3. Wait for the [release workflow](https://github.com/0401lucky/smooth/actions/workflows/release.yml) to succeed. Open the draft under **Releases**,
+2. Test the CI build from that exact commit. On [Actions → Draft Windows release](https://github.com/0401lucky/smooth/actions/workflows/release.yml),
+   choose **Run workflow**, select `main` and enter the exact stable tag `vX.Y.Z`. This builds and tests the selected commit, verifies the version,
+   checksum and notes, then creates the tag and stages its draft. If `main` moves during the run, it stops instead of tagging a different commit.
+   Alternatively, create and push **only that tag** to `0401lucky/smooth` (`git tag vX.Y.Z <tested-commit>` then `git push origin vX.Y.Z`;
+   check that `origin` is your fork). Both paths prepare a draft, never publish it automatically.
+3. Wait for the release workflow to succeed. Open the draft under **Releases**,
    check the version, notes and **Assets → smooth.exe**, and keep the asset name unchanged. Publish it as the latest stable release when ready.
 
-维护者：日常试用只需运行 **ci**。准备正式发布时，推送与项目版本号一致的标签（格式为 `vX.Y.Z`），成功后在 **Releases** 检查草稿中的
-`smooth.exe`，确认无误再发布为最新稳定版。草稿、预发布版及不高于当前版本的版本均不会作为程序内更新提供。
+维护者：日常试用只需运行 **ci**。正式发布时，在 Actions 的 **Draft Windows release** 手动运行工作流，选择 `main` 并输入与项目版本号一致的
+标签（格式为 `vX.Y.Z`），也可以按上文直接推送标签。工作流验证 Windows 构建、版本、校验和及更新日志后才会创建标签（手动模式）和草稿。
+成功后在 **Releases** 检查草稿中的 `smooth.exe`，确认无误再发布为最新稳定版。草稿、预发布版及不高于当前版本的版本均不会作为程序内更新提供。
+
+An interrupted run may have created the tag or draft. Prefer **Re-run failed jobs** to reuse the tested artifact from the same run; the workflow never
+moves a tag or replaces an asset. An existing draft must have identical notes and the exact tested executable; if its asset is incomplete, inspect the
+draft rather than overwriting it.
 
 Do not reuse a version tag or replace a published asset. To correct an already published build, ship a higher version: clients do not downgrade.
 
