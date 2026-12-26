@@ -1,5 +1,7 @@
 //! Civil dates. Times are "local seconds": seconds since 1970-01-01 on the user's own clock.
+use crate::i18n::{language, Locale};
 use serde::{Deserialize, Serialize};
+use std::fmt::{Display, Write};
 
 pub const DAY: i64 = 86_400;
 
@@ -84,12 +86,24 @@ pub fn stamp(secs: i64) -> String {
     format!("{} {:02}{:02}{:02}", Date::of(secs).key(), s / 3600, s / 60 % 60, s % 60)
 }
 
+// The translator can put a unit or a day period on either side of the number.
+fn with_value(out: &mut String, pattern: &str, value: impl Display) {
+    let (before, after) = pattern.split_once("{}").unwrap_or(("", pattern));
+    write!(out, "{before}{value}{after}").expect("writing to a String");
+}
+
 pub fn clock(minutes: i64, h24: bool) -> String {
+    clock_in(language(), minutes, h24)
+}
+fn clock_in(locale: Locale, minutes: i64, h24: bool) -> String {
     let (h, m) = (minutes / 60 % 24, minutes % 60);
     if h24 {
         format!("{h}:{m:02}")
     } else {
-        format!("{}:{m:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" })
+        let hour = if h % 12 == 0 { 12 } else { h % 12 };
+        let mut out = String::new();
+        with_value(&mut out, if h < 12 { locale.tr("{} AM") } else { locale.tr("{} PM") }, format_args!("{hour}:{m:02}"));
+        out
     }
 }
 
@@ -105,25 +119,40 @@ pub fn countdown(secs: i64) -> String {
 
 /// `4h 13m`, `8m`, `20s`.
 pub fn span(secs: i64) -> String {
-    if (1..60).contains(&secs) {
-        return format!("{secs}s");
-    }
-    let m = (secs.max(0) + 30) / 60;
-    if m >= 1440 {
-        format!("{}d {}h", m / 1440, m / 60 % 24)
-    } else if m >= 60 {
-        format!("{}h {}m", m / 60, m % 60)
-    } else {
-        format!("{m}m")
-    }
+    duration_in(language(), secs, false)
 }
 
 /// The same without rounding, for what somebody has asked for: `1m 30s`.
 pub fn exact(secs: i64) -> String {
+    duration_in(language(), secs, true)
+}
+
+fn duration_in(locale: Locale, secs: i64, exact: bool) -> String {
+    let mut out = String::with_capacity(24);
+    let mut unit = |value, key| {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        with_value(&mut out, key, value);
+    };
+    let m = secs.max(0).saturating_add(30) / 60;
     match secs {
-        61..3600 if secs % 60 != 0 => format!("{}m {}s", secs / 60, secs % 60),
-        _ => span(secs),
+        1..60 => unit(secs, locale.tr("{}s")),
+        60..3600 if exact && secs % 60 != 0 => {
+            unit(secs / 60, locale.tr("{}m"));
+            unit(secs % 60, locale.tr("{}s"));
+        }
+        _ if m >= 1440 => {
+            unit(m / 1440, locale.tr("{}d"));
+            unit(m / 60 % 24, locale.tr("{}h"));
+        }
+        _ if m >= 60 => {
+            unit(m / 60, locale.tr("{}h"));
+            unit(m % 60, locale.tr("{}m"));
+        }
+        _ => unit(m, locale.tr("{}m")),
     }
+    out
 }
 
 #[cfg(test)]
@@ -139,6 +168,16 @@ mod tests {
         assert_eq!(Date::new(2026, 12, 24).week_start(false), Date::new(2026, 12, 20));
         assert_eq!(Date::new(2026, 1, 31).add_months(1), Date::new(2026, 2, 28));
         assert_eq!(Date::new(2026, 1, 15).add_months(-1), Date::new(2025, 12, 15));
+    }
+    #[test]
+    fn localized_clock_and_duration() {
+        assert_eq!(clock_in(Locale::ZhCn, 0, false), "上午 12:00");
+        assert_eq!(clock_in(Locale::ZhCn, 13 * 60 + 5, false), "下午 1:05");
+        assert_eq!(clock_in(Locale::ZhCn, 13 * 60 + 5, true), "13:05");
+        assert_eq!(duration_in(Locale::ZhCn, 4 * 3600 + 13 * 60, false), "4小时 13分");
+        assert_eq!(duration_in(Locale::ZhCn, 90, true), "1分 30秒");
+        assert_eq!(duration_in(Locale::ZhCn, 86400, false), "1天 0小时");
+        assert_eq!(duration_in(Locale::Pl, 90, true), "1m 30s");
     }
     #[test]
     fn formats() {

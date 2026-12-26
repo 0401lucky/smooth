@@ -27,7 +27,10 @@ cargo test --workspace
 - Anything near the taskbar must survive `taskkill /F` at any moment.
 - `unsafe` stays in `platform`, `compose` and the few window files of `shell`, close to the call that needs it.
 - Texts of the interface go through `tr("…")`. English is the key; Polish is in `crates/core/src/pl.txt`, one line each. Another language is
-  one more such file.
+  one more such file. Simplified Chinese is in `crates/core/src/zh-CN.txt`. Keep English keys and placeholders intact;
+  never translate app names, device names, SSIDs or user content. To inspect the quick settings in Chinese, run
+  `smooth --render quick quick-zh.png zh-CN` (add `light` for the light theme).
+  The Chinese catalogue builds on [niufox’s translation for upstream Smooth](https://github.com/fursonek/smooth/pull/484).
 - New dependencies need a reason. There are few on purpose.
 
 ## Making a release
