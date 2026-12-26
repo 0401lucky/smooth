@@ -27,17 +27,31 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
 
-const HELP: &str = "smooth [option]
-  (nothing)     start, or open the settings of the running copy
-  --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
-  --quit        end the running copy
-  --restore     bring the Windows taskbar back
-  --install     copy to your programs, with a shortcut
-  --uninstall   remove that copy
-  --version";
+fn help() -> String {
+    use smooth_core::i18n::tr;
+    let mut text = format!("smooth [{}]\n", tr("option"));
+    let options = [
+        (tr("(nothing)"), tr("start, or open the settings of the running copy")),
+        ("--try", tr("start beside the Windows taskbar: nothing is hidden, no keys are taken")),
+        ("--quit", tr("end the running copy")),
+        ("--restore", tr("bring the Windows taskbar back")),
+        ("--install", tr("copy to your programs, with a shortcut")),
+        ("--uninstall", tr("remove that copy")),
+    ];
+    for (flag, description) in options {
+        text += &format!("  {flag:<14}{description}\n");
+    }
+    text += "  --version";
+    text
+}
 
 /// How long to wait for Explorer where there is nothing else to do.
 const PATIENCE: Duration = Duration::from_secs(2);
+
+fn command_language() {
+    let choice = smooth_core::config::Lang::read(&app::file("config.toml"));
+    smooth_core::i18n::set_language(choice.resolve(util::display_language()));
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,7 +68,6 @@ fn main() {
         }
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    smooth_core::i18n::set_polish(util::system_look().polish);
     match first {
         "" | "--try" => run(first == "--try"),
         "--render" => {
@@ -74,13 +87,19 @@ fn main() {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
-        "--install" => end(install::install()),
-        "--uninstall" => end(install::uninstall()),
+        "--install" | "--uninstall" => {
+            command_language();
+            end(if first == "--install" { install::install() } else { install::uninstall() });
+        }
         "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
-        "--help" | "-h" | "/?" => println!("{HELP}"),
+        "--help" | "-h" | "/?" => {
+            command_language();
+            println!("{}", help());
+        }
         other => {
-            eprintln!("unknown option: {other}\n{HELP}");
+            command_language();
+            eprintln!("{}\n{}", smooth_core::i18n::tr("unknown option: {}").replace("{}", other), help());
             std::process::exit(2);
         }
     }

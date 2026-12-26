@@ -10,6 +10,15 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
+## 简体中文
+
+这个分支的简体中文内置在 Smooth 中，不需要另外安装语言包。在 **Settings → General → Language**（设置 → 常规 → 语言）选择 **简体中文**，
+也可以保留 **Automatic**，让 Smooth 跟随 Windows 的简体中文显示语言。应用名、无线网络名、设备名以及通知、剪贴板、日历等外部内容保持原样。
+
+试用时请先退出正在运行的旧版本，在 Windows 11 x64 上运行这份构建的 `smooth.exe --try`。你可以从本 fork 的 PR 构建工件
+`smooth-x64` 取得它（需要该 PR 的 Windows 构建成功），也可以按照 [构建说明](CONTRIBUTING.md#building) 从此分支编译；
+下方上游 Release 的旧程序不包含本分支的改动。设置里的更新仍指向上游，主动安装上游版本可能会替换这份构建。
+
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
@@ -61,7 +70,7 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
+Colours follow the wallpaper. There is a dark and a light theme, English, Polish and Simplified Chinese, keyboard control everywhere, names
 and values for screen readers, and no movement when Windows is told to show no animations.
 
 | Keys | |

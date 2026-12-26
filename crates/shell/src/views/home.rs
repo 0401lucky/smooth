@@ -4,7 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
-use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
+use smooth_core::i18n::{capital, long_date, month_year, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
@@ -160,7 +160,7 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
         if t.can_seek {
             ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
+            let s = ui.spot(line, tr("Playback position"), 0.0, Act::Slide(Slide::Seek));
             s.role = Role::Slider;
             s.glow = None;
             s.value = v;
@@ -217,10 +217,11 @@ fn timer(ui: &mut Ui, r: Rect) {
     }
     let focus = a.cut_right(118.0);
     let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
+    ui.button(focus, Some(g::FOCUS), &tr("Focus {}").replace("{}", &m.to_string()), Kind::Primary, Act::Focus);
     a.cut_right(8.0);
     for n in [15, 5] {
-        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
+        let label = tr("{} min").replace("{}", &n.to_string());
+        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &label, Kind::Normal, Act::Timer(n * 60)).label = format!("{} {label}", tr("Timer"));
         a.cut_right(6.0);
     }
     ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
@@ -245,12 +246,13 @@ fn row_height(t: Tab) -> f32 {
 }
 pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
-    match s {
-        0..=59 => tr("now").into(),
-        60..=3599 => format!("{} min", s / 60),
-        3600..=86399 => format!("{} h", s / 3600),
+    let duration = match s {
+        0..=59 => return tr("just now").into(),
+        60..=3599 => tr("{} min").replace("{}", &(s / 60).to_string()),
+        3600..=86399 => tr("{} h").replace("{}", &(s / 3600).to_string()),
         _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days", ["dzień", "dni", "dni"]),
-    }
+    };
+    tr("{} ago").replace("{}", &duration)
 }
 
 pub fn body(ui: &mut Ui) {
@@ -275,7 +277,9 @@ pub fn body(ui: &mut Ui) {
                 if i.pinned {
                     ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.accent);
                 }
-                ui.right(&ago(st, i.at), r.cut_right(58.0), 11.5, 400, c.faint);
+                let age = ago(st, i.at);
+                let age_w = (ui.p.measure(&age, 11.5, 400) + 4.0).clamp(58.0, 98.0);
+                ui.right(&age, r.cut_right(age_w), 11.5, 400, c.faint);
                 r.cut_right(8.0);
                 if sub.is_empty() {
                     ui.text(&title, r, 13.0, 400, c.text);
@@ -316,8 +320,10 @@ pub fn body(ui: &mut Ui) {
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
+                let age = ago(st, n.at);
+                let age_w = (ui.p.measure(&age, 11.5, 400) + 4.0).clamp(56.0, 98.0);
+                ui.right(&age, rect(r.right() - age_w - 4.0, r.y + 8.0, age_w, 16.0), 11.5, 400, c.faint);
+                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - age_w - 8.0, 20.0), 13.0, 600, c.text);
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
@@ -332,12 +338,13 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let today = st.today();
     let mut head = a.cut_top(34.0);
     let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
+    let (prev, next) = if st.month { (tr("Previous month"), tr("Next month")) } else { (tr("Previous week"), tr("Next week")) };
+    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, next, step(1));
+    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, prev, step(-1));
     if st.day != today {
         ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
-    let title = format!("{} {}", month(st.day.m), st.day.y);
+    let title = month_year(st.day);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
     let mut t = head.cut_left(w);
     ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
@@ -387,7 +394,8 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
         r.cut_left(18.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
-        ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
+        let when_w = (ui.p.measure(&when, 12.5, 600) + 7.0).clamp(62.0, 92.0);
+        ui.text(&when, r.cut_left(when_w), 12.5, 600, c.dim);
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
         }

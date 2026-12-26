@@ -10,13 +10,13 @@ pub struct Entry {
 }
 
 const DAYS: [&[&str]; 7] = [
-    &["monday", "mon", "poniedziałek", "poniedzialek", "pon"],
-    &["tuesday", "tue", "wtorek", "wt"],
-    &["wednesday", "wed", "środa", "środę", "sroda", "srode", "śr"],
-    &["thursday", "thu", "czwartek", "czw"],
-    &["friday", "fri", "piątek", "piatek", "pt"],
-    &["saturday", "sat", "sobota", "sobotę", "sobote", "sob"],
-    &["sunday", "sun", "niedziela", "niedzielę", "niedziele", "nd"],
+    &["monday", "mon", "poniedziałek", "poniedzialek", "pon", "周一", "星期一"],
+    &["tuesday", "tue", "wtorek", "wt", "周二", "星期二"],
+    &["wednesday", "wed", "środa", "środę", "sroda", "srode", "śr", "周三", "星期三"],
+    &["thursday", "thu", "czwartek", "czw", "周四", "星期四"],
+    &["friday", "fri", "piątek", "piatek", "pt", "周五", "星期五"],
+    &["saturday", "sat", "sobota", "sobotę", "sobote", "sob", "周六", "星期六"],
+    &["sunday", "sun", "niedziela", "niedzielę", "niedziele", "nd", "周日", "周天", "星期日", "星期天"],
 ];
 
 fn time(tok: &str) -> Option<i64> {
@@ -46,7 +46,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
     let mut day = today;
     let mut minutes = None;
     let mut words: Vec<&str> = Vec::new();
-    let toks: Vec<&str> = text.split_whitespace().collect();
+    let toks: Vec<&str> = text.split_whitespace().flat_map(chinese_date_time).filter(|t| !t.is_empty()).collect();
     let mut i = 0;
     while i < toks.len() {
         let raw = toks[i];
@@ -70,9 +70,9 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
         }
         if day == today {
             let hit = match low.as_str() {
-                "today" | "dzisiaj" | "dziś" | "dzis" => Some(today),
-                "tomorrow" | "jutro" => Some(today.add(1)),
-                "pojutrze" => Some(today.add(2)),
+                "today" | "dzisiaj" | "dziś" | "dzis" | "今天" => Some(today),
+                "tomorrow" | "jutro" | "明天" => Some(today.add(1)),
+                "pojutrze" | "后天" => Some(today.add(2)),
                 _ => DAYS.iter().position(|n| n.contains(&low.as_str())).map(|wd| {
                     let ahead = (wd as i64 - today.weekday() as i64).rem_euclid(7);
                     today.add(if ahead == 0 { 7 } else { ahead })
@@ -90,10 +90,45 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
     (!title.is_empty()).then_some(Entry { title, day, minutes })
 }
 
+// A date followed by an explicit clock time does not need spaces in Chinese.
+fn chinese_date_time(tok: &str) -> [&str; 3] {
+    if !tok.starts_with(['今', '明', '后', '星', '周']) {
+        return [tok, "", ""];
+    }
+    const DATES: [&str; 19] = ["今天", "明天", "后天", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日", "星期天", "周一", "周二", "周三", "周四", "周五", "周六", "周日", "周天"];
+    for d in DATES {
+        if let Some(rest) = tok.strip_prefix(d) {
+            let end = rest.find(|c: char| !(c.is_ascii_digit() || c == ':')).unwrap_or(rest.len());
+            if time(&rest[..end]).is_some() {
+                return [d, &rest[..end], &rest[end..]];
+            }
+        }
+    }
+    [tok, "", ""]
+}
+
 fn drop_joiner(words: &mut Vec<&str>) {
     if words.last().is_some_and(|w| ["at", "on", "o", "w", "we", "na", "@"].contains(&w.to_lowercase().as_str())) {
         words.pop();
     }
+}
+
+/// The timer command in Start. Chinese words may be written without a following space.
+pub fn timer_command(query: &str) -> Option<i64> {
+    let q = query.trim();
+    if let Some((word, rest)) = q.split_once(char::is_whitespace) {
+        if word.eq_ignore_ascii_case("timer") || word.eq_ignore_ascii_case("minutnik") {
+            return duration(rest);
+        }
+    }
+    for word in ["计时器", "定时器", "计时"] {
+        if let Some(rest) = q.strip_prefix(word) {
+            if rest.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+                return duration(rest);
+            }
+        }
+    }
+    None
 }
 
 /// `25`, `10m`, `1h 30m`, `90s`, `1:30` → seconds.
@@ -113,9 +148,9 @@ pub fn duration(text: &str) -> Option<i64> {
             return Some(());
         }
         let k = match unit.as_str() {
-            "h" | "hr" | "hour" | "hours" | "godz" | "g" => 3600,
-            "m" | "min" | "mins" | "minutes" | "minut" => 60,
-            "s" | "sec" | "secs" | "sek" => 1,
+            "h" | "hr" | "hour" | "hours" | "godz" | "g" | "小时" | "时" => 3600,
+            "m" | "min" | "mins" | "minutes" | "minut" | "分钟" | "分" => 60,
+            "s" | "sec" | "secs" | "sek" | "秒" | "秒钟" => 1,
             _ => return None,
         };
         let secs = (num.replace(',', ".").parse::<f64>().ok()? * k as f64).round();
@@ -157,10 +192,26 @@ mod tests {
         assert_eq!(p("Dentysta jutro o 15:30"), Some(("Dentysta".into(), t.add(1), Some(930))));
         assert_eq!(p("Call Sam on Friday"), Some(("Call Sam".into(), t.add(1), None)));
         assert_eq!(p("Obiad w czwartek 12.00"), Some(("Obiad".into(), t.add(7), Some(720))));
+        assert_eq!(p("明天 15:00 看牙医"), Some(("看牙医".into(), t.add(1), Some(900))));
+        assert_eq!(p("明天15:00看牙医"), Some(("看牙医".into(), t.add(1), Some(900))));
+        assert_eq!(p("周五15:30开会"), Some(("开会".into(), t.add(1), Some(930))));
+        assert_eq!(p("午餐 13:00"), Some(("午餐".into(), t, Some(780))));
+        assert_eq!(p("今天的报告"), Some(("今天的报告".into(), t, None)));
+        assert_eq!(p("明天25:00开会"), Some(("明天25:00开会".into(), t, None)));
         assert_eq!(p("Buy 2 tickets"), Some(("Buy 2 tickets".into(), t, None)));
         assert_eq!(p("15:00"), None);
         assert_eq!(p("  "), None);
     }
+    #[test]
+    fn timer_commands_in_all_languages() {
+        for q in ["timer 10", "Timer 10", "minutnik 10", "计时 10", "计时器10分钟", "定时器 10 分钟"] {
+            assert_eq!(timer_command(q), Some(600), "{q}");
+        }
+        for q in ["计时器", "计时器设置", "timer10", "minutnik", "计时 0"] {
+            assert_eq!(timer_command(q), None, "{q}");
+        }
+    }
+
     #[test]
     fn durations() {
         for (s, v) in [
@@ -176,6 +227,13 @@ mod tests {
             ("99999999999999999999h", 0),
             ("1.5h", 5400),
             ("2,5 min", 150),
+            ("1小时30分钟", 5400),
+            ("90秒", 90),
+            ("5 分钟", 300),
+            ("1.5小时", 5400),
+            ("2,5 分钟", 150),
+            ("0分钟", 0),
+            ("99999小时", 0),
             ("0.5 h 10m", 2400),
             ("1..5h", 0),
             ("1.5", 0),

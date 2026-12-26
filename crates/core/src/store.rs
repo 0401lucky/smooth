@@ -9,6 +9,15 @@ use std::path::Path;
 /// replace with the next save, so a file that is busy is tried again, and one that is not proper
 /// text is copied to `.bad` first.
 pub fn read(path: &Path) -> Option<String> {
+    read_inner(path, true)
+}
+
+/// Read display preferences for a standalone command. Never repair, rename, or wait on the user's file.
+pub(crate) fn read_only(path: &Path) -> Option<String> {
+    read_inner(path, false)
+}
+
+fn read_inner(path: &Path, repair: bool) -> Option<String> {
     for wait in [0, 50, 150, 400, 900] {
         std::thread::sleep(std::time::Duration::from_millis(wait));
         match std::fs::read(path) {
@@ -18,12 +27,12 @@ pub fn read(path: &Path) -> Option<String> {
                     return Some(String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()));
                 }
                 let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&b);
-                if std::str::from_utf8(b).is_err() {
+                if repair && std::str::from_utf8(b).is_err() {
                     let _ = std::fs::copy(path, path.with_extension("bad"));
                 }
                 return Some(String::from_utf8_lossy(b).into_owned());
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) if !repair || e.kind() == std::io::ErrorKind::NotFound => return None,
             Err(_) => {}
         }
     }
