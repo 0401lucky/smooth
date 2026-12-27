@@ -528,19 +528,25 @@ pub fn watch(post: Post<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct CatalogFixture(PathBuf);
+    impl CatalogFixture {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("smooth-catalog-{:?}", GUID::new().unwrap()));
+            std::fs::create_dir(&dir).unwrap();
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
+            Self(dir)
+        }
+    }
+    impl Drop for CatalogFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+            unsafe { CoUninitialize() };
+        }
+    }
+
     #[test]
     fn reads_argument_presence_from_real_synthetic_shortcuts() {
-        let dir = std::env::temp_dir().join(format!("smooth-catalog-{:?}", GUID::new().unwrap()));
-        std::fs::create_dir(&dir).unwrap();
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-                unsafe { CoUninitialize() };
-            }
-        }
-        let dir = Fixture(dir);
+        let dir = CatalogFixture::new();
         let exe = std::env::current_exe().unwrap();
         for (name, args) in [("ordinary", ""), ("specific", "--fixture")] {
             let path = dir.0.join(format!("{name}.lnk"));
@@ -549,6 +555,37 @@ mod tests {
             assert_eq!(has_arguments(&shell_item), Some(!args.is_empty()), "{name}");
         }
     }
+
+    #[test]
+    fn chromes_start_menu_source_is_not_a_profile_or_app_argument() {
+        let dir = CatalogFixture::new();
+        let tag = "--source-shortcut-location=start-menu";
+        // Real Windows .lnk property stores; neither the targets nor a browser are run.
+        let cases = [
+            ("Chrome.exe", tag, false),
+            ("Chrome.exe", "  \"--source-shortcut-location=start-menu\"\t", false),
+            ("Chrome.exe", "--SOURCE-SHORTCUT-LOCATION=start-menu", false),
+            ("Chrome.exe", "--source-shortcut-location=desktop", true),
+            ("Chrome.exe", "--source-shortcut-location=start-menu --profile-directory=Example", true),
+            ("Chrome.exe", "--app-id=example --source-shortcut-location=start-menu", true),
+            ("Chrome.exe", "--source-shortcut-location=start-menu https://example.invalid/", true),
+            ("Chrome.exe", "--source-shortcut-location=start-menu --source-shortcut-location=start-menu", true),
+            ("Chrome.exe", "--source-shortcut-location=start-menu-extra", true),
+            ("Chrome.exe", "--source-shortcut-location=START-MENU", true),
+            ("Chrome.exe", "--source-shortcut-location=start-menu \"\"", true),
+            ("chrome_proxy.exe", tag, true),
+            ("other.exe", tag, true),
+        ];
+        for (n, (name, args, specific)) in cases.into_iter().enumerate() {
+            let exe = dir.0.join(name);
+            std::fs::write(&exe, b"unused fixture").unwrap();
+            let path = dir.0.join(format!("entry-{n}.lnk"));
+            write_link(&path, exe.to_str().unwrap(), args, "Synthetic Start entry").unwrap();
+            let shell_item = item(path.to_str().unwrap()).unwrap().cast::<IShellItem2>().unwrap();
+            assert_eq!(has_arguments(&shell_item), Some(specific), "case {n}");
+        }
+    }
+
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {
         let a = |n: &str, t: &str| App { id: n.into(), name: n.into(), target: t.into(), ..Default::default() };
