@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.1
+
+### 悬浮栏应用启动
+
+- 右键正在运行的应用时，如果能确定相应的开始菜单入口，会显示该应用的名称。选择名称即可按开始菜单的方式启动，例如 Google Chrome；是否显示个人资料选择窗口由 Chrome 的自身行为和设置决定。
+- 保留原有“新窗口”、专属快捷方式及窗口管理操作；无法确定应用启动入口时不会随意选择其他应用。
+- 优化高缩放小屏菜单布局，防止应用目录刷新导致键盘焦点错移。
+
+### 项目来源
+
+- 本简体中文 fork 基于 [fursonek/smooth](https://github.com/fursonek/smooth)，感谢原作者及所有贡献者。简体中文翻译参考 [niufox 的上游翻译贡献](https://github.com/fursonek/smooth/pull/484)。源代码：[0401lucky/smooth](https://github.com/0401lucky/smooth)。
+
 ## 0.5.0
 
 ### 简体中文 fork 版本
