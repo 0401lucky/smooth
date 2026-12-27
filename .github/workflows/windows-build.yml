@@ -143,40 +143,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
-      - name: Render the taskbar app menu for review
+      - name: Render native menus in both Chinese scripts, check language choices and DPI
         if: github.event_name == 'pull_request' && !inputs.release_build
-        shell: python
-        run: |
-          import json, os, struct, subprocess, tempfile
-          from pathlib import Path
-
-          exe = Path("target/x86_64-pc-windows-msvc/release/smooth.exe").resolve()
-          out = Path("menu-previews")
-          out.mkdir()
-          with tempfile.TemporaryDirectory() as home:
-              previews = [("en-dark", "menu", []), ("en-light", "menu", ["light"]), ("pl-light", "menu", ["pl", "light"]),
-                          ("zh-CN-dark", "menu", ["zh-CN"]), ("zh-CN-browser-multi", "menu-browser", ["zh-CN"])]
-              for name, view, flags in previews:
-                  path = out / f"{name}.png"
-                  subprocess.run([str(exe), "--render", view, str(path), *flags],
-                                 env=dict(os.environ, SMOOTH_HOME=home), check=True, timeout=30)
-                  with path.open("rb") as image:
-                      header = image.read(24)
-                  if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
-                      raise SystemExit(f"Invalid PNG: {path}")
-                  width, height = struct.unpack(">II", header[16:24])
-                  if not (100 <= width <= 1920 and 100 <= height <= 1080):
-                      raise SystemExit(f"Unexpected menu dimensions: {width} x {height}")
-                  print(f"{path}: {width} x {height}")
-              # Check clickable rows from the same renderer, not just a well-formed image.
-              layers = Path(home) / "layers"
-              subprocess.run([str(exe), "--render", "layers", str(layers), "menu-browser", "zh-CN"],
-                             env=dict(os.environ, SMOOTH_HOME=home), check=True, timeout=30)
-              view = json.loads((layers / "layers.json").read_text(encoding="utf-8"))["menu-browser"]
-              labels = [spot["name"] for spot in view["spots"]]
-              if labels[:2] != ["Google Chrome", "新窗口"] or not {"所有窗口", "关闭所有窗口"}.issubset(labels):
-                  raise SystemExit(f"Missing or misplaced multi-window menu rows: {labels}")
-              print("Chrome and New window are the first two distinct menu targets; both multi-window actions present")
+        run: python .github/tests/native_menu.py target/x86_64-pc-windows-msvc/release/smooth.exe menu-previews
       - name: Upload the menu previews
         if: github.event_name == 'pull_request' && !inputs.release_build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

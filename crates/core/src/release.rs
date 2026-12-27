@@ -188,6 +188,18 @@ mod tests {
         assert_eq!(memory_name(), "update-0401lucky-smooth.json");
     }
     #[test]
+    fn portable_archive_and_checksum_do_not_replace_the_raw_update() {
+        let r = answer(|v| {
+            let assets = v["assets"].as_array_mut().unwrap();
+            for name in ["SHA256SUMS.txt", "smooth-x64.zip"] {
+                assets.insert(0, serde_json::json!({ "name": name }));
+            }
+        })
+        .unwrap();
+        assert!(r.url.ends_with("/smooth.exe"));
+        assert_eq!(r.size, 3_000_000);
+    }
+    #[test]
     fn versions() {
         let v = |s| Version::parse(s);
         assert_eq!(v("v0.2.10"), Some(Version(0, 2, 10)));

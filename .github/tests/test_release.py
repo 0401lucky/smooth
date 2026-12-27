@@ -3,19 +3,24 @@
 Run on Linux: python3 .github/tests/test_release.py (requires bash and jq).
 """
 import hashlib
+import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
 import textwrap
 import unittest
+import zipfile
 
 WORKFLOW = Path(__file__).resolve().parents[1] / 'workflows' / 'release.yml'
-SHELL = textwrap.dedent(WORKFLOW.read_text().split('        run: |\n', 1)[1])
+# Extract the two fixed YAML run blocks, not the next job's comments or action steps.
+SHELL, PROOF = map(textwrap.dedent, re.findall(r'^        run: \|\n((?:(?:          [^\n]*)?\n)+)',
+                                               WORKFLOW.read_text(), re.MULTILINE))
 REPO = '0401lucky/smooth'
 COMMIT, OTHER = 'a' * 40, 'b' * 40
-TAG, VERSION = 'v0.5.0', '0.5.0'
+TAG, VERSION = 'v0.6.0', '0.6.0'
 EXE = b'synthetic release bytes (not an executable)'
 SHA = hashlib.sha256(EXE).hexdigest()
 NOTES = '\n中文发布说明。\n\n'
@@ -23,7 +28,7 @@ NOTES = '\n中文发布说明。\n\n'
 # Fake gh uses persistent state so a second actual Bash invocation retries the
 # same tag/draft. No credentials, network, checkout, or real GitHub are involved.
 GH = r'''#!/usr/bin/env python3
-import json, os, sys
+import hashlib, json, os, sys, zipfile
 from pathlib import Path
 p = Path('github.json')
 s = json.loads(p.read_text())
@@ -63,14 +68,22 @@ if a[0] == 'api':
         print(s['changelog'],end='')
     else: raise AssertionError(a)
 elif a[:2] == ['release','create']:
-    assert a[2:4] == [tag,'package/smooth.exe'] and '--draft' in a and '--verify-tag' in a
+    paths = list(map(Path, a[3:6]))
+    assert a[2] == tag and [p.name for p in paths] == ['smooth.exe','smooth-x64.zip','SHA256SUMS.txt']
+    assert '--draft' in a and '--verify-tag' in a
+    exe, archive, manifest = paths
+    with zipfile.ZipFile(archive) as z:
+        assert z.namelist() == ['smooth.exe'] and z.read('smooth.exe') == exe.read_bytes()
+    def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+    assert digest(exe) == sha
+    assert manifest.read_bytes() == ''.join(f'{digest(p)}  {p.name}\n' for p in paths[:2]).encode('ascii')
+    assets = [dict(name=p.name, state='uploaded', size=p.stat().st_size, digest='sha256:'+digest(p)) for p in paths]
     assert '--target' in a and a[a.index('--target')+1] == commit
     assert '--repo' in a and a[a.index('--repo')+1] == repo
     assert s['tag_commit'] == commit and not s.get('draft')
     s['calls'].append('create-draft')
     s['draft'] = dict(isDraft=True,isPrerelease=False,tagName=tag,name='Smooth '+version,
-                      body=Path('notes.md').read_text(),assets=[dict(name='smooth.exe',state='uploaded',
-                      size=Path('package/smooth.exe').stat().st_size,digest='sha256:'+sha)])
+                      body=Path('notes.md').read_text(),assets=assets)
     if s.get('retarget_after_create'): s['tag_commit'] = s['retarget_after_create']
     save()
     if s.get('lost_create_response'): reject()
@@ -93,7 +106,8 @@ class ReleaseTest(unittest.TestCase):
             file = self.path / 'bin' / name
             file.write_text(script)
             file.chmod(0o755)
-        self.env = dict(os.environ, PATH=str(self.path / 'bin') + ':' + os.environ['PATH'],
+        self.env = dict(PATH=str(self.path / 'bin') + ':' + os.environ['PATH'], HOME=str(self.path),
+                        TMPDIR=str(self.path), GITHUB_OUTPUT=str(self.path / 'outputs'),
                         GH_TOKEN='offline-test', GITHUB_REPOSITORY=REPO, GITHUB_SHA=COMMIT,
                         GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main',
                         BRANCH='main', TAG=TAG, VERSION=VERSION, COMMIT=COMMIT, SHA256=SHA)
@@ -104,8 +118,15 @@ class ReleaseTest(unittest.TestCase):
         return json.loads((self.path / 'github.json').read_text())
 
     def draft(self, **change):
-        draft = dict(isDraft=True, isPrerelease=False, tagName=TAG, name='Smooth '+VERSION, body=NOTES,
-                     assets=[dict(name='smooth.exe', state='uploaded', size=len(EXE), digest='sha256:'+SHA)])
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, 'w') as archive:
+            archive.writestr(zipfile.ZipInfo('smooth.exe'), EXE, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+        files = {'smooth.exe': EXE, 'smooth-x64.zip': packed.getvalue()}
+        files['SHA256SUMS.txt'] = ''.join(f'{hashlib.sha256(b).hexdigest()}  {n}\n'
+                                          for n, b in files.items()).encode('ascii')
+        assets = [dict(name=n, state='uploaded', size=len(b), digest='sha256:'+hashlib.sha256(b).hexdigest())
+                  for n, b in files.items()]
+        draft = dict(isDraft=True, isPrerelease=False, tagName=TAG, name='Smooth '+VERSION, body=NOTES, assets=assets)
         return dict(draft, **change)
 
     def run_script(self, *, success, calls, state=None, env=None, retry=False):
@@ -120,6 +141,13 @@ class ReleaseTest(unittest.TestCase):
         self.run_script(success=True, calls=['post-tag','create-draft'], state={'prefix': True})
         self.run_script(success=True, calls=['post-tag','create-draft'], retry=True)
         self.assertEqual(self.state()['tag_commit'], COMMIT)
+        zipsha = next(a['digest'][7:] for a in self.state()['draft']['assets'] if a['name'] == 'smooth-x64.zip')
+        self.assertEqual((self.path / 'outputs').read_text().splitlines(), ['zip-sha256=' + zipsha] * 2)
+        e = dict(self.env, EXE_SHA256=SHA, ZIP_SHA256=zipsha)
+        subprocess.run(['bash', '-c', PROOF], cwd=self.path, env=e, check=True)
+        self.assertEqual((self.path / 'SHA256SUMS.txt').read_text(), f'{SHA}  smooth.exe\n{zipsha}  smooth-x64.zip\n')
+        bad = subprocess.run(['bash', '-c', PROOF], cwd=self.path, env=dict(e, ZIP_SHA256='invalid'))
+        self.assertNotEqual(bad.returncode, 0)
 
     def test_native_tag_push_on_default_branch_ancestor(self):
         env = dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/tags/'+TAG)
@@ -137,7 +165,7 @@ class ReleaseTest(unittest.TestCase):
                            ({},{'refs_failure':True}), ({},{'lookup_failure':True}),
                            ({},{'tag_commit':OTHER}), ({},{'draft':self.draft()}),
                            ({},{'changelog':'# Changes\n## 0.4.0\nWrong version\n'}),
-                           ({},{'changelog':'# Changes\n## 0.5.0\n\n## 0.4.0\nOld\n'})]:
+                           ({},{'changelog':'# Changes\n## 0.6.0\n\n## 0.4.0\nOld\n'})]:
             with self.subTest(env=env, state=state):
                 self.run_script(success=False, calls=[], state=state, env=env)
 
@@ -154,6 +182,16 @@ class ReleaseTest(unittest.TestCase):
                   self.draft(assets=[dict(name='smooth.exe',state='uploaded',size=len(EXE),digest='sha256:'+'0'*64)])]:
             with self.subTest(draft=d):
                 self.run_script(success=False, calls=[], state={'tag_commit':COMMIT,'draft':d})
+
+    def test_rejects_partial_extra_or_changed_sidecars_even_with_the_right_exe(self):
+        original = self.draft()['assets']
+        for assets in [list(reversed(original)), original[:1], original[:2], [*original, original[0]],
+                       [*original[:2], dict(original[2], digest='sha256:'+('0'*64))],
+                       [original[0], dict(original[1], state='new'), original[2]],
+                       [original[0], dict(original[1], size=0), original[2]]]:
+            with self.subTest(assets=assets):
+                self.run_script(success=assets == list(reversed(original)), calls=[],
+                                state={'tag_commit':COMMIT,'draft':self.draft(assets=assets)})
 
     def test_interrupted_creation_and_retarget(self):
         self.run_script(success=False, calls=['post-tag','create-draft'], state={'lost_create_response':True})

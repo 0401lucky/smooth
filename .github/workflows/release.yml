@@ -32,6 +32,8 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      zip-sha256: ${{ steps.draft.outputs.zip-sha256 }}
     permissions:
       contents: write
     steps:
@@ -41,7 +43,8 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
           merge-multiple: true
           path: package
-      - name: Verify the tested bytes and prepare the draft with smooth.exe attached
+      - name: Verify the tested bytes and prepare the draft
+        id: draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,6 +85,27 @@ jobs:
           size=$(stat -c %s "$exe")
           (( size > 0 && size <= 64 * 1024 * 1024 )) || fail "invalid update size"
           printf '%s  %s\n' "$SHA256" "$exe" | sha256sum --check --strict
+
+          # Keep the updater's raw EXE. The portable ZIP contains these same bytes at its root.
+          # Generate sidecars outside the downloaded artifact. Fixed ZIP metadata makes retries stable.
+          bundle=$(mktemp -d)
+          python3 - "$exe" "$bundle" <<'PYTHON'
+          import hashlib, json, sys, zipfile
+          from pathlib import Path
+
+          exe, out = map(Path, sys.argv[1:])
+          data = exe.read_bytes()
+          archive = out / "smooth-x64.zip"
+          with zipfile.ZipFile(archive, "x") as z:
+              z.writestr(zipfile.ZipInfo("smooth.exe"), data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+          sums = out / "SHA256SUMS.txt"
+          def sha(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          sums.write_bytes("".join(f"{sha(f)}  {f.name}\n" for f in [exe, archive]).encode("ascii"))
+          expected = [dict(name=f.name, state="uploaded", size=f.stat().st_size, digest="sha256:" + sha(f))
+                      for f in [exe, archive, sums]]
+          (out / "expected.json").write_text(json.dumps(expected))
+          PYTHON
 
           # Pin the notes to the same commit, not the moving head of the branch.
           verify_branch() {
@@ -145,24 +169,51 @@ jobs:
           id=$(find_release)
           [[ "$id" =~ ^(0|[1-9][0-9]*)$ ]] || fail "invalid release lookup result"
           if [[ "$id" == 0 ]]; then
-            gh release create "$TAG" "$exe" --repo "$repo" --verify-tag --draft --target "$COMMIT" \
+            gh release create "$TAG" "$exe" "$bundle/smooth-x64.zip" "$bundle/SHA256SUMS.txt" --repo "$repo" --verify-tag --draft --target "$COMMIT" \
               --title "Smooth $VERSION" --notes-file notes.md
           fi
-          # Validate the Release asset (not the Actions ZIP) against the raw EXE.
+          # Validate the exact asset set and GitHub digests, not the enclosing Actions artifact.
           # Draft visibility/digest propagation may lag briefly after uploading.
           for delay in 0 2 5; do
             sleep "$delay"
             if gh release view "$TAG" --repo "$repo" --json isDraft,isPrerelease,tagName,assets,name,body |
-              jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" --argjson size "$size" \
+              jq -e --arg tag "$TAG" --slurpfile expected "$bundle/expected.json" \
                 --arg title "Smooth $VERSION" --rawfile notes notes.md '
                 .isDraft and (.isPrerelease | not) and .tagName == $tag and
                 .name == $title and .body == $notes and
-                ([.assets[] | select(.name == "smooth.exe")] |
-                 length == 1 and (.[0] | .state == "uploaded" and .size == $size and .digest == $digest))
+                ((.assets | map({name,state,size,digest}) | sort_by(.name)) == ($expected[0] | sort_by(.name)))
               ' >/dev/null; then
               verify_tag
-              echo "Draft $TAG verified. Review its notes and smooth.exe in GitHub Releases before publishing."
+              zipsha=$(sha256sum "$bundle/smooth-x64.zip" | cut -d' ' -f1)
+              printf 'zip-sha256=%s\n' "$zipsha" >> "$GITHUB_OUTPUT"
+              echo "Draft $TAG verified. Wait for provenance before reviewing for manual publication."
               exit 0
             fi
           done
           fail "no matching, complete draft; inspect Releases (nothing is overwritten or published)"
+
+  # Sign only after the tested source, tag, branch and all three draft assets were verified.
+  # This job neither checks out the project nor has permission to edit releases. It cannot publish.
+  provenance:
+    needs: [build, draft]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Prepare the verified subjects
+        shell: bash
+        env:
+          EXE_SHA256: ${{ needs.build.outputs.sha256 }}
+          ZIP_SHA256: ${{ needs.draft.outputs.zip-sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXE_SHA256" =~ ^[0-9a-f]{64}$ && "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  smooth.exe\n%s  smooth-x64.zip\n' "$EXE_SHA256" "$ZIP_SHA256" > SHA256SUMS.txt
+      - name: Attest the exact Windows downloads
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-checksums: SHA256SUMS.txt
+          create-storage-record: false

@@ -5,7 +5,7 @@ use smooth_core::tasks::{Shortcut, Task, EXPLORER};
 use smooth_platform as os;
 
 fn state() -> State {
-    let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: Default::default(), accent: None });
+    let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
     st.main = 1;
     st.cfg.bar.all_screens = true;
     st.cfg.bar.apps_on = AppsOn::Own;
@@ -198,6 +198,28 @@ fn a_full_running_task_menu_still_reaches_its_last_action_on_a_scaled_screen() {
         assert!(r.x >= layout::MARGIN && r.right() <= small.w - layout::MARGIN && r.y >= layout::MARGIN && r.bottom() <= small.h - layout::MARGIN + 0.01);
     }
     assert_eq!(heights(large, &menu, &entries), (ROW, old_height + ROW));
+}
+
+// The language list shares the menu renderer with running applications. A blank marker is
+// not a glyph to draw, and each selection belongs to the corresponding locale, not an app.
+#[test]
+fn language_menu_keeps_only_the_selected_check_and_its_own_actions() {
+    let mut st = state();
+    let locales = smooth_core::i18n::locales();
+    for selected in [smooth_core::i18n::AUTO, "zh-cn", "zh-tw"] {
+        st.cfg.general.language = selected.into();
+        let entries = rows(&st, 1, Menu::Language);
+        assert_eq!(entries.len(), 1 + locales.len());
+        let options = std::iter::once((smooth_core::i18n::AUTO, tr("Auto"))).chain(locales.iter().map(|l| (l.code, l.name())));
+        for (entry, (code, name)) in entries.iter().zip(options) {
+            assert_eq!(entry.label, name);
+            assert_eq!(entry.icon, IconRef::Glyph(if selected == code { g::CHECK } else { NONE }));
+            let Act::Set(select) = &entry.act else { panic!("a language row should choose a language") };
+            let mut config = Config::default();
+            select(&mut config);
+            assert_eq!(config.general.language, code);
+        }
+    }
 }
 
 mod chrome_menu;

@@ -101,8 +101,24 @@ fn chromes_multiwindow_bar_menu_keeps_its_name_and_both_click_targets() {
     let Act::NewWindow(id) = &hit(&menu, menu[1].r).act else { panic!("expected the profile's own action") };
     native::expect_launch(id.clone(), &exe, r#"["--profile-directory=Example"]"#);
 
-    // A source marker plus another argument is not an ordinary target even when it is the only candidate.
+    // An explicitly registered web app with the same chrome.exe is a different task. The new
+    // window-icon refresh in v0.6 must see just that newly opened app, not reopen the browser.
     st.shortcuts.clear();
+    st.apps = vec![chrome.clone(), pwa.clone()];
+    group(&mut st, &windows[..2]);
+    let before = st.tasks.clone();
+    group(&mut st, &[windows[0], windows[1], (pwa.id.as_str(), program)]);
+    assert_eq!(smooth_core::tasks::opened(&before, &st.tasks).map(|t| t.id.as_str()).collect::<Vec<_>>(), [pwa.id.as_str()]);
+    let browser_menu = right_click(&gfx, &st, &chrome_id);
+    assert!(matches!(&hit(&browser_menu, browser_menu[0].r).act, Act::Launch(id) if id == &chrome_id));
+    let web_menu = right_click(&gfx, &st, &pwa.id);
+    assert_eq!(web_menu[0].label, pwa.name);
+    assert!(matches!(&hit(&web_menu, web_menu[0].r).act, Act::Launch(id) if id == &pwa.id));
+    let Act::NewWindow(id) = &hit(&web_menu, web_menu[1].r).act else { panic!("missing the web app's own new window target") };
+    assert_eq!(id, &pwa.id);
+    native::expect_launch(id.clone(), &exe, r#"["--source-shortcut-location=start-menu", "--app-id=Example"]"#);
+
+    // A source marker plus another argument is not an ordinary target even when it is the only candidate.
     st.apps = vec![pwa.clone()];
     group(&mut st, &windows[..2]);
     let menu = right_click(&gfx, &st, &pwa.id);
