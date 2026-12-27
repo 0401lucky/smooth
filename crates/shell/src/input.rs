@@ -910,10 +910,9 @@ impl App {
     pub fn check_focus(&mut self) {
         // A list changed under its chrome: a place kept by number would be another control.
         let swapped: Vec<(isize, Slot)> = self.screens.iter_mut().flat_map(|s| s.swapped().into_iter().map(move |slot| (s.input, slot))).collect();
-        if let Some((w, slot, p)) = self.focus.filter(|f| swapped.contains(&(f.0, f.1))) {
-            // The tab that was pressed is still there, and the keyboard goes on from it.
+        if let Some((w, slot, p)) = self.focus {
             let name = self.index(w).and_then(|n| self.screens[n].spot(slot, p)).map(|s| s.0.label.as_str());
-            if name != Some(self.focus_name.as_str()) {
+            if focus_replaced(slot, swapped.contains(&(w, slot)), &self.focus_name, name) {
                 self.show_focus(None);
             }
         }
@@ -1175,6 +1174,11 @@ impl App {
     }
 }
 
+/// Menu rows can change in place while the catalog loads, without swapping the page.
+fn focus_replaced(slot: Slot, swapped: bool, previous: &str, current: Option<&str>) -> bool {
+    (slot == Slot::Menu || swapped) && current != Some(previous)
+}
+
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
@@ -1193,6 +1197,15 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_in_place_menu_refresh_never_moves_keyboard_focus_from_close_to_end_task() {
+        assert!(focus_replaced(Slot::Menu, false, "Close", Some("End task")));
+        assert!(focus_replaced(Slot::Menu, false, "Sample", None));
+        assert!(!focus_replaced(Slot::Menu, false, "Sample", Some("Sample")));
+        assert!(!focus_replaced(Slot::Pop, false, "Old", Some("New")));
+        assert!(focus_replaced(Slot::Pop, true, "Old", Some("New")));
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {

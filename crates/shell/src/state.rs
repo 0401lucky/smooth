@@ -559,6 +559,17 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    pub fn app_icon_key<'a>(&'a self, id: &'a str) -> &'a str {
+        self.cfg.bar.icons.get(id).map_or(id, String::as_str)
+    }
+    /// The Start catalog entry for a bar task. Use all of its windows, including other
+    /// monitors, so the same menu never launches a different app on another screen.
+    pub fn start_app(&self, task: &str) -> Option<&os::apps::App> {
+        let apps = self.apps.iter().map(|a| (a.id.as_str(), a.target.as_str(), a.plain_target));
+        let windows = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|id| id == task)).map(|w| (w.aumid.as_str(), w.exe.as_str()));
+        let i = smooth_core::tasks::start_app(task, apps, windows)?;
+        self.apps.get(i)
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
@@ -654,6 +665,20 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_normal_launch_uses_only_this_tasks_windows_across_screens() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: Default::default(), accent: None });
+        let exe = r"C:\Fixture\Browser.exe";
+        let task = r"C:\Fixture\Specific.lnk";
+        st.apps.push(os::apps::App { id: "Browser".into(), target: exe.into(), plain_target: true, ..Default::default() });
+        for (hwnd, monitor, owner, program) in [(1, 1, task, exe), (2, 2, task, exe), (3, 1, "Other", r"C:\Fixture\Unrelated.exe")] {
+            st.wins.push(os::wins::Win { hwnd, title: "Fixture".into(), aumid: String::new(), exe: program.into(), pid: 1, minimized: false, monitor });
+            st.owner.insert(hwnd, owner.into());
+        }
+        assert_eq!(st.start_app(task).map(|a| a.id.as_str()), Some("Browser"));
+        st.wins[1].exe = r"C:\Fixture\Other.exe".into();
+        assert!(st.start_app(task).is_none(), "a conflicting window on another screen cannot be ignored");
+    }
     #[test]
     fn a_missing_or_unusable_release_clears_the_previous_offer() {
         let mut u = Update::default();

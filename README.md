@@ -22,6 +22,9 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 先退出正在运行的旧版本，再在 Windows 11 x64 上运行 `.\smooth.exe --try`。这个版本只从 `0401lucky/smooth` 检查更新；
 使用原版或仍指向上游的旧构建时，需要先手动换成本 fork 的程序。维护者可[在云端构建和发布](CONTRIBUTING.md#making-a-release)。
 
+Chrome 已在运行时，右键悬浮栏里的浏览器图标，选择 **Google Chrome**，不用先按 Win 再找浏览器。
+这会像点开始菜单里的同名入口一样启动；是否显示“谁在使用 Chrome？”由 Chrome 决定。原来的 **新窗口** 仍然保留。
+
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
@@ -30,6 +33,10 @@ previews that can be dragged to where the window should go, a program that wants
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
+
+To launch a running app from Start without opening Start, right-click its icon on the bar and choose its name.
+For example, **Google Chrome** launches the matching Start entry; Chrome decides whether to show its profile picker.
+**New window** still uses the bar item's original target. If there is no clear Start entry, only the usual actions appear.
 
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
