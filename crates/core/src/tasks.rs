@@ -87,6 +87,58 @@ pub fn match_app(aumid: &str, exe: &str, apps: &[(&str, &str)]) -> Option<usize>
     })
 }
 
+/// The Start entry to offer beside a running task's own launch actions. Apps supply (Start id, target,
+/// known to be a plain shortcut); windows supply their original (app id, executable), across screens.
+/// A task's id alone isn't proof: grouping may have guessed it from a helper or the first matching app.
+pub fn start_app<'a, 'w>(task: &str, apps: impl Iterator<Item = (&'a str, &'a str, bool)> + Clone, mut windows: impl Iterator<Item = (&'w str, &'w str)>) -> Option<usize> {
+    if task.is_empty() || task.starts_with("steam:") {
+        return None;
+    }
+    let (aumid, exe) = windows.next()?;
+    let mut same_exe = true;
+    let mut aliases = Vec::new();
+    for (other_id, other_exe) in windows {
+        if !aumid.eq_ignore_ascii_case(other_id) {
+            aliases.push(other_id);
+        }
+        same_exe &= exe.eq_ignore_ascii_case(other_exe);
+    }
+
+    let entries = || apps.clone().enumerate().filter(|(_, (id, _, _))| !id.is_empty() && !id.starts_with("steam:"));
+    let (i, (id, _, _)) = if let Some(app) = entries().find(|(_, (id, _, _))| aliases.is_empty() && id.eq_ignore_ascii_case(aumid)) {
+        // A registered window id is a Start entry in its own right, including packaged and parameterised apps.
+        app
+    } else {
+        if !same_exe || !local_exe(exe) || local_exe(task) && !task.eq_ignore_ascii_case(exe) {
+            return None;
+        }
+        let mut matches = entries().filter(|(_, (_, target, plain))| *plain && target.eq_ignore_ascii_case(exe));
+        let app = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        app
+    };
+    let compare = |a: &str, b: &str| a.bytes().map(|c| c.to_ascii_lowercase()).cmp(b.bytes().map(|c| c.to_ascii_lowercase()));
+    if !aliases.is_empty() {
+        // Unpinned profiles can share one bar button. Only the proven ordinary app's own button may
+        // offer it, and none of the windows may identify a different registered app (e.g. a web app).
+        if !id.eq_ignore_ascii_case(task) {
+            return None;
+        }
+        aliases.push(aumid);
+        aliases.sort_unstable_by(|a, b| compare(a, b));
+    }
+    // Reject duplicate Start ids or contradictory task/window identities. No shell lookups on the UI thread.
+    entries().all(|(j, (other, _, _))| j == i || !other.eq_ignore_ascii_case(id) && !other.eq_ignore_ascii_case(task) && aliases.binary_search_by(|w| compare(w, other)).is_err()).then_some(i)
+}
+
+fn local_exe(path: &str) -> bool {
+    path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && path.get(1..3) == Some(":\\")
+        && path.rsplit_once('.').is_some_and(|(stem, ext)| !stem.ends_with('\\') && ext.eq_ignore_ascii_case("exe"))
+}
+
 /// Which task owns a media session? Each window supplies (task, app id, executable).
 /// Some players publish only a file name. Two browser profiles can share that file.
 pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a str, &'a str)> + Clone) -> Option<&'a str> {
@@ -219,6 +271,86 @@ mod tests {
         assert_eq!(own_shortcut("", &shortcuts, &apps), None);
         assert_eq!(own_shortcut("Browser.UserData.Profile3", &shortcuts, &apps), None);
     }
+    #[test]
+    fn profile_tasks_open_the_ordinary_start_entry_without_reusing_the_pin() {
+        let exe = r"C:\Apps\Example\app.exe";
+        let apps = [("Example.Work", exe, false), ("Example", exe, true), ("Other", r"D:\Other\app.exe", true)];
+        for (task, group) in [(r"C:\Pins\Work.lnk", "Example.User.Work"), (r"C:\Pins\Home.lnk", "Example.User.Home")] {
+            let windows = [(group, exe), (group, r"c:\apps\example\APP.EXE")];
+            assert_eq!(start_app(task, apps.into_iter(), windows.into_iter()), Some(1));
+        }
+        // The raw executable is evidence of identity. It is not the launch target; Start's shell ID is.
+        assert_eq!(start_app(exe, apps.into_iter(), [("", exe)].into_iter()), Some(1));
+    }
+
+    #[test]
+    fn one_app_with_several_unpinned_profiles_still_has_its_usual_start_entry() {
+        let exe = r"C:\Apps\Example\app.exe";
+        let apps = [("Example", exe, true), ("Example.WebApp", exe, false)];
+        let resolve = |task: &str, windows: &[(&str, &str)]| start_app(task, apps.into_iter(), windows.iter().copied());
+        let profiles = [("Example", exe), ("Unknown.A", exe), ("Unknown.B", exe)];
+        let catalog = [("Example", exe), ("Example.WebApp", "")];
+        let owners = profiles.map(|(aumid, exe)| {
+            assert_eq!(own_shortcut(aumid, &[], &catalog), None);
+            catalog[match_app(aumid, exe, &catalog).unwrap()].0
+        });
+        assert_eq!(owners, ["Example"; 3], "the same grouping used by the running bar");
+        for windows in [profiles, [profiles[2], profiles[1], profiles[0]]] {
+            assert_eq!(resolve("Example", &windows), Some(0));
+            assert_eq!(resolve("SomeTask", &windows), None, "not grouped under the plain Start entry");
+        }
+        assert_eq!(resolve("Example", &profiles[1..]), Some(0), "no individual profile has to be installed");
+        assert_eq!(resolve("Example", &[("Example", exe), ("example.WEBAPP", exe)]), None, "distinct registered identity");
+        assert_eq!(resolve("Example", &[("Unknown.A", exe), ("Unknown.B", "")]), None, "incomplete executable evidence");
+        let shared = [("Example", exe, true), ("Another", exe, true)];
+        assert_eq!(start_app("Example", shared.into_iter(), profiles.into_iter()), None, "ambiguous ordinary shortcuts");
+    }
+
+    #[test]
+    fn registered_window_ids_preserve_their_start_shortcuts() {
+        let exe = r"C:\Apps\Example\app.exe";
+        let apps = [("Example", exe, true), ("Example.Work", exe, false), ("Example.WebApp", exe, false), ("Family!Editor", "", false)];
+        for (i, (id, _, _)) in apps.iter().enumerate() {
+            // An exact personal, packaged, or web-app entry keeps its registered launch arguments.
+            // Even an unreadable executable or a different helper cannot turn it into the browser.
+            let wins = [(*id, ""), (*id, r"C:\Windows\System32\ApplicationFrameHost.exe")];
+            assert_eq!(start_app(id, apps.into_iter(), wins.into_iter()), Some(i));
+        }
+        assert_eq!(start_app("task.lnk", apps.into_iter(), [("example.WORK", exe)].into_iter()), Some(1));
+        assert_eq!(start_app("Family!Editor", apps.into_iter(), [("Example.WebApp", exe)].into_iter()), None, "contradictory catalog identities");
+    }
+
+    #[test]
+    fn start_identity_is_not_the_first_app_which_could_own_a_window() {
+        let exe = r"C:\Apps\Example\app.exe";
+        let apps = [("One", exe, true), ("Two", exe, true)];
+        for catalog in [apps, [apps[1], apps[0]]] {
+            assert_eq!(start_app("One", catalog.into_iter(), [("", exe)].into_iter()), None, "even a guessed task id isn't proof");
+        }
+        assert_eq!(start_app("Unknown", [("One", exe, false)].into_iter(), [("", exe)].into_iter()), None, "only a shortcut with arguments");
+        assert_eq!(start_app("Unknown", [("One", exe, true)].into_iter(), [("", r"C:\Apps\Example\v1\app.exe")].into_iter()), None, "no helper or prefix matching");
+        assert_eq!(start_app("Unknown", [("One", exe, true)].into_iter(), [("", r"C:\Other\app.exe")].into_iter()), None, "no file-name matching");
+        let duplicate = [("Example", exe, true), ("example", "", false)];
+        assert_eq!(start_app("Example", duplicate.into_iter(), [("Example", exe)].into_iter()), None, "a conflicting catalog is not a choice");
+    }
+
+    #[test]
+    fn the_whole_task_must_agree_before_offering_a_start_entry() {
+        let exe = r"C:\Apps\Example\app.exe";
+        let apps = [("Example", exe, true), ("Example.WebApp", exe, false)];
+        let resolve = |windows: &[(&str, &str)]| start_app("SomeTask", apps.into_iter(), windows.iter().copied());
+        assert_eq!(resolve(&[]), None);
+        assert_eq!(resolve(&[("", "")]), None);
+        assert_eq!(resolve(&[("", exe), ("", "")]), None);
+        assert_eq!(resolve(&[("Example", exe), ("Example.WebApp", exe)]), None);
+        assert_eq!(resolve(&[("Unknown.A", exe), ("Unknown.B", exe)]), None);
+        assert_eq!(resolve(&[("", exe), ("", r"D:\Apps\Example\app.exe")]), None);
+        for not_exe in ["", "app.exe", r"C:app.exe", r"C:\Apps\file.txt", r"\\server\share\app.exe"] {
+            assert_eq!(start_app("SomeTask", [("Shortcut", not_exe, true)].into_iter(), [("", not_exe)].into_iter()), None);
+        }
+        assert_eq!(start_app(r"D:\old.exe", apps.into_iter(), [("", exe)].into_iter()), None);
+    }
+
     #[test]
     fn pins_that_come_late_still_lead() {
         let w = [(1, "c".to_string()), (2, "x".into()), (3, "a".into())];

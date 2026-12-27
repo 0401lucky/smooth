@@ -125,6 +125,18 @@ lie on top without the keyboard. So whoever starts something says so (`App::expe
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
 
+### Checking a launch from the bar
+
+On a disposable Windows 11 desktop, run `smooth --try`. Use two local test profiles in Chrome; no sign-in or browsing history is needed.
+
+1. Leave a Chrome window open. Click **Google Chrome** in Start and note what opens. Return to the same window state, right-click the
+   Chrome icon on the Smooth bar, and choose **Google Chrome**. Both paths should agree. Compare with “Show on startup” both on and off;
+   the expected result is what Chrome does from Start, not an unconditional profile picker.
+2. With an explicitly profile-specific shortcut, check that **New window** still opens that shortcut, not a different profile.
+   For a running app with no identifiable Start entry, there should be no guessed app-name row.
+3. Open the menu on a second screen if available. With the menu open, use the arrow keys and Enter to launch the named app.
+   Open it again and press Esc: neither launch nor window management should run.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder

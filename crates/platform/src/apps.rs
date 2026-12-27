@@ -24,6 +24,9 @@ pub struct App {
     pub name: String,
     /// The program behind the shortcut, if there is one.
     pub target: String,
+    /// Windows explicitly reported that this Start entry points to its target without arguments.
+    /// A target useful for grouping windows is not necessarily safe to use as a normal launch.
+    pub plain_target: bool,
     /// The folder of a package or a game.
     pub place: String,
     pub remove: Remove,
@@ -31,6 +34,18 @@ pub struct App {
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
     unsafe { i.GetString(k).map(take).unwrap_or_default() }
+}
+
+/// The catalog needs only the presence of arguments, never their contents. An unreadable
+/// property is not evidence that a shortcut starts its executable without arguments.
+fn has_arguments(i: &IShellItem2) -> Option<bool> {
+    use windows::Win32::System::Variant::{VT_BSTR, VT_EMPTY, VT_LPWSTR};
+    let value = unsafe { i.GetProperty(&PKEY_Link_Arguments) }.ok()?;
+    match value.vt() {
+        VT_EMPTY => Some(false),
+        VT_LPWSTR | VT_BSTR => BSTR::try_from(&value).ok().map(|s| !s.is_empty()),
+        _ => None,
+    }
 }
 
 /// Known to Windows by these names, but not to the bindings.
@@ -79,7 +94,11 @@ pub fn installed() -> Vec<App> {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
                 }
-                out.push((a, !get(&PKEY_Link_Arguments).is_empty()));
+                let args = i.as_ref().and_then(has_arguments);
+                a.plain_target = !a.target.is_empty() && args == Some(false);
+                // Give the existing window grouping its original string fallback even
+                // when the extra ordinary launch could not confirm the property.
+                out.push((a, args.unwrap_or_else(|| !get(&PKEY_Link_Arguments).is_empty())));
             }
             Ok(out)
         }
@@ -509,6 +528,27 @@ pub fn watch(post: Post<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_argument_presence_from_real_synthetic_shortcuts() {
+        let dir = std::env::temp_dir().join(format!("smooth-catalog-{:?}", GUID::new().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+                unsafe { CoUninitialize() };
+            }
+        }
+        let dir = Fixture(dir);
+        let exe = std::env::current_exe().unwrap();
+        for (name, args) in [("ordinary", ""), ("specific", "--fixture")] {
+            let path = dir.0.join(format!("{name}.lnk"));
+            write_link(&path, exe.to_str().unwrap(), args, name).unwrap();
+            let shell_item = item(path.to_str().unwrap()).unwrap().cast::<IShellItem2>().unwrap();
+            assert_eq!(has_arguments(&shell_item), Some(!args.is_empty()), "{name}");
+        }
+    }
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {
         let a = |n: &str, t: &str| App { id: n.into(), name: n.into(), target: t.into(), ..Default::default() };
