@@ -27,6 +27,23 @@ fn window(st: &mut State, owner: &str, aumid: &str, exe: &str, monitor: isize) {
     }
 }
 
+/// Capture synthetic windows, then use the same owner resolver and arrangement as App::windows.
+fn group(st: &mut State, list: &[(&str, &str)]) {
+    st.wins.clear();
+    st.owner.clear();
+    let apps: Vec<_> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+    let mut pairs = Vec::new();
+    for (i, &(aumid, exe)) in list.iter().enumerate() {
+        let hwnd = 100 + i as isize;
+        let id = smooth_core::tasks::window_task(aumid, exe, &st.shortcuts, &apps).to_owned();
+        pairs.push((hwnd, id.clone()));
+        st.owner.insert(hwnd, id);
+        st.wins.push(os::wins::Win { hwnd, pid: 1, title: "Test window".into(), aumid: aumid.into(), exe: exe.into(), minimized: false, monitor: 1 });
+    }
+    let pins = st.pins().to_vec();
+    st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+}
+
 fn rows(st: &State, monitor: isize, menu: Menu) -> Vec<Item> {
     items(st, monitor, &menu).into_iter().flatten().collect()
 }
@@ -183,4 +200,6 @@ fn a_full_running_task_menu_still_reaches_its_last_action_on_a_scaled_screen() {
     assert_eq!(heights(large, &menu, &entries), (ROW, old_height + ROW));
 }
 
+mod chrome_menu;
+mod hosted_chrome;
 mod native;
