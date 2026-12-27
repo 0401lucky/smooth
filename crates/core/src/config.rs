@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 macro_rules! choice {
-    ($(#[$m:meta])* $n:ident { $($(#[$a:meta])* $v:ident),+ }) => {
+    ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
-        pub enum $n { #[default] $($(#[$a])* $v),+ }
+        pub enum $n { #[default] $($v),+ }
         impl $n { pub const ALL: &'static [$n] = &[$($n::$v),+]; }
     };
 }
@@ -55,30 +55,6 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang {
-    Auto,
-    En,
-    Pl,
-    #[serde(alias = "zh", alias = "zh-CN", alias = "zh-Hans")]
-    ZhCn
-});
-
-impl Lang {
-    /// Standalone commands such as --help should respect the preference without repairing or rewriting the config.
-    pub fn read(path: &Path) -> Self {
-        crate::store::read_only(path).and_then(|s| s.parse::<toml::Table>().ok()?.get("general")?.get("language")?.clone().try_into().ok()).unwrap_or_default()
-    }
-
-    pub fn resolve(self, system: crate::i18n::Locale) -> crate::i18n::Locale {
-        use crate::i18n::Locale;
-        match self {
-            Self::Auto => system,
-            Self::En => Locale::En,
-            Self::Pl => Locale::Pl,
-            Self::ZhCn => Locale::ZhCn,
-        }
-    }
-}
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
@@ -128,11 +104,25 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    ShowDesktop,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Tray,
+        Island::ShowDesktop,
+    ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -157,7 +147,8 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    pub language: Lang,
+    /// `auto`, or the code of one of the languages in `i18n`.
+    pub language: String,
     pub name: String,
     pub size: Size,
     pub replace_taskbar: bool,
@@ -298,6 +289,12 @@ pub struct Feeds {
 pub struct Ai {
     /// Read what T3 Code knows.
     pub t3: bool,
+    /// Read the *desktop app*'s local usage history only after it is chosen.
+    pub claude: bool,
+    /// Before 0.6 the user's installed Smooth status line was itself the opt-in.
+    /// An explicit Off overrides even a status line Windows could not disconnect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude_code: Option<bool>,
     pub codex: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
@@ -312,7 +309,7 @@ pub struct Ai {
 impl Default for General {
     fn default() -> Self {
         Self {
-            language: Lang::Auto,
+            language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: Size::Normal,
             replace_taskbar: true,
@@ -399,10 +396,15 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        // A missing key also means a pre-0.6 config: do not silently opt in to a new data source.
+        Self { t3: true, claude: false, claude_code: None, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
+    /// The old hook supplies only the Smooth-owned status file. It is independent of desktop collection.
+    pub fn reads_claude_code(&self, hook_connected: bool) -> bool {
+        hook_connected && self.claude_code != Some(false)
+    }
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
@@ -411,6 +413,11 @@ impl Ai {
         }
     }
 }
+/// Read only the language for a standalone command, even if unrelated settings cannot be parsed.
+pub fn read_language(path: &Path) -> &'static str {
+    crate::store::read_only(path).and_then(|text| crate::i18n::find(text.parse::<toml::Table>().ok()?.get("general")?.get("language")?.as_str()?)).map_or(crate::i18n::AUTO, |locale| locale.code)
+}
+
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
@@ -446,7 +453,16 @@ impl Config {
         c.repair();
         c
     }
+    /// Does anything need the notifications of other programs? If not, nobody reads them.
+    pub fn reads_notifications(&self) -> bool {
+        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+    }
     pub fn repair(&mut self) {
+        // A language this version does not have, from a newer one or a typo, follows the system.
+        let language = crate::i18n::find(&self.general.language).map_or(crate::i18n::AUTO, |l| l.code);
+        if self.general.language != language {
+            self.general.language = language.into();
+        }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
@@ -490,45 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn standalone_commands_read_only_the_saved_language() {
-        let path = std::env::temp_dir().join(format!("smooth-language-{}.toml", std::process::id()));
-        let source = "[general]\nlanguage = 'zh-CN'\nsize = -1\n";
-        std::fs::write(&path, source).unwrap();
-        assert_eq!(Lang::read(&path), Lang::ZhCn);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
-        std::fs::write(&path, "[").unwrap();
-        assert_eq!(Lang::read(&path), Lang::Auto);
-        assert!(!path.with_extension("broken.toml").exists());
-        std::fs::write(&path, [0xff, 0x00, 0xfe]).unwrap();
-        assert_eq!(Lang::read(&path), Lang::Auto);
-        assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0x00, 0xfe]);
-        assert!(!path.with_extension("bad").exists());
-        let utf16: Vec<_> = [0xff, 0xfe].into_iter().chain(source.encode_utf16().flat_map(u16::to_le_bytes)).collect();
-        std::fs::write(&path, utf16).unwrap();
-        assert_eq!(Lang::read(&path), Lang::ZhCn);
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(Lang::read(&path), Lang::Auto);
-    }
-
-    #[test]
-    fn language_choice_survives_restart_and_overrides_automatic_detection() {
-        use crate::i18n::Locale;
-        for (name, lang, resolved) in [
-            ("zh-cn", Lang::ZhCn, Locale::ZhCn),
-            ("zh-CN", Lang::ZhCn, Locale::ZhCn),
-            ("zh", Lang::ZhCn, Locale::ZhCn),
-            ("en", Lang::En, Locale::En),
-            ("pl", Lang::Pl, Locale::Pl),
-            ("auto", Lang::Auto, Locale::Pl),
-        ] {
-            let cfg = Config::parse(&format!("[general]\nlanguage = '{name}'"));
-            assert_eq!(cfg.general.language, lang);
-            assert_eq!(lang.resolve(Locale::Pl), resolved);
-            assert_eq!(Config::parse(&toml::to_string_pretty(&cfg).unwrap()).general.language, lang);
-        }
-    }
-
-    #[test]
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
@@ -536,6 +513,8 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
+        assert!(!c.bar.order.contains(&Island::ShowDesktop));
+        c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
@@ -557,6 +536,15 @@ mod tests {
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
+    fn languages_round_trip() {
+        for lang in ["auto", "en", "pl", "ru"] {
+            let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
+            assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+            assert_eq!(c.general.language, lang);
+        }
+        assert_eq!(Config::parse("[general]\nlanguage = \"unknown\"\n").general.language, "auto");
+    }
+    #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
@@ -564,6 +552,15 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn desktop_usage_is_opt_in_for_new_and_upgraded_settings() {
+        assert!(!Config::default().ai.claude);
+        for (fields, want) in [("", false), ("claude = false", false), ("claude = true", true)] {
+            let c = Config::parse(&format!("[ai]\nt3 = false\ncodex = false\n{fields}\n"));
+            assert_eq!((c.ai.claude, c.ai.t3, c.ai.codex), (want, false, false));
+            assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        }
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

@@ -49,8 +49,8 @@ fn help() -> String {
 const PATIENCE: Duration = Duration::from_secs(2);
 
 fn command_language() {
-    let choice = smooth_core::config::Lang::read(&app::file("config.toml"));
-    smooth_core::i18n::set_language(choice.resolve(util::display_language()));
+    let choice = smooth_core::config::read_language(&app::file("config.toml"));
+    smooth_core::i18n::set_language(smooth_core::i18n::resolve(choice, util::display_language()));
 }
 
 fn main() {
@@ -78,7 +78,6 @@ fn main() {
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
-        taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
         "--quit" => {

@@ -19,6 +19,8 @@ const GAP: f32 = 9.0;
 const PAD: f32 = 7.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
+/// Leaves the place of the icon empty.
+const NONE: char = '\0';
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
@@ -106,6 +108,17 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::Language => {
+            let now = st.cfg.general.language.as_str();
+            let line = |code: &str, label: &str| {
+                let chosen = code.to_string();
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.general.language = chosen.clone()));
+                i(if now == code { g::CHECK } else { NONE }, label, act)
+            };
+            let mut v = vec![line(smooth_core::i18n::AUTO, tr("Auto"))];
+            v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
+            v
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
@@ -191,6 +204,7 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         let col = if i.bad { c.bad } else { c.text };
         let icon = q.cut_left(16.0);
         match i.icon {
+            IconRef::Glyph(NONE) => {}
             IconRef::Glyph(glyph) => ui.p.icon(glyph, icon, 14.0, if i.bad { c.bad } else { c.dim }),
             app => ui.picture(&app, icon.center(16.0, 16.0)),
         }

@@ -1,73 +1,63 @@
-//! Test the real preference → locale → translated labels path without changing another test's display language.
-use smooth_core::config::Config;
-use smooth_core::i18n::{set_language, tr, Locale};
-use std::collections::BTreeMap;
-
-const PL: &str = include_str!("../src/pl.txt");
-const ZH_CN: &str = include_str!("../src/zh-CN.txt");
-
-// Named placeholders can be reordered by the translator, but not lost, renamed or repeated.
-fn placeholders(mut text: &str) -> Vec<&str> {
-    let mut result = Vec::new();
-    while let Some((before, after)) = text.split_once('{') {
-        assert!(!before.contains('}'), "unmatched closing brace: {text}");
-        let (name, tail) = after.split_once('}').expect("unclosed translation placeholder");
-        assert!(!name.contains('{'), "unclosed translation placeholder: {name}");
-        result.push(name);
-        text = tail;
-    }
-    assert!(!text.contains('}'), "unmatched closing brace: {text}");
-    result.sort_unstable();
-    result
-}
-
-fn entries(text: &str) -> BTreeMap<&str, &str> {
-    let mut table = BTreeMap::new();
-    for line in text.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
-        let (en, value) = line.split_once(" = ").unwrap_or_else(|| panic!("invalid translation line: {line}"));
-        assert!(!en.is_empty() && !value.is_empty(), "{line}");
-        assert_eq!(en.trim(), en, "{line}");
-        assert_eq!(value.trim(), value, "{line}");
-        assert_eq!(placeholders(en), placeholders(value), "lost or added placeholder: {line}");
-        assert!(table.insert(en, value).is_none(), "duplicate key: {en}");
-    }
-    table
-}
+//! The real preference → display-language path. No Windows profile is read; the only file
+//! test uses a private temporary settings file, not any actual installation.
+use smooth_core::{
+    config::{read_language, Config},
+    date::{clock, Date},
+    i18n,
+};
 
 #[test]
-fn chinese_covers_all_existing_polish_keys() {
-    let (polish, chinese) = (entries(PL), entries(ZH_CN));
-    for en in polish.keys() {
-        assert!(chinese.contains_key(en), "missing Chinese translation: {en}");
+fn chinese_scripts_are_distinct_and_display_language_survives_a_restart() {
+    for tag in ["zh-Hant", "zh-TW", "zh-HK", "zh-MO", "zH_hAnT_CN", "zh-CHT"] {
+        assert_eq!(i18n::detect(tag), "zh-tw", "{tag}");
     }
-}
-
-#[test]
-fn quick_settings_follows_the_saved_choice_without_changing_english_keys() {
-    let chinese = entries(ZH_CN);
-    let polish = entries(PL);
-    let keys = ["Quiet", "Focus", "Light", "Screenshot", "Colour picker", "Night light", "Cast", "Accessibility", "Bluetooth", "Sound", "Power", "In the background", "Pin icons"];
-    let chinese_display = Locale::system("zh-Hans-SG", "en-US");
-    // Includes switching away and back in the same process to exercise the cached tables.
-    for (setting, display, locale) in [("auto", chinese_display, Locale::ZhCn), ("pl", chinese_display, Locale::Pl), ("en", chinese_display, Locale::En), ("zh-cn", Locale::En, Locale::ZhCn)] {
-        let cfg = Config::parse(&format!("[general]\nlanguage = \"{setting}\""));
-        let saved = Config::parse(&toml::to_string_pretty(&cfg).unwrap());
-        assert_eq!(saved.general.language.resolve(display), locale);
-        set_language(saved.general.language.resolve(display));
-        for en in keys {
-            let want = match locale {
-                Locale::ZhCn => chinese[en],
-                Locale::Pl => polish[en],
-                Locale::En => en,
-            };
-            assert_eq!(tr(en), want);
-            if locale == Locale::ZhCn {
-                assert_ne!(tr(en), en, "{en} still appears in English");
+    for tag in ["zh-CN", "zh-SG", "zh-Hans", "zH_hAnS_TW", "zh-CHS"] {
+        assert_eq!(i18n::detect(tag), "zh-cn", "{tag}");
+    }
+    assert_eq!(i18n::detect("zhx"), "en");
+    let cases = [
+        ("auto", "zh-Hans", "zh-cn", "蓝牙", "新窗口"),
+        ("zh-Hant", "zh-CN", "zh-tw", "藍牙", "新視窗"),
+        ("pl", "zh-CN", "pl", "Bluetooth", "Nowe okno"),
+        ("en", "zh-TW", "en", "Bluetooth", "New window"),
+        ("zh-CN", "en", "zh-cn", "蓝牙", "新窗口"),
+        ("unknown", "ja-JP", "ja", "Bluetooth", "新しいウィンドウ"),
+    ];
+    let d = Date::new(2026, 12, 24);
+    for (setting, sys, code, bluetooth, new_window) in cases {
+        let c = Config::parse(&format!("[general]\nlanguage = '{setting}'"));
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        i18n::set_language(i18n::resolve(&saved.general.language, i18n::detect(sys)));
+        assert_eq!(i18n::language_code(), code);
+        assert_eq!((i18n::tr("Bluetooth"), i18n::tr("New window")), (bluetooth, new_window));
+        assert_eq!(i18n::tr("An unknown label"), "An unknown label");
+        if matches!(code, "zh-cn" | "zh-tw") {
+            assert_eq!(i18n::short_date(d), if code == "zh-cn" { "24日 周四" } else { "24日 週四" });
+            assert_eq!([clock(0, false), clock(13 * 60 + 5, false), clock(13 * 60 + 5, true)], ["上午 12:00", "下午 1:05", "13:05"]);
+            assert_eq!(i18n::exact(90), "1分 30秒");
+            assert_eq!(i18n::tr("option"), if code == "zh-cn" { "选项" } else { "選項" });
+            for key in ["Show desktop", "Refresh", "Not now", "Nothing is read", "Playback position", "Previous month", "Next week"] {
+                assert_ne!(i18n::tr(key), key, "{key} in {code}");
             }
         }
-        // App names, Wi-Fi networks, and unknown English keys are not looked up by value.
-        assert_eq!(tr("Smooth QA • SSID"), "Smooth QA • SSID");
-        assert_eq!(tr("Wi-Fi"), "Wi-Fi");
     }
-    set_language(Locale::En);
+    i18n::set_language("en");
+}
+
+#[test]
+fn standalone_language_reads_never_repair_or_create_settings() {
+    let dir = std::env::temp_dir().join(format!("smooth-cli-language-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("config.toml");
+    assert_eq!(read_language(&path), "auto");
+    let source = "[general]\nlanguage = 'zh-CN'\nsize = -1\n";
+    let utf16: Vec<_> = [0xff, 0xfe].into_iter().chain(source.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    for (bytes, want) in [(source.as_bytes(), "zh-cn"), (utf16.as_slice(), "zh-cn"), (b"[" as &[u8], "auto"), (&[0xff, 0x00, 0xfe], "auto")] {
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(read_language(&path), want);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "must not create a backup, repair, or replacement");
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

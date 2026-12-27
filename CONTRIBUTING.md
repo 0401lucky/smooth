@@ -1,6 +1,7 @@
 # Changing Smooth
 
 Start with [docs/DESIGN.md](docs/DESIGN.md); it is short and says which rules must hold.
+Upstream discusses development on [Discord](https://discord.gg/ypYdthMUR6). Changes specific to this fork belong in this repository.
 
 ## Building
 
@@ -33,16 +34,33 @@ cargo test --workspace
 ```
 
 - Logic belongs in `core`, with a test. A bug that can be tested gets a test that failed before the fix.
-- A change to a view comes with a picture: `smooth --render home out.png`, dark and light, and once with `pl`, since Polish texts are longer.
+- A change to a view comes with a picture: `smooth --render home out.png`, dark and light, and once with `de` or `ru`, whose texts are
+  longer. It also says which texts did not fit.
 - Nothing may run while nothing happens. After a change to timers or animations, look at the processor time of an idle copy.
 - Anything near the taskbar must survive `taskkill /F` at any moment.
 - `unsafe` stays in `platform`, `compose` and the few window files of `shell`, close to the call that needs it.
-- Texts of the interface go through `tr("…")`. English is the key; Polish is in `crates/core/src/pl.txt`, one line each. Another language is
-  one more such file. Simplified Chinese is in `crates/core/src/zh-CN.txt`. Keep English keys and placeholders intact;
-  never translate app names, device names, SSIDs or user content. To inspect the quick settings in Chinese, run
-  `smooth --render quick quick-zh.png zh-CN` (add `light` for the light theme).
-  The Chinese catalogue builds on [niufox’s translation for upstream Smooth](https://github.com/fursonek/smooth/pull/484).
+- Texts of the interface go through `tr("…")`. English is the key; the other languages are files in `crates/core/src/lang/`, one line each.
+  A sentence with a value in it is one text with `{}`, never pieces put together, because the order of words differs.
 - New dependencies need a reason. There are few on purpose.
+
+## Languages
+
+A better translation is a change to one line in one file, and very welcome. Another language is a copy of `lang/pl.txt` and its name in
+`languages!` in `i18n.rs`; the list in the settings, the detection of the language of Windows and `--render` pick it up, and a test checks that the file has
+everything the others have. At the top of a file:
+
+- `@tags`: what Windows calls the language, such as `zh-TW|zh-HK`. Only needed when it is not the name of the file.
+- `@plural`: how many forms a number has: `one`, `one-other`, `french`, `czech`, `polish` or `east-slavic`. The texts with `one|many` as the key need as many forms.
+  The number goes in front, or where a form has `{}`.
+- `@long_date`, `@month_year`, `@months` (as in a date), `@months_nominative` (on their own), `@days`, `@days_short`, `@units`.
+- `@add_…`: words that are understood when somebody adds an appointment or starts a timer, with commas between them. `@add_short` are those names of days
+  that are also ordinary words, `@add_joiners` the words in front of a day or a time ("on", "at"), `@add_at` those of them that only stand before a time.
+
+Look at the result with `smooth --render settings-general out.png de`, and at narrow places such as `quick`, `home`, `settings-bar` and `settings-ai`.
+The command names the texts that were cut. For Simplified Chinese, edit `crates/core/src/lang/zh-cn.txt` and check both themes, e.g.
+`smooth --render quick quick-zh.png zh-CN`. Leave placeholders, application and device names, SSIDs and user content intact.
+The fork's earlier Simplified Chinese catalogue drew on [niufox’s upstream contribution](https://github.com/fursonek/smooth/pull/484);
+the 0.6 catalogues and their contributors are credited in the [changelog](CHANGELOG.md).
 
 ## Making a release
 
@@ -57,11 +75,18 @@ to everyone and makes it eligible for in-app updates. The release workflow prepa
    Alternatively, create and push **only that tag** to `0401lucky/smooth` (`git tag vX.Y.Z <tested-commit>` then `git push origin vX.Y.Z`;
    check that `origin` is your fork). Both paths prepare a draft, never publish it automatically.
 3. Wait for the release workflow to succeed. Open the draft under **Releases**,
-   check the version, notes and **Assets → smooth.exe**, and keep the asset name unchanged. Publish it as the latest stable release when ready.
+   check the version and notes. Starting with 0.6, expect `smooth.exe`, `smooth-x64.zip` and `SHA256SUMS.txt`.
+   The ZIP must hold the same `smooth.exe` at its root. Older fork updaters need the standalone EXE under that exact name.
+   Only publish as the latest stable release after checking the draft. This fork does not announce releases to the upstream Discord.
 
 维护者：日常试用只需运行 **ci**。正式发布时，在 Actions 的 **Draft Windows release** 手动运行工作流，选择 `main` 并输入与项目版本号一致的
 标签（格式为 `vX.Y.Z`），也可以按上文直接推送标签。工作流验证 Windows 构建、版本、校验和及更新日志后才会创建标签（手动模式）和草稿。
 成功后在 **Releases** 检查草稿中的 `smooth.exe`，确认无误再发布为最新稳定版。草稿、预发布版及不高于当前版本的版本均不会作为程序内更新提供。
+
+To check a published 0.6 or newer package, download its files from the same fork release. Compare the SHA-256 from
+`Get-FileHash .\smooth.exe -Algorithm SHA256` (or the ZIP) with its entry in `SHA256SUMS.txt`; to verify the build provenance, use
+`gh attestation verify smooth.exe --repo 0401lucky/smooth` (or substitute `smooth-x64.zip`). A matching hash checks the
+download; provenance identifies the repository that built it. Neither is a Windows code-signing certificate.
 
 An interrupted run may have created the tag or draft. Prefer **Re-run failed jobs** to reuse the tested artifact from the same run; the workflow never
 moves a tag or replaces an asset. An existing draft must have identical notes and the exact tested executable; if its asset is incomplete, inspect the

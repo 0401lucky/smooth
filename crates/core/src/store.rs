@@ -122,6 +122,18 @@ impl ScreenTime {
     }
 }
 
+/// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
+pub fn forget(dir: &Path) {
+    for f in ["claude.json", "crash.txt", "timer.json"] {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    // Only this fork's update history belongs to the installed copy.
+    let _ = std::fs::remove_file(dir.join(crate::release::memory_name()));
+    let _ = std::fs::remove_dir_all(dir.join("calendars"));
+    // Only goes if nothing is left in it.
+    let _ = std::fs::remove_dir(dir);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +143,28 @@ mod tests {
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
+    }
+    #[test]
+    fn forgets_only_what_is_not_the_users() {
+        let dir = std::env::temp_dir().join(format!("smooth-forget-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("calendars")).unwrap();
+        for f in ["claude.json", "crash.txt", "timer.json", "calendars/a.ics", "config.toml", "todos.json"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let ours = dir.join(crate::release::memory_name());
+        let upstream = dir.join("update.json");
+        std::fs::write(&ours, b"{\"ran\":\"0.5.1\"}").unwrap();
+        let upstream_bytes = b"{\"ran\":\"0.6.0\"}\n";
+        std::fs::write(&upstream, upstream_bytes).unwrap();
+        forget(&dir);
+        assert_eq!(std::fs::read(&upstream).expect("upstream update history must survive"), upstream_bytes, "upstream update history is not the fork's");
+        assert!(!ours.exists(), "the fork's update history must be removed");
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["config.toml", "todos.json", "update.json"]);
+        left.iter().for_each(|f| std::fs::remove_file(dir.join(f)).unwrap());
+        forget(&dir);
+        assert!(!dir.exists(), "an empty folder is of no use to anyone");
     }
     #[test]
     fn broken_file_is_kept() {
