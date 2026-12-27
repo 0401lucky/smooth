@@ -137,6 +137,9 @@ On a disposable Windows 11 desktop, run `smooth --try`. Use two local test profi
 3. Open the menu on a second screen if available. With the menu open, use the arrow keys and Enter to launch the named app.
    Open it again and press Esc: neither launch nor window management should run.
 
+For a picture of this menu without opening a browser, run `smooth --render menu menu-zh.png zh-CN`. The sample app is Notes.
+Use `light pl` for Polish in the light theme, or omit the flags for English in the dark theme.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
