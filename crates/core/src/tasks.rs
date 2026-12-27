@@ -199,6 +199,12 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// Which bar button owns a window: a pinned shortcut, then a catalog match; unknown programs
+/// use their executable path, or just their window identity if even the path is unavailable.
+pub fn window_task<'a>(aumid: &'a str, exe: &'a str, shortcuts: &'a [Shortcut], apps: &[(&'a str, &str)]) -> &'a str {
+    own_shortcut(aumid, shortcuts, apps).or_else(|| match_app(aumid, exe, apps).map(|i| apps[i].0)).unwrap_or(if exe.is_empty() { aumid } else { exe })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +214,20 @@ mod tests {
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
     }
+    #[test]
+    fn live_window_groups_keep_specific_shortcuts_and_unknown_programs() {
+        let exe = r"C:\Apps\Example\browser.exe";
+        let link = r"C:\Pins\Work.lnk";
+        let apps = [("Example", exe), ("Example.Registered", "")];
+        let pins = [Shortcut { id: "Example.Work".into(), file: link.into(), program: String::new() }];
+        let group = |id, exe| window_task(id, exe, &pins, &apps);
+        assert_eq!(group("Example.Work", exe), link);
+        assert_eq!(group("Example.Registered", exe), "Example.Registered");
+        assert_eq!(group("Unregistered.Profile", exe), "Example");
+        assert_eq!(group("Unknown", r"C:\Other\Another.exe"), r"C:\Other\Another.exe");
+        assert_eq!(group("Unknown", ""), "Unknown");
+    }
+
     #[test]
     fn a_message_shows_the_window_in_use() {
         assert_eq!(to_show(&[], 7), None);

@@ -129,7 +129,7 @@ goes back to where it was before Start.
 
 On a disposable Windows 11 desktop, run `smooth --try`. Use two local test profiles in Chrome; no sign-in or browsing history is needed.
 
-1. Leave a Chrome window open. Click **Google Chrome** in Start and note what opens. Return to the same window state, right-click the
+1. Leave two Chrome windows open, one per test profile, grouped under the same pinned button. Click **Google Chrome** in Start and note what opens. Return to the same window state, right-click the
    Chrome icon on the Smooth bar, and choose **Google Chrome**. Both paths should agree. Compare with “Show on startup” both on and off;
    the expected result is what Chrome does from Start, not an unconditional profile picker.
 2. With an explicitly profile-specific shortcut, check that **New window** still opens that shortcut, not a different profile.
@@ -137,8 +137,17 @@ On a disposable Windows 11 desktop, run `smooth --try`. Use two local test profi
 3. Open the menu on a second screen if available. With the menu open, use the arrow keys and Enter to launch the named app.
    Open it again and press Esc: neither launch nor window management should run.
 
+Chrome's [standard shortcut](https://chromium.googlesource.com/chromium/src/+/eacde2b860c3986573f042f2fda6ca6a09cc14f1) can contain a launch-source switch without targeting a profile.
+The catalog recognizes that switch only when it stands alone on `chrome.exe`. It never drops arguments or constructs a browser command:
+the named row opens the original Start entry, and **New window** keeps the task's original target. A URL, profile selector, or web-app switch is not evidence of an ordinary browser launch.
+
 For a picture of this menu without opening a browser, run `smooth --render menu menu-zh.png zh-CN`. The sample app is Notes.
 Use `light pl` for Polish in the light theme, or omit the flags for English in the dark theme.
+For the reported multi-window case, run `smooth --render menu-browser menu-browser-zh.png zh-CN light`.
+This uses a synthetic catalog and two different window identities under one pinned Google Chrome button, not your Chrome or its profiles.
+The menu takes its label from that catalog and uses its normal placeholder icon. To inspect what can actually be clicked, run
+`smooth --render layers menu-layers menu-browser zh-CN`: in `layers.json`, the first two spots should be **Google Chrome** and **新窗口**.
+These views check the menu, not whether the profile picker opens on a real Windows desktop.
 
 ## What was copied
 

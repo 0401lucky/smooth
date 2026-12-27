@@ -208,6 +208,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-browser" => browser_menu(st),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -216,6 +217,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
+            Some(("widget", "wallpaper")) => {
+                st.wallpapers = os::wallpaper::choices(12);
+                What::Widget(Island::Wallpaper)
+            }
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
                 if mode != "music" {
@@ -243,6 +248,26 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// Catalog and windows for the reported two-window menu. The native shortcut test covers how
+/// the source-only Start shortcut becomes an ordinary target; this fixture checks the view after that.
+fn browser_menu(st: &mut State) -> What {
+    let id = "Chrome";
+    let exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+    st.apps.push(os::apps::App { id: id.into(), name: "Google Chrome".into(), target: exe.into(), plain_target: true, ..Default::default() });
+    let apps: Vec<_> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+    let mut windows = vec![];
+    for (hwnd, aumid) in [(71, "Chrome.UserData.Profile1"), (72, "Chrome.UserData.Profile2")] {
+        let owner = smooth_core::tasks::window_task(aumid, exe, &st.shortcuts, &apps).to_owned();
+        windows.push((hwnd, owner.clone()));
+        st.owner.insert(hwnd, owner);
+        st.wins.push(os::wins::Win { hwnd, title: "Example".into(), aumid: aumid.into(), exe: exe.into(), pid: 1, minimized: false, monitor: 1 });
+    }
+    st.tasks = smooth_core::tasks::arrange(&mut st.order, &[id.into()], &windows, &[]);
+    // Use the normal placeholder instead of looking for a real browser or a user's icon.
+    st.icons.borrow_mut().insert(id.into(), None);
+    What::Menu(Menu::App(id.into()))
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
@@ -674,7 +699,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
-    st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
 }

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LIMIT: Duration = Duration::from_secs(15);
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(pub(super) PathBuf);
 impl Drop for Fixture {
     fn drop(&mut self) {
         // The marker may arrive just before Windows releases the recorder's image.
@@ -38,13 +38,12 @@ fn received(file: &Path) -> String {
     }
 }
 
-#[test]
-fn running_task_menu_delivers_the_same_plain_arguments_as_start_and_keeps_the_specific_link() {
+pub(super) fn recorder(name: &str) -> (Fixture, PathBuf) {
     let path = std::env::temp_dir().join(format!("smooth menu test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
     fs::create_dir(&path).unwrap();
     let tmp = Fixture(path);
     let source = tmp.0.join("recorder.rs");
-    let exe = tmp.0.join("sample.exe");
+    let exe = tmp.0.join(name);
     fs::write(
         &source,
         r#"#![windows_subsystem = "windows"]
@@ -61,6 +60,21 @@ fn main() {
     let built = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into())).args(["--edition", "2021", "-o"]).arg(&exe).arg(&source).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
 
+    (tmp, exe)
+}
+
+pub(super) fn expect_launch(id: String, exe: &Path, expected: &str) {
+    let (tx, rx) = mpsc::sync_channel(1);
+    os::util::thread("test bar launch", move || tx.send(os::apps::launch(&id, false)).unwrap());
+    assert!(rx.recv_timeout(LIMIT).unwrap());
+    let marker = exe.with_extension("received");
+    assert_eq!(received(&marker), expected);
+    fs::remove_file(marker).unwrap();
+}
+
+#[test]
+fn running_task_menu_delivers_the_same_plain_arguments_as_start_and_keeps_the_specific_link() {
+    let (tmp, exe) = recorder("sample.exe");
     let start = tmp.0.join("普通应用 Sample.lnk").to_str().unwrap().to_owned();
     let profile = tmp.0.join("专用入口 Sample.lnk").to_str().unwrap().to_owned();
     let target = exe.to_str().unwrap().to_owned();
@@ -86,12 +100,7 @@ fn main() {
         tx.send(r).unwrap();
     });
     rx.recv_timeout(LIMIT).unwrap().unwrap();
-    let marker = exe.with_extension("received");
     for (id, expected) in [(from_start, "[]"), (from_bar, "[]"), (specific, r#"["--sample", "profile 示例"]"#)] {
-        let (tx, rx) = mpsc::sync_channel(1);
-        os::util::thread("test bar launch", move || tx.send(os::apps::launch(&id, false)).unwrap());
-        assert!(rx.recv_timeout(LIMIT).unwrap());
-        assert_eq!(received(&marker), expected);
-        fs::remove_file(&marker).unwrap();
+        expect_launch(id, &exe, expected);
     }
 }

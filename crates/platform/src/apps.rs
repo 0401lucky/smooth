@@ -24,7 +24,7 @@ pub struct App {
     pub name: String,
     /// The program behind the shortcut, if there is one.
     pub target: String,
-    /// Windows explicitly reported that this Start entry points to its target without arguments.
+    /// The Start entry launches its target normally (no profile, URL, app or other action).
     /// A target useful for grouping windows is not necessarily safe to use as a normal launch.
     pub plain_target: bool,
     /// The folder of a package or a game.
@@ -36,14 +36,31 @@ fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
     unsafe { i.GetString(k).map(take).unwrap_or_default() }
 }
 
-/// The catalog needs only the presence of arguments, never their contents. An unreadable
-/// property is not evidence that a shortcut starts its executable without arguments.
-fn has_arguments(i: &IShellItem2) -> Option<bool> {
+/// Chromium's Windows installer may mark even the normal shortcut with its origin.
+/// That marker by itself changes no launch choice. Do not infer anything from a display name or
+/// a profile id, and never keep shortcut arguments in the catalog.
+fn chrome_source_only(target: &str, args: &BSTR) -> bool {
+    // Only the local browser executable, never a proxy, wrapper, URL, or UNC target.
+    if !matches!(target.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\', ..]) || !Path::new(target).file_name().is_some_and(|s| s.eq_ignore_ascii_case("chrome.exe")) {
+        return false;
+    }
+    let Ok(raw) = String::try_from(args) else { return false };
+    fn unquote(s: &str) -> &str {
+        s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s)
+    }
+    // Accept only this entire Windows argument (optionally quoted); never split off a prefix
+    // or discard additional arguments. Chromium folds Windows switch names, not their values.
+    let arg = unquote(raw.trim_matches([' ', '\t']));
+    arg.split_once('=').is_some_and(|(k, v)| k.eq_ignore_ascii_case("--source-shortcut-location") && matches!(unquote(v), "start-menu" | "desktop" | "taskbar"))
+}
+
+/// None means that Windows did not give us enough information to prove an ordinary launch.
+fn specific_arguments(i: &IShellItem2, target: &str) -> Option<bool> {
     use windows::Win32::System::Variant::{VT_BSTR, VT_EMPTY, VT_LPWSTR};
     let value = unsafe { i.GetProperty(&PKEY_Link_Arguments) }.ok()?;
     match value.vt() {
         VT_EMPTY => Some(false),
-        VT_LPWSTR | VT_BSTR => BSTR::try_from(&value).ok().map(|s| !s.is_empty()),
+        VT_LPWSTR | VT_BSTR => BSTR::try_from(&value).ok().map(|s| !s.is_empty() && !chrome_source_only(target, &s)),
         _ => None,
     }
 }
@@ -56,7 +73,7 @@ const PACKAGE_PLACE: PROPERTYKEY = package(15);
 const PACKAGE_NAME: PROPERTYKEY = package(21);
 
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
-/// not claim every window of that program. The flag says whether the shortcut has arguments.
+/// not claim every window of that program. The flag marks arguments that select a different action.
 fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
     let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
     let plain: std::collections::HashSet<String> = v.iter().filter(|a| !a.1).map(|a| a.0.target.to_lowercase()).collect();
@@ -69,6 +86,24 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
             a
         })
         .collect()
+}
+
+/// Read one Start catalog entry and whether it should give up a shared executable when grouping.
+pub fn catalog_entry(item: &IShellItem) -> Option<(App, bool)> {
+    let id = take(unsafe { item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING) }.ok()?);
+    let name = take(unsafe { item.GetDisplayName(SIGDN_NORMALDISPLAY) }.ok()?);
+    let i = item.cast::<IShellItem2>().ok();
+    let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
+    let mut a = App { id, name, target: get(&PKEY_Link_TargetParsingPath), ..Default::default() };
+    if a.id.contains('!') {
+        a.place = get(&PACKAGE_PLACE);
+        a.remove = removable(get(&PACKAGE_NAME));
+    }
+    let args = i.as_ref().and_then(|i| specific_arguments(i, &a.target));
+    a.plain_target = !a.target.is_empty() && args == Some(false);
+    // Preserve the old grouping fallback on unreadable properties, but never use it as
+    // proof that an ordinary Start launch is available.
+    Some((a, args.unwrap_or_else(|| !get(&PKEY_Link_Arguments).is_empty())))
 }
 
 /// Everything in the Start menu's app list.
@@ -85,20 +120,7 @@ pub fn installed() -> Vec<App> {
                     break;
                 }
                 let Some(i) = one[0].take() else { break };
-                let Ok(id) = i.GetDisplayName(SIGDN_PARENTRELATIVEPARSING) else { continue };
-                let Ok(name) = i.GetDisplayName(SIGDN_NORMALDISPLAY) else { continue };
-                let i = i.cast::<IShellItem2>().ok();
-                let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
-                let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), ..Default::default() };
-                if a.id.contains('!') {
-                    a.place = get(&PACKAGE_PLACE);
-                    a.remove = removable(get(&PACKAGE_NAME));
-                }
-                let args = i.as_ref().and_then(has_arguments);
-                a.plain_target = !a.target.is_empty() && args == Some(false);
-                // Give the existing window grouping its original string fallback even
-                // when the extra ordinary launch could not confirm the property.
-                out.push((a, args.unwrap_or_else(|| !get(&PKEY_Link_Arguments).is_empty())));
+                out.extend(catalog_entry(&i));
             }
             Ok(out)
         }
@@ -536,6 +558,13 @@ mod tests {
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
             Self(dir)
         }
+        fn entry(&self, name: &str, exe: &str, args: &str) -> (App, bool) {
+            let target = self.0.join(exe);
+            std::fs::write(&target, b"unused fixture").unwrap();
+            let link = self.0.join(format!("{name}.lnk"));
+            write_link(&link, target.to_str().unwrap(), args, "Synthetic Start entry").unwrap();
+            catalog_entry(&item(link.to_str().unwrap()).unwrap()).unwrap()
+        }
     }
     impl Drop for CatalogFixture {
         fn drop(&mut self) {
@@ -552,7 +581,7 @@ mod tests {
             let path = dir.0.join(format!("{name}.lnk"));
             write_link(&path, exe.to_str().unwrap(), args, name).unwrap();
             let shell_item = item(path.to_str().unwrap()).unwrap().cast::<IShellItem2>().unwrap();
-            assert_eq!(has_arguments(&shell_item), Some(!args.is_empty()), "{name}");
+            assert_eq!(specific_arguments(&shell_item, exe.to_str().unwrap()), Some(!args.is_empty()), "{name}");
         }
     }
 
@@ -565,7 +594,12 @@ mod tests {
             ("Chrome.exe", tag, false),
             ("Chrome.exe", "  \"--source-shortcut-location=start-menu\"\t", false),
             ("Chrome.exe", "--SOURCE-SHORTCUT-LOCATION=start-menu", false),
-            ("Chrome.exe", "--source-shortcut-location=desktop", true),
+            ("Chrome.exe", "--source-shortcut-location=desktop", false),
+            ("Chrome.exe", "--source-shortcut-location=taskbar", false),
+            ("Chrome.exe", r#"--source-shortcut-location="start-menu""#, false),
+            ("Chrome.exe", "--source-shortcut-location=elsewhere", true),
+            ("Chrome.exe", "--profile-directory=Example --source-shortcut-location=desktop", true),
+            ("Chrome.exe", "--source-shortcut-location=taskbar --app-id=example", true),
             ("Chrome.exe", "--source-shortcut-location=start-menu --profile-directory=Example", true),
             ("Chrome.exe", "--app-id=example --source-shortcut-location=start-menu", true),
             ("Chrome.exe", "--source-shortcut-location=start-menu https://example.invalid/", true),
@@ -577,12 +611,21 @@ mod tests {
             ("other.exe", tag, true),
         ];
         for (n, (name, args, specific)) in cases.into_iter().enumerate() {
-            let exe = dir.0.join(name);
-            std::fs::write(&exe, b"unused fixture").unwrap();
-            let path = dir.0.join(format!("entry-{n}.lnk"));
-            write_link(&path, exe.to_str().unwrap(), args, "Synthetic Start entry").unwrap();
-            let shell_item = item(path.to_str().unwrap()).unwrap().cast::<IShellItem2>().unwrap();
-            assert_eq!(has_arguments(&shell_item), Some(specific), "case {n}");
+            let (app, grouped_as_specific) = dir.entry(&format!("entry-{n}"), name, args);
+            assert_eq!((app.plain_target, grouped_as_specific), (!specific, specific), "case {n}");
+        }
+    }
+
+    #[test]
+    fn a_tagged_start_shortcut_owns_the_browser_in_either_catalog_order() {
+        let dir = CatalogFixture::new();
+        let ordinary = dir.entry("ordinary", "chrome.exe", "--source-shortcut-location=start-menu");
+        let profile = dir.entry("profile", "chrome.exe", "--source-shortcut-location=start-menu --profile-directory=Example");
+        let web = dir.entry("web", "chrome.exe", "--app-id=Example");
+        for entries in [vec![profile.clone(), web.clone(), ordinary.clone()], vec![ordinary.clone(), web, profile]] {
+            let apps = own_targets(entries);
+            let owners: Vec<_> = apps.iter().filter(|a| !a.target.is_empty()).map(|a| &a.id).collect();
+            assert_eq!(owners, [&ordinary.0.id]);
         }
     }
 
