@@ -789,7 +789,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Words | Field::Font | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -798,6 +798,7 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::Words => self.set(|c| c.pill.words = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 let name = feeds::github_user(&t).to_string();

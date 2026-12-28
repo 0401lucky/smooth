@@ -598,15 +598,29 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
+                    // Over the edge, as when it comes alone, once the others have begun to make room.
+                    let slides = *i == Island::Pill && what == What::Island(*i);
                     let make = || -> Result<(Surface, Carrier)> {
                         let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                         let c = Carrier::new(&self.gfx, &s.glass)?;
                         self.bars.Children()?.InsertAtTop(&c.visual)?;
                         Ok((s, c))
                     };
+                    let enter = |s: &Surface, c: &Carrier| -> Result<()> {
+                        if first || slides || !self.side.shows(*i) {
+                            c.stow()?;
+                            s.glass.show()?;
+                            if !first && self.side.shows(*i) {
+                                c.enter(Away { x: 0.0, y: self.below(st), scale: 0.5 }, motion.emerge(0.4), motion.content_out(), motion.content_out())?;
+                            }
+                            return Ok(());
+                        }
+                        let from = if *i == Island::Pill { (r.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale) } else { px(*r, self.scale).center_point() };
+                        s.glass.pop_in(from, motion.popover())
+                    };
                     match make() {
                         Ok((s, c)) => {
-                            note(if first || !self.side.shows(*i) { c.stow().and_then(|_| s.glass.show()) } else { s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover()) });
+                            note(enter(&s, &c));
                             self.carriers.push((*i, c));
                             self.bar.push((*i, s));
                         }
@@ -621,6 +635,9 @@ impl Overlay {
         for (i, s) in old {
             note(s.glass.pop_out(motion.popover()));
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
+            if let (Island::Pill, Some(c)) = (i, &c) {
+                note(c.leave(Away { x: 0.0, y: self.below(st), scale: 0.72 }, motion.sink(), Duration::ZERO, motion.popover()));
+            }
             self.leaving.push((s, c));
         }
 
@@ -979,6 +996,12 @@ impl Overlay {
         layout::islands(st, &self.gfx.shared, &mut ctx, None).into_iter().find(|(k, _)| *k == i).map(|(_, r)| r)
     }
 
+    /// The pill, or its place at the edge while it is not on the bar.
+    pub fn anchor(&self, st: &State) -> Rect {
+        let y = if st.cfg.bar.edge == Edge::Bottom { self.ctx.h - st.cfg.bar.distance } else { st.cfg.bar.distance };
+        self.island(Island::Pill).unwrap_or(rect(layout::alone(st, self.ctx, 0.0), y, 0.0, 0.0))
+    }
+
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {
         let _ = match x {
@@ -1004,13 +1027,21 @@ impl Overlay {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }
 
+    /// How far an island goes to be over the edge of the screen.
+    fn below(&self, st: &State) -> f32 {
+        let far = (68.0 + st.cfg.bar.distance) * self.scale;
+        if st.cfg.bar.edge == Edge::Bottom {
+            far
+        } else {
+            -far
+        }
+    }
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
-        let far = (68.0 + st.cfg.bar.distance) * self.scale;
-        let dy = if st.cfg.bar.edge == Edge::Bottom { far } else { -far };
+        let dy = self.below(st);
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();

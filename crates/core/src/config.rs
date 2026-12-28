@@ -63,6 +63,11 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(
+    /// What the pill shows while nothing is going on. `Weather` is the date until there is a forecast. `Nothing`: the pill is not on
+    /// the bar until there is something to say.
+    AtRest { Greeting, Date, Weather, Words, Dot, Nothing }
+);
+choice!(
     /// When the status island names the language of the keyboard. `Auto`: when there is something to choose from.
     Shows { Auto, Always, Never }
 );
@@ -210,6 +215,7 @@ pub struct Config {
     pub bar: Bar,
     pub quick: QuickCfg,
     pub status: Status,
+    pub pill: PillCfg,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -584,6 +590,14 @@ impl Status {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PillCfg {
+    pub at_rest: AtRest,
+    /// For `AtRest::Words`. Empty: the greeting.
+    pub words: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuickCfg {
@@ -860,6 +874,7 @@ impl Config {
             bar: section(&t, "bar"),
             quick: section(&t, "quick"),
             status: section(&t, "status"),
+            pill: section(&t, "pill"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -1043,6 +1058,14 @@ mod tests {
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn the_pill_greets_unless_told_otherwise() {
+        assert_eq!(Config::parse("[pill]\nat_rest = \"fireworks\"").pill.at_rest, AtRest::Greeting);
+        let mut c = Config::default();
+        (c.pill.at_rest, c.pill.words) = (AtRest::Words, "Back at two".into());
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

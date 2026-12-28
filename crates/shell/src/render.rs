@@ -7,7 +7,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Backing, Config, Island, Layout};
+use smooth_core::config::{Agents, AtRest, Backing, Config, Island, Layout};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -121,6 +121,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "bar-windows" => {
             st.cfg.bar.put(Island::Wallpaper, None);
             st.cfg.bar.arrange(Layout::Windows);
+            return Some(vec![]);
+        }
+        // The whole bar while nothing goes on and the pill is not there.
+        "bar-quiet" => {
+            quiet(st);
+            st.cfg.pill.at_rest = AtRest::Nothing;
             return Some(vec![]);
         }
         "home" => What::Home,
@@ -285,6 +291,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-bar" => What::Menu(Menu::Bar),
         "menu-date" => What::Menu(Menu::Date),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
+        "menu-rest" => What::Menu(Menu::AtRest),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "tip-status" => What::Tip(views::bar::status(st).join(" · ")),
@@ -292,6 +299,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
+            Some(("settings", "pill")) => {
+                (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, "Back at two".into());
+                st.drafts.insert(Field::Words, TextBox::new("Back at two"));
+                st.drafts.insert(Field::Find, TextBox::new(tr("Pill")));
+                What::Settings(Page::Islands)
+            }
             Some(("settings", p)) => {
                 // `settings-bar-screen`: for one screen alone.
                 let one = p.strip_suffix("-screen");
@@ -311,6 +324,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "keyboard" => st.keyboard_until = Some(soon),
+                    "greeting" | "date" | "weather" | "words" | "dot" => {
+                        quiet(st);
+                        st.cfg.pill.words = "Back at two".into();
+                        st.cfg.pill.at_rest = match mode {
+                            "date" => AtRest::Date,
+                            "weather" => AtRest::Weather,
+                            "words" => AtRest::Words,
+                            "dot" => AtRest::Dot,
+                            _ => AtRest::Greeting,
+                        };
+                    }
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -326,6 +350,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// Nothing is going on.
+fn quiet(st: &mut State) {
+    (st.track, st.code, st.agents) = (None, None, None);
+    st.events.clear();
+    st.own.clear();
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.

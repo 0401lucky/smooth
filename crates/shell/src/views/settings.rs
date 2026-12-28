@@ -274,6 +274,19 @@ pub fn date_name(st: &State, d: DateShows) -> String {
         st.bar_date(d)
     }
 }
+
+/// The ways of the pill to rest, with their names.
+pub fn at_rest() -> [(AtRest, &'static str); 6] {
+    [
+        (AtRest::Greeting, tr("Greeting")),
+        (AtRest::Date, tr("Date")),
+        (AtRest::Weather, tr("Weather")),
+        (AtRest::Words, tr("Your own words")),
+        (AtRest::Dot, tr("Only a dot")),
+        (AtRest::Nothing, tr("Nothing")),
+    ]
+}
+
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -550,6 +563,23 @@ fn islands(l: &mut List) {
     );
     if cfg.status.keyboard != Shows::Never {
         l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
+    }
+    pill(l);
+}
+
+fn pill(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.section(tr("Pill"));
+    let rests = at_rest();
+    let widest = rests.iter().map(|r| l.ui.p.measure(r.1, 13.0, 600)).fold(0.0, f32::max);
+    let label = rests.iter().find(|r| r.0 == cfg.pill.at_rest).map_or("", |r| r.1);
+    let about = if cfg.pill.at_rest == AtRest::Nothing { tr("It comes back for music, timers and notifications") } else { tr("What it shows while nothing is going on") };
+    l.select(tr("The pill at rest"), about, label, widest, Menu::AtRest);
+    match cfg.pill.at_rest {
+        AtRest::Words => l.field(tr("Your own words"), tr("Without any, it greets you"), Field::Words, &super::bar::greeting(st)),
+        AtRest::Weather if cfg.weather.town.is_none() => l.button(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), tr("Choose"), Act::Open(What::Settings(Page::Feeds))),
+        _ => {}
     }
 }
 
