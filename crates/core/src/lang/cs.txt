@@ -474,6 +474,7 @@ Start, Win+1–9, Win+A, Win+N, Win+B, Win+S = Start, Win+1–9, Win+A, Win+N, W
 Live window switcher; type to filter, Del closes = Živý přepínač oken; psaním filtrujete, Del zavírá
 Volume keys = Klávesy hlasitosti
 The pill shows the volume instead of the Windows bubble = Hlasitost ukazuje pilulka místo bubliny Windows
+The pill shows it instead of the Windows bubble = Ukazuje ho pilulka místo bubliny Windows
 All shortcuts = Všechny zkratky
 Open or switch to an app on the bar = Otevřít aplikaci z lišty nebo na ni přepnout
 New window of that app = Nové okno této aplikace

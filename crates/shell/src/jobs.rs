@@ -45,6 +45,8 @@ pub enum Msg {
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
+    /// A key has changed the brightness, or could do no more.
+    Brightness(u8),
     Net(os::net::Net),
     /// A Bluetooth device has connected or left.
     Device,

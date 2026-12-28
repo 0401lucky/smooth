@@ -301,6 +301,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         _ => match name.split_once('-') {
             Some(("settings", "pill")) => {
                 (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, "Back at two".into());
+                st.bright = Some(70);
                 st.drafts.insert(Field::Words, TextBox::new("Back at two"));
                 st.drafts.insert(Field::Find, TextBox::new(tr("Pill")));
                 What::Settings(Page::Islands)
@@ -324,6 +325,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "keyboard" => st.keyboard_until = Some(soon),
+                    "light" => st.light = Some((0.7, soon)),
                     "greeting" | "date" | "weather" | "words" | "dot" => {
                         quiet(st);
                         st.cfg.pill.words = "Back at two".into();

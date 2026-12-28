@@ -76,6 +76,8 @@ const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
+/// How long the pill shows the volume or the brightness.
+const LEVEL: Duration = Duration::from_millis(1500);
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -887,8 +889,14 @@ impl App {
         self.volume_shown();
     }
     pub fn volume_shown(&mut self) {
-        self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
+        self.st.hush();
+        self.st.volume_until = Some(Instant::now() + LEVEL);
         self.dirty |= topic::SOUND | topic::PILL;
+    }
+    pub fn brightness_shown(&mut self, percent: u8) {
+        self.st.hush();
+        self.st.light = Some((percent as f32 / 100.0, Instant::now() + LEVEL));
+        self.dirty |= topic::PILL;
     }
 
     // Text.

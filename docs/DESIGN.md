@@ -141,7 +141,12 @@ ours was open already, the key was meant to close it, and it stays closed. Win+E
 
 Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. When that window
 appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
-somebody else's business: a program that sets the volume by itself, or the brightness, which has the same window.
+somebody else's business, such as a program that sets the volume by itself.
+
+The keys for the brightness never reach a program at all, and by the time Windows tells of a change its bubble has been seen. So
+`platform/indicator.rs` keeps that window transparent for as long as the pill does the talking. When it opens and the brightness changes at the
+same moment, it is closed and the pill speaks; otherwise it is about something else, such as flight mode, and can be seen 150 ms later. A
+brightness that changes by itself has no window, and nothing is said. The guard and `--restore` make the window visible again.
 
 ## The language of the keyboard
 

@@ -392,6 +392,7 @@ pub enum Pill {
     Volume,
     /// The language the keyboard has changed to.
     Keyboard,
+    Light,
     Toast,
     Shot,
     Code,
@@ -467,6 +468,10 @@ pub struct State {
     pub volume_until: Option<Instant>,
     /// A new song, or one that was stopped or went on, is shown until then.
     pub song_until: Option<Instant>,
+    /// The brightness, 0–1, after its keys were pressed, and until when the pill shows it.
+    pub light: Option<(f32, Instant)>,
+    /// How bright the panel is in percent, if Windows tells.
+    pub bright: Option<u8>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -613,6 +618,8 @@ impl State {
             shot: None,
             volume_until: None,
             song_until: None,
+            light: None,
+            bright: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -796,12 +803,18 @@ impl State {
             own
         }
     }
+    /// Of the small things that change the pill says only the last one.
+    pub fn hush(&mut self) {
+        (self.volume_until, self.light, self.keyboard_until) = (None, None, None);
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
+        } else if self.light.is_some_and(|l| l.1 > now) {
+            Pill::Light
         } else if self.keyboard_until.is_some_and(|t| t > now) && self.keyboard.layout().is_some() {
             Pill::Keyboard
         } else if shot.is_some() && shot > toast {

@@ -590,12 +590,14 @@ impl Status {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PillCfg {
     pub at_rest: AtRest,
     /// For `AtRest::Words`. Empty: the greeting.
     pub words: String,
+    /// Show the brightness, and not the bubble of Windows.
+    pub brightness: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -791,6 +793,11 @@ impl Default for QuickCfg {
 impl Default for Status {
     fn default() -> Self {
         Self { seconds: false, date: DateShows::Day, two_lines: false, hidden: vec![], battery_percent: Percentage::Always, devices: false, keyboard: Shows::Auto, keyboard_pill: true }
+    }
+}
+impl Default for PillCfg {
+    fn default() -> Self {
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true }
     }
 }
 impl Default for Home {
