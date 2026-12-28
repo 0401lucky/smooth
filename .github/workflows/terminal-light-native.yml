@@ -1,0 +1,176 @@
+# Disposible QA branch only: no PR, tag, release, or scheduled triggers.
+# All three public publisher packages stay in temporary directories; never install or run them.
+name: One-time native Terminal icon QA
+on:
+  push:
+    branches: [qa/terminal-light-native-once]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terminal-native-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  server:
+    if: github.repository == '0401lucky/smooth' && !github.event.repository.private && github.ref == 'refs/heads/qa/terminal-light-native-once'
+    name: Windows Server 2025 x64 native QA
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+      RUSTFLAGS: -Dwarnings -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      commit: ${{ steps.stage.outputs.commit }}
+      exe-sha256: ${{ steps.stage.outputs.exe-sha256 }}
+      harness-sha256: ${{ steps.stage.outputs.harness-sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Verify disposable Server environment
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only GitHub-hosted disposable runners are permitted.' }
+          $os = Get-CimInstance Win32_OperatingSystem
+          if ($os.ProductType -eq 1 -or [int]$os.BuildNumber -lt 26100 -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Expected Windows Server 2025 x64.' }
+          Write-Host "$($os.Caption) / build $($os.BuildNumber) / $env:PROCESSOR_ARCHITECTURE"
+      - name: Build the x64 native test harness and shipping profile executable
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          if ($LASTEXITCODE) { throw 'Rust toolchain setup failed.' }
+          cargo build --release --locked -p smooth-shell
+          if ($LASTEXITCODE) { throw 'Release build failed.' }
+      - name: Stage the exact native harness and record both own binary hashes
+        id: stage
+        shell: python
+        run: |
+          import hashlib, json, os, shutil, struct, subprocess
+          from pathlib import Path
+
+          raw = subprocess.check_output([
+              "cargo", "test", "--release", "--locked", "-p", "smooth-platform",
+              "--lib", "--no-run", "--message-format=json",
+          ], text=True, encoding="utf-8")
+          records = (json.loads(line) for line in raw.splitlines() if line.strip())
+          executables = {
+              Path(row["executable"]).resolve(strict=True) for row in records
+              if row.get("reason") == "compiler-artifact" and row["target"]["name"] == "smooth_platform"
+              and "lib" in row["target"]["kind"] and row["profile"]["test"] and row.get("executable")
+          }
+          if len(executables) != 1:
+              raise SystemExit(f"Expected exactly one native test harness; got {len(executables)}")
+          stage = Path(os.environ["RUNNER_TEMP"]) / "terminal-qa"
+          stage.mkdir()
+          for source, filename in [
+              (executables.pop(), "registered-package-probe.exe"),
+              (Path("target/x86_64-pc-windows-msvc/release/smooth.exe"), "smooth.exe"),
+          ]:
+              shutil.copyfile(source, stage / filename)
+
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          assert commit == os.environ["GITHUB_SHA"]
+          values = {"commit": commit}
+          for name, key in [("smooth.exe", "exe-sha256"), ("registered-package-probe.exe", "harness-sha256")]:
+              data = (stage / name).read_bytes()
+              pe = struct.unpack_from("<I", data, 0x3c)[0]
+              if data[:2] != b"MZ" or data[pe:pe+6] != b"PE\0\0\x64\x86":
+                  raise SystemExit(f"{name} is not an AMD64 executable")
+              values[key] = hashlib.sha256(data).hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out, open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              for k, v in values.items():
+                  print(f"{k}={v}", file=out)
+                  print(f"{k}: {v}", file=summary)
+                  print(f"{k}: {v}")
+      # Only our compiled binaries, never the publisher assets. Upload before
+      # the independent checks so a red Server test does not suppress evidence
+      # from the disposable Windows 11 client.
+      - name: Transfer own x64 binaries for the one-time client probe
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: terminal-qa-x64
+          path: |
+            ${{ runner.temp }}/terminal-qa/smooth.exe
+            ${{ runner.temp }}/terminal-qa/registered-package-probe.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Native WIC matrix (3 fixed releases x 3 sizes x 2 palettes)
+        timeout-minutes: 6
+        run: |
+          python -u .github/tests/terminal_release_art.py --download --harness "$env:RUNNER_TEMP/terminal-qa/registered-package-probe.exe"
+          if ($LASTEXITCODE) { throw 'Pinned Terminal bundle matrix failed.' }
+          Add-Content $env:GITHUB_STEP_SUMMARY 'PASS: 18 native Windows Server x64 manifest/WIC comparisons. These publisher samples are not registered.'
+      - name: Current synthetic and Win32 negative controls
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        timeout-minutes: 2
+        run: |
+          $harness = "$env:RUNNER_TEMP/terminal-qa/registered-package-probe.exe"
+          $cases = @(& $harness --list apps::package_icon::review_tests: | Where-Object { $_ -match ': test$' })
+          if ($LASTEXITCODE -ne 0 -or $cases.Count -lt 3) { throw 'Package test list incomplete.' }
+          & $harness apps::package_icon::review_tests: --nocapture
+          if ($LASTEXITCODE) { throw 'Native synthetic / Win32 controls failed.' }
+      - name: Existing registered applications, including the same Terminal in dark and light
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: powershell
+        run: .github/tests/native_package.ps1 -Harness "$env:RUNNER_TEMP/terminal-qa/registered-package-probe.exe"
+      - name: Shipped renderer sprite vs publisher art (when Terminal is registered)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: powershell
+        run: .github/tests/native_terminal_sprite.ps1 -Exe "$env:RUNNER_TEMP/terminal-qa/smooth.exe"
+
+  client:
+    if: ${{ !cancelled() && github.repository == '0401lucky/smooth' && !github.event.repository.private && github.ref == 'refs/heads/qa/terminal-light-native-once' && needs.server.outputs.artifact-id != '' }}
+    needs: server
+    name: Windows 11 ARM64 client QA (x64 emulation)
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: terminal-qa-x64
+          path: terminal-qa-bin
+      - name: Verify host architecture and both transferred binaries
+        id: identify
+        env:
+          EXPECTED_COMMIT: ${{ needs.server.outputs.commit }}
+          EXPECTED_EXE: ${{ needs.server.outputs.exe-sha256 }}
+          EXPECTED_HARNESS: ${{ needs.server.outputs.harness-sha256 }}
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only GitHub-hosted disposable runners are permitted.' }
+          python -c "import sys; sys.path.insert(0,'.github/tests'); from native_trial import host_platform; assert host_platform() == 'win11-arm64'"
+          if ($LASTEXITCODE) { throw 'Expected Windows 11 client on native ARM64.' }
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_COMMIT) { throw 'QA source commit mismatch.' }
+          if ((Get-FileHash terminal-qa-bin/smooth.exe -Algorithm SHA256).Hash -ne $env:EXPECTED_EXE) { throw 'Wrong release EXE.' }
+          if ((Get-FileHash terminal-qa-bin/registered-package-probe.exe -Algorithm SHA256).Hash -ne $env:EXPECTED_HARNESS) { throw 'Wrong native harness.' }
+          Add-Content $env:GITHUB_STEP_SUMMARY "Verified identical Server-build x64 executables on Windows 11 ARM64 under x64 emulation (not evidence of Windows 10/native ARM support)."
+      - name: Native Windows 11 WIC matrix even without a Terminal registration
+        timeout-minutes: 8
+        run: |
+          python -u .github/tests/terminal_release_art.py --download --harness terminal-qa-bin/registered-package-probe.exe
+          if ($LASTEXITCODE) { throw 'Pinned Terminal bundle matrix failed.' }
+          Add-Content $env:GITHUB_STEP_SUMMARY 'PASS: 18 Windows 11 x64-emulated manifest/WIC comparisons. These publisher samples are not registered.'
+      - name: Existing registered applications (no registration remains NOT VERIFIED)
+        if: ${{ !cancelled() && steps.identify.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: powershell
+        run: .github/tests/native_package.ps1 -Harness terminal-qa-bin/registered-package-probe.exe
+      - name: Shipped renderer sprite vs publisher art (when Terminal is registered)
+        if: ${{ !cancelled() && steps.identify.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: powershell
+        run: .github/tests/native_terminal_sprite.ps1 -Exe terminal-qa-bin/smooth.exe
