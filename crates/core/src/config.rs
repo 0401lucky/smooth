@@ -66,6 +66,10 @@ choice!(
     /// When the status island names the language of the keyboard. `Auto`: when there is something to choose from.
     Shows { Auto, Always, Never }
 );
+choice!(
+    /// The date on the bar: `Thu 14`, the short one of Windows, or that one with the day of the week in front.
+    DateShows { Day, Windows, Full, Off }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -483,6 +487,10 @@ impl Bar {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Status {
+    pub seconds: bool,
+    pub date: DateShows,
+    /// The date goes below the time.
+    pub two_lines: bool,
     pub keyboard: Shows,
     /// The pill names the new language when it changes.
     pub keyboard_pill: bool,
@@ -690,7 +698,7 @@ impl Default for QuickCfg {
 }
 impl Default for Status {
     fn default() -> Self {
-        Self { keyboard: Shows::Auto, keyboard_pill: true }
+        Self { seconds: false, date: DateShows::Day, two_lines: false, keyboard: Shows::Auto, keyboard_pill: true }
     }
 }
 impl Default for Home {
@@ -822,6 +830,15 @@ impl Config {
         let ours = toml::Table::try_from(Config::default()).ok()?;
         t.iter().any(|(k, v)| v.is_table() && ours.contains_key(k)).then(|| Config::parse(text.trim_start_matches('\u{feff}')))
     }
+    /// The same with one thing changed, written like `status.date="full"`.
+    pub fn with(&self, change: &str) -> Option<Config> {
+        let mut t = toml::Table::try_from(self).ok()?;
+        let new = change.parse::<toml::Table>().ok()?;
+        for (section, keys) in new {
+            t.get_mut(&section)?.as_table_mut()?.extend(keys.try_into::<toml::Table>().ok()?);
+        }
+        Some(Config::parse(&t.to_string()))
+    }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
         if t.parse::<toml::Table>().is_err() {
@@ -867,6 +884,13 @@ mod tests {
         q.toggle(Focus);
         q.toggle(Cast);
         assert_eq!(q.tiles, [Sound, Network, Quiet, Cast]);
+    }
+    #[test]
+    fn one_thing_is_changed_and_the_rest_stays() {
+        let c = Config::default().with("status.date = \"full\"").unwrap();
+        assert_eq!(c.status, Status { date: DateShows::Full, ..Default::default() });
+        assert_eq!((c.bar, c.general), Default::default());
+        assert!(Config::default().with("nothing.date = 1").is_none() && Config::default().with("full").is_none());
     }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {

@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [scroll=300] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -45,6 +45,12 @@ pub fn run(args: &[String]) -> Result<()> {
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         if has("12h") {
             st.cfg.general.clock = smooth_core::config::Clock::H12;
+        }
+        for change in args.iter().filter_map(|a| a.strip_prefix("set=")) {
+            match st.cfg.with(change) {
+                Some(c) => st.cfg = c,
+                None => eprintln!("no such setting: {change}"),
+            }
         }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
@@ -263,6 +269,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-language" => What::Menu(Menu::Language),
         "menu-screens" => What::Menu(Menu::Screens),
         "menu-power" => What::Menu(Menu::Power),
+        "menu-date" => What::Menu(Menu::Date),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),

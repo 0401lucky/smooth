@@ -264,6 +264,14 @@ macro_rules! picks {
     };
 }
 
+/// A way to show the date is called what it looks like today.
+pub fn date_name(st: &State, d: DateShows) -> String {
+    if d == DateShows::Off {
+        tr("Off").into()
+    } else {
+        st.bar_date(d)
+    }
+}
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -482,8 +490,13 @@ fn islands(l: &mut List) {
         }
     }
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-
     l.section(island_name(Island::Status));
+    l.toggle(tr("Show seconds"), "", cfg.status.seconds, |c| c.status.seconds ^= true);
+    let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), 13.0, 600)).fold(0.0, f32::max);
+    l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
+    if cfg.status.date != DateShows::Off {
+        l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
+    }
     l.pick(
         tr("Keyboard language"),
         tr("Automatic: when there is more than one"),

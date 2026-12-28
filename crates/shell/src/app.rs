@@ -52,6 +52,8 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 pub enum Tick {
     Minute,
     Second,
+    /// The next second on the clock of the bar.
+    Clock,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -655,6 +657,11 @@ impl App {
             self.cancel(Tick::Stats);
             self.looks = 0;
         }
+        if !(self.st.cfg.status.seconds && self.on_show() && !self.game) {
+            self.cancel(Tick::Clock);
+        } else if !self.waiting(Tick::Clock) {
+            self.after(Tick::Clock, 0);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -713,6 +720,13 @@ impl App {
                 self.look_at_keyboard();
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
+            }
+            Tick::Clock => {
+                self.st.now = util::local_now();
+                self.dirty |= topic::SECOND;
+                // Right when the second changes, or the clock would now and then skip one.
+                let into = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
+                self.after(Tick::Clock, 1005 - into as u64);
             }
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {

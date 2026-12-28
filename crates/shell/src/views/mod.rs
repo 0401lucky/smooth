@@ -47,6 +47,8 @@ pub mod topic {
     pub const TRAFFIC: u32 = 1 << 27;
     pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC;
     pub const KEYBOARD: u32 = 1 << 28;
+    /// Another second on the clock of the bar.
+    pub const SECOND: u32 = 1 << 29;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -80,7 +82,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
+        What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,

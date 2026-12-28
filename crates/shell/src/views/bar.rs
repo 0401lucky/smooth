@@ -8,7 +8,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
-use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::i18n::{plural, span, tr};
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
@@ -328,9 +328,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                let (date, time, like) = (st.bar_date(st.cfg.status.date), st.bar_clock(st.now), st.bar_clock(20 * 3600));
+                if st.cfg.status.two_lines && !date.is_empty() {
+                    let w = f.wide(&date, 11.0, 400).max(f.wide(&time, 12.5, 600)).max(f.wide(&like, 12.5, 600)).ceil() + 1.0;
+                    return f.add(w, |ui, r| {
+                        ui.center(&time, rect(r.x, r.cy() - 16.0, r.w, 17.0), 12.5, 600, c.text);
+                        ui.center(&date, rect(r.x, r.cy() + 1.0, r.w, 14.0), 11.0, 400, c.dim);
+                    });
+                }
+                if !date.is_empty() {
+                    f.text(&date, 13.0, 400, c.dim);
+                    f.gap(7.0);
+                }
+                f.sized(&time, &like, 13.5, 600, c.text);
             });
             f.gap(6.0);
             return;

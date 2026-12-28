@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Hide, Island};
+use smooth_core::config::{Agents, AppsOn, Config, DateShows, Hide, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -73,6 +73,8 @@ pub enum Menu {
     Language,
     /// The screens to change the settings for.
     Screens,
+    /// The ways to show the date.
+    Date,
     /// The layouts of the keyboard to choose from.
     Keyboard,
     Stash(u64),
@@ -661,6 +663,24 @@ impl State {
     /// Whether dots stand for what is typed here.
     pub fn masked(&self, f: Field) -> bool {
         f == Field::WifiPassword && !self.wifi_show
+    }
+    /// The time at `secs` as the bar shows it.
+    pub fn bar_clock(&self, secs: i64) -> String {
+        if self.cfg.status.seconds {
+            smooth_core::date::clock_seconds(secs, self.h24())
+        } else {
+            self.clock(smooth_core::date::minutes(secs))
+        }
+    }
+    /// Today as the bar would show it.
+    pub fn bar_date(&self, how: DateShows) -> String {
+        let (day, d) = (self.today(), smooth_core::i18n::weekday_short(self.today().weekday()));
+        match how {
+            DateShows::Day => format!("{d} {}", day.d),
+            DateShows::Windows => os::util::short_date(day),
+            DateShows::Full => format!("{d} {}", os::util::short_date(day)),
+            DateShows::Off => String::new(),
+        }
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
