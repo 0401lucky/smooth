@@ -262,6 +262,7 @@ pub fn opens_quick(st: &State) -> bool {
 /// What they say, in words.
 fn status(st: &State, shown: &[Symbol]) -> String {
     let words = |s: &Symbol| match s {
+        Symbol::Network if st.net.flight => Some([tr("Airplane mode"), &st.net.name].join(" ").trim_end().to_string()),
         Symbol::Network if st.net.name.is_empty() => Some(tr("Not connected").to_string()),
         Symbol::Network => Some(st.net.name.clone()),
         Symbol::Sound => Some(percent(st.sound.volume)),
@@ -342,6 +343,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         match (s, &st.battery) {
                             (Symbol::Microphone, _) => f.icon(g::MIC, 13.0, c.warn),
                             (Symbol::Camera, _) => f.icon(g::CAMERA, 13.0, c.good),
+                            // Wi-Fi can stay on in airplane mode, and then nothing else would tell.
+                            (Symbol::Network, _) if st.net.flight => f.icon(g::AIRPLANE, 15.0, c.text),
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
                             (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
                             (Symbol::Battery, Some(b)) => {
@@ -908,6 +911,8 @@ mod tests {
         st.net.name = "Lighthouse".into();
         st.cfg.status.show(Symbol::Sound, false);
         assert_eq!((says(&st), opens_quick(&st)), ("Lighthouse".into(), true));
+        st.net.flight = true;
+        assert_eq!(says(&st), "Airplane mode Lighthouse");
         st.cfg.status.show(Symbol::Network, false);
         st.in_use.microphone = vec![Default::default()];
         assert_eq!((symbols(&st), opens_quick(&st)), (vec![Symbol::Microphone], false), "a program that listens does not do so for ever");

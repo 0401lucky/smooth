@@ -108,6 +108,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.backing = Backing::Always;
             return Some(vec![]);
         }
+        "bar-airplane" => {
+            st.net.flight = true;
+            return Some(vec![]);
+        }
         "bar-windows" => {
             st.cfg.bar.put(Island::Wallpaper, None);
             st.cfg.bar.arrange(Layout::Windows);
@@ -699,6 +703,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         scanning: false,
         bluetooth: Some(true),
         airplane: Some(false),
+        flight: false,
         hotspot: Some(false),
         vpns: vec![vpn("Office", true), vpn("Home", false), vpn("University", false)],
         networks: vec![wifi("Lighthouse", 90, true, true, true), wifi("Harbour Guest", 70, false, false, false), wifi("Library", 40, true, false, false)],
