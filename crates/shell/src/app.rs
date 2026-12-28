@@ -247,6 +247,8 @@ pub struct App {
     pub taking: Option<crate::clips::Taking>,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
+    /// One of our own events that was just written down, to scroll to.
+    pub written: Option<usize>,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -357,6 +359,7 @@ impl App {
             sketch: None,
             taking: None,
             reveal: false,
+            written: None,
             apps_at: None,
             apps_again: vec![],
             config_at,
@@ -500,6 +503,14 @@ impl App {
                 let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
                     let what = s.what.clone();
                     s.page.reveal(cx, &what)
+                });
+            }
+        }
+        if let Some(i) = self.written.take().and_then(|k| self.st.agenda(self.st.day).iter().position(|e| e.4 == Some(k))) {
+            if let Some((n, slot)) = self.front() {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                    let what = s.what.clone();
+                    s.page.reveal_event(cx, &what, i)
                 });
             }
         }

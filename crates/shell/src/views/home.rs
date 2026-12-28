@@ -15,7 +15,7 @@ const LIST: f32 = 186.0;
 const LIST_MOST: f32 = 406.0;
 /// Shorter than this a list is of no use.
 const SHORT: f32 = 120.0;
-/// A row in the list of the day, and how many of them are shown.
+/// A row in the list of the day, and how many of them show at once.
 const EVENT: f32 = 40.0;
 const EVENTS: usize = 4;
 
@@ -455,13 +455,26 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
         }
     }
     a.cut_top(8.0);
-    let list = st.agenda(st.day);
-    if list.is_empty() {
-        ui.text(tr("Nothing planned"), a.cut_top(EVENT).inset(4.0, 0.0), 13.0, 400, c.dim);
+    let list = a.cut_top(events as f32 * EVENT);
+    match st.agenda(st.day).len() {
+        0 => ui.text(tr("Nothing planned"), list.inset(4.0, 0.0), 13.0, 400, c.dim),
+        n => ui.out.day = Some((list, n as f32 * EVENT)),
     }
+    a.cut_top(8.0);
+    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+/// Where a row of the list of the day is.
+pub fn day_row(w: f32, i: usize) -> Rect {
+    rect(0.0, i as f32 * EVENT, w, EVENT)
+}
+/// The list of the day, which scrolls when it is long.
+pub fn day(ui: &mut Ui) {
+    let (st, c, w) = (ui.st, ui.c, ui.p.area().w);
+    let list = st.agenda(st.day);
     let times: Vec<(bool, String)> = list
         .iter()
-        .take(events)
         .map(|(start, end, _, _, own)| match part(*start, *end, st.day) {
             Part::Whole => (true, tr("All day").into()),
             // One of your own without a time is kept at midnight.
@@ -473,17 +486,14 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
     // The titles stay in line, also behind a long time.
     let wide = times.iter().map(|t| ui.p.measure(&t.1, 12.5, 600) + 8.0).fold(62.0, f32::max);
     for (i, ((_, end, title, place, own), (all_day, when))) in list.iter().zip(&times).enumerate() {
-        let mut r = a.cut_top(EVENT).inset(0.0, 2.0);
+        let mut r = day_row(w, i).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
-        let past = st.day < today || !all_day && *end < st.now;
+        let past = st.day < st.today() || !all_day && *end < st.now;
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
         r.cut_left(18.0);
         ui.text(when, r.cut_left(wide), 12.5, 600, c.dim);
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
-        }
-        if i + 1 == events && list.len() > events {
-            ui.right(&format!("+{}", list.len() - events), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
         }
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
@@ -491,9 +501,6 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
     }
-    a.cut_top(8.0);
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
 
 #[cfg(test)]
@@ -534,6 +541,17 @@ mod tests {
         st.notes = notes(40);
         assert_eq!(list(&st, 1080.0), LIST_MOST);
         assert_eq!(list(&st, 700.0), LIST, "a low screen keeps it as it was");
+    }
+    #[test]
+    fn every_event_of_a_full_day_can_be_reached() {
+        let easel = Easel::new();
+        let mut st = state();
+        st.own = (8..15).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
+        let ctx = screen(1080.0);
+        let (list, total) = easel.draw(&st, ctx, size(&st, ctx), draw).day.unwrap();
+        assert_eq!((list.h, total), (4.0 * EVENT, 7.0 * EVENT));
+        let rows = easel.draw(&st, ctx, (list.w, total), day).spots;
+        assert_eq!(rows.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 7);
     }
     #[test]
     fn a_new_event_can_be_typed_on_a_low_screen() {
