@@ -120,6 +120,7 @@ const TODOS: &str = "todos.json";
 const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
+const HABITS: &str = "habits.json";
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -129,6 +130,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub habits: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -297,6 +299,7 @@ impl App {
         st.own = store::load(&file(OWN));
         st.stash = store::load(&file(STASH));
         st.screen = store::load(&file(SCREEN));
+        st.habits = store::load(&file(HABITS));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -2342,6 +2345,9 @@ impl App {
         if u.screen {
             ok &= to.save(file(SCREEN), &st.screen).is_ok();
         }
+        if u.habits {
+            ok &= to.save(file(HABITS), &st.habits).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -2357,6 +2363,7 @@ impl App {
             Some(OWN) => u.own = true,
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,
+            Some(HABITS) => u.habits = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);

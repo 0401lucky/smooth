@@ -124,11 +124,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     // Typed in the other layout by mistake. What was typed right comes first.
     let mistaken = |name: &str| other.as_deref().filter(|o| o.is_ascii() || !name.is_ascii()).and_then(|o| search::score_exact(o, name)).map(|s| s - 90);
     let score = |name: &str| search::score(q, name).max(mistaken(name));
+    let habits = st.habits.lifts(q);
+    let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
     for a in &st.apps {
         if let Some(s) = score(&a.name) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-            v.push(app_hit(st, a, s + known));
+            v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
     let commands: [(&'static str, char, Act); 13] = [
@@ -158,7 +160,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     for (name, url, glyph) in PAGES {
         if let Some(s) = score(tr(name)).max(score(name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45 + habit(url)));
         }
     }
     for w in &st.wins {
@@ -176,6 +178,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
     sort(&mut v);
     v
+}
+/// The name a result is remembered by when it is chosen: apps and pages of the settings. What is typed to find
+/// anything else, the web above all, is nobody's business and is not written down.
+pub fn habit(h: &Hit) -> Option<&str> {
+    match &h.act {
+        Act::Launch(id) => Some(id),
+        Act::Url(u) if PAGES.iter().any(|p| p.1 == u) => Some(u),
+        _ => None,
+    }
 }
 pub fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
@@ -242,6 +253,16 @@ mod tests {
         assert_eq!(h.title, app.name);
         assert!(h.more.iter().any(|m| matches!(&m.2, Act::Reveal(path) if path == &app.target)));
         assert!(h.more.iter().any(|m| matches!(&m.2, Act::Open(What::Menu(Menu::Uninstall(id))) if id == &app.id)));
+    }
+    #[test]
+    fn what_was_chosen_before_comes_first() {
+        let mut st = state();
+        let first = |st: &State, q: &str| results(st, q)[0].title.clone();
+        assert_eq!(first(&st, "not"), "Notion");
+        let chosen = results(&st, "not").into_iter().find(|h| h.title == "Notepad").unwrap();
+        st.habits.learn("not", habit(&chosen).unwrap(), 1);
+        assert_eq!((first(&st, "not"), first(&st, "no"), first(&st, "noti")), ("Notepad".into(), "Notepad".into(), "Notion".into()));
+        assert!(results(&st, "zzzz").iter().all(|h| habit(h).is_none()), "the web is not remembered");
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {
