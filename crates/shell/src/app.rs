@@ -242,6 +242,7 @@ pub struct App {
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
+    pub tray_hover: tray::Hover,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
@@ -369,6 +370,7 @@ impl App {
             said: (String::new(), Instant::now()),
             failed: 0,
             tray_click: None,
+            tray_hover: Default::default(),
             starting: vec![],
             switch_all: vec![],
             recent: vec![],
@@ -1441,6 +1443,7 @@ impl App {
             tray::start(self.link.post(Msg::Tray));
         } else if on {
             tray::stop();
+            self.tray_hover.end();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
         }
@@ -2403,6 +2406,7 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
+        self.tray_hover.end();
         self.screens.clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));

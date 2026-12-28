@@ -12,6 +12,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::UI::Controls::{WM_MOUSEHOVER, WM_MOUSELEAVE};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -128,28 +129,35 @@ fn parse(b: &[u8]) -> Option<Request> {
     })
 }
 
-/// The icon clicked last and its place on screen.
-struct Clicked {
+/// An icon and its place on screen.
+struct Located {
     hwnd: isize,
     uid: u32,
     guid: u128,
     place: RECT,
 }
-static CLICKED: Mutex<Option<Clicked>> = Mutex::new(None);
+impl Located {
+    fn new(i: &Icon, place: RECT) -> Self {
+        Self { hwnd: i.hwnd, uid: i.uid, guid: i.guid, place }
+    }
+}
+/// The one under the pointer, and the one clicked last: its menu stays after the pointer has gone.
+static HOVERED: Mutex<Option<Located>> = Mutex::new(None);
+static CLICKED: Mutex<Option<Located>> = Mutex::new(None);
 
 /// A program asks where its icon is (`Shell_NotifyIconGetRect`), often to put a menu there. It asks
 /// twice, for the corner and for the size. Explorer would name a place on its hidden taskbar.
-/// Only the icon clicked last is known. Questions about others still go to Explorer.
-fn whereabouts(b: &[u8], clicked: &Clicked) -> Option<isize> {
+/// Questions about icons that nobody touches still go to Explorer.
+fn whereabouts(b: &[u8], icon: &Located) -> Option<isize> {
     let u = |at: usize| b.get(at..at + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
     if u(0)? != 0x3475_3423 {
         return None;
     }
     let guid = u128::from_le_bytes(b.get(24..40)?.try_into().unwrap());
-    let same = if guid != 0 { guid == clicked.guid } else { (u(16)? as i32 as isize, u(20)?) == (clicked.hwnd, clicked.uid) };
+    let same = if guid != 0 { guid == icon.guid } else { (u(16)? as i32 as isize, u(20)?) == (icon.hwnd, icon.uid) };
     let (x, y) = match u(4)? {
-        1 => (clicked.place.left, clicked.place.top),
-        2 => (clicked.place.right - clicked.place.left, clicked.place.bottom - clicked.place.top),
+        1 => (icon.place.left, icon.place.top),
+        2 => (icon.place.right - icon.place.left, icon.place.bottom - icon.place.top),
         _ => return None,
     };
     same.then_some(((y as i16 as i32) << 16 | x as u16 as i32) as isize)
@@ -198,7 +206,10 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 o.tip = r.tip.clone();
             }
             if r.flags & NIF_ICON.0 != 0 {
-                if let Some(p) = image(r.hicon) {
+                // No picture is one half of blinking. The icon keeps its place until the other half comes.
+                if let (0, Some(p)) = (r.hicon, &mut o.image) {
+                    std::sync::Arc::make_mut(p).bgra.fill(0);
+                } else if let Some(p) = image(r.hicon) {
                     if o.image.as_deref() != Some(&p) {
                         o.image = Some(p.into());
                     }
@@ -489,7 +500,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let c = &*(l.0 as *const COPYDATASTRUCT);
                 if c.dwData == 3 && !c.lpData.is_null() {
                     let bytes = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize);
-                    if let Some(at) = CLICKED.lock().unwrap().as_ref().and_then(|i| whereabouts(bytes, i)) {
+                    let look = |i: &Mutex<Option<Located>>| i.lock().unwrap().as_ref().and_then(|i| whereabouts(bytes, i));
+                    if let Some(at) = look(&HOVERED).or_else(|| look(&CLICKED)) {
                         return LRESULT(at);
                     }
                 }
@@ -665,33 +677,77 @@ fn wording(i: &Icon, msg: u32, x: i32, y: i32) -> (WPARAM, LPARAM) {
         (WPARAM(i.uid as usize), LPARAM(msg as isize))
     }
 }
+fn tell(i: &Icon, msg: u32, x: i32, y: i32) {
+    let (w, l) = wording(i, msg, x, y);
+    let _ = unsafe { SendNotifyMessageW(hwnd(i.hwnd), i.callback, w, l) };
+}
+fn reachable(i: &Icon) -> bool {
+    i.callback != 0 && crate::wins::exists(i.hwnd)
+}
 /// Tell the icon's owner that its message was clicked. False if there is nobody to tell.
 pub fn balloon_clicked(i: &Icon) -> bool {
-    let there = i.callback != 0 && crate::wins::exists(i.hwnd);
+    let there = reachable(i);
     if there {
         let (x, y) = crate::util::cursor();
-        let (w, l) = wording(i, NIN_BALLOONUSERCLICK, x, y);
-        unsafe {
-            let _ = AllowSetForegroundWindow(owner_pid(i));
-            let _ = SendNotifyMessageW(hwnd(i.hwnd), i.callback, w, l);
-        }
+        let _ = unsafe { AllowSetForegroundWindow(owner_pid(i)) };
+        tell(i, NIN_BALLOONUSERCLICK, x, y);
     }
     there
 }
+
+/// The icon under the pointer. Some programs show more than a tooltip then, and look only at that moment how things are.
+#[derive(Default)]
+pub struct Hover {
+    /// With the place of the pointer, and whether it has rested there.
+    over: Option<(Icon, (i32, i32), bool)>,
+}
+impl Hover {
+    pub fn to(&mut self, i: &Icon, x: i32, y: i32, place: RECT) {
+        // The picture, the text and the place in the list may change meanwhile.
+        let same = |o: &Icon| (o.hwnd, o.uid, o.guid, o.callback, o.version) == (i.hwnd, i.uid, i.guid, i.callback, i.version);
+        if !self.over.as_ref().is_some_and(|o| same(&o.0)) {
+            self.end();
+            if !reachable(i) {
+                return;
+            }
+            self.over = Some((i.clone(), (i32::MIN, 0), false));
+        }
+        let Some((_, at, _)) = &mut self.over else { return };
+        // Known before the owner hears of the pointer, since it may ask at once.
+        *HOVERED.lock().unwrap() = Some(Located::new(i, place));
+        if std::mem::replace(at, (x, y)) != (x, y) {
+            tell(i, WM_MOUSEMOVE, x, y);
+        }
+    }
+    /// The pointer has rested there for as long as it takes to show a tooltip.
+    pub fn rest(&mut self) {
+        if let Some((i, (x, y), rested @ false)) = &mut self.over {
+            *rested = true;
+            tell(i, WM_MOUSEHOVER, *x, *y);
+            if i.version >= 4 {
+                tell(i, NIN_POPUPOPEN, *x, *y);
+            }
+        }
+    }
+    pub fn end(&mut self) {
+        let Some((i, (x, y), rested)) = self.over.take() else { return };
+        *HOVERED.lock().unwrap() = None;
+        tell(&i, WM_MOUSELEAVE, x, y);
+        if rested && i.version >= 4 {
+            tell(&i, NIN_POPUPCLOSE, x, y);
+        }
+    }
+}
+
 /// Tell the icon's owner it was clicked at a point on screen. `place`: where the icon itself is.
 pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
     unsafe {
-        if i.callback == 0 || !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
+        if !reachable(i) {
             return;
         }
-        *CLICKED.lock().unwrap() = Some(Clicked { hwnd: i.hwnd, uid: i.uid, guid: i.guid, place });
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd(i.hwnd), Some(&mut pid));
-        let _ = AllowSetForegroundWindow(pid);
-        let send = |msg: u32| {
-            let (w, l) = wording(i, msg, x, y);
-            let _ = SendNotifyMessageW(hwnd(i.hwnd), i.callback, w, l);
-        };
+        *CLICKED.lock().unwrap() = Some(Located::new(i, place));
+        let _ = AllowSetForegroundWindow(owner_pid(i));
+        let send = |msg| tell(i, msg, x, y);
         send(WM_MOUSEMOVE);
         match c {
             Click::Left => {
@@ -885,7 +941,7 @@ mod tests {
             b
         };
         // On a screen to the left of the main one.
-        let mut i = Clicked { hwnd: -256, uid: 7, guid: 0, place: RECT { left: -300, top: 1030, right: -268, bottom: 1062 } };
+        let mut i = Located { hwnd: -256, uid: 7, guid: 0, place: RECT { left: -300, top: 1030, right: -268, bottom: 1062 } };
         let pair = |v: Option<isize>| v.map(|v| (v as i16, (v >> 16) as i16));
         assert_eq!(pair(whereabouts(&ask(1, 0xFFFF_FF00, 7, 0), &i)), Some((-300, 1030)));
         assert_eq!(pair(whereabouts(&ask(2, 0xFFFF_FF00, 7, 0), &i)), Some((32, 32)), "the size and not the other corner");
@@ -895,6 +951,57 @@ mod tests {
         assert_eq!(pair(whereabouts(&ask(1, 0, 0, 5), &i)), Some((-300, 1030)));
         assert_eq!(whereabouts(&ask(1, 0, 0, 5)[..30], &i), None);
         assert_eq!(whereabouts(&[], &i), None);
+    }
+    #[test]
+    fn a_blinking_icon_keeps_its_place() {
+        let mut l = vec![];
+        let mut go = |what, hicon| {
+            let r = Request { hicon, ..parse(&wire(what, 7, NIF_ICON.0, "")).unwrap() };
+            apply(&mut l, &r, |i| (i != 0).then(|| Pixels { w: 1, h: 1, bgra: vec![255; 4] }), drop);
+            (l[0].available(), l[0].image.as_ref().map(|p| p.bgra[0]))
+        };
+        assert_eq!(go(ADD, 0), (false, None));
+        assert_eq!(go(MODIFY, 1), (true, Some(255)));
+        assert_eq!(go(MODIFY, 0), (true, Some(0)));
+        assert_eq!(go(MODIFY, 1), (true, Some(255)));
+    }
+    #[test]
+    fn an_icon_hears_of_the_pointer() {
+        const CALLBACK: u32 = WM_APP + 8;
+        thread_local!(static GOT: RefCell<Vec<(usize, isize)>> = const { RefCell::new(vec![]) });
+        unsafe extern "system" fn hear(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            if m == CALLBACK {
+                GOT.with_borrow_mut(|v| v.push((w.0, l.0 & 0xFFFF)));
+            }
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        let h = unsafe {
+            let wc = WNDCLASSW { lpfnWndProc: Some(hear), lpszClassName: w!("SmoothTrayTest"), ..Default::default() };
+            RegisterClassW(&wc);
+            CreateWindowExW(Default::default(), wc.lpszClassName, None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None).unwrap()
+        };
+        let mut i = Icon { hwnd: id(h), callback: CALLBACK, uid: 3, version: 4, ..Default::default() };
+        let mut hover = Hover::default();
+        let place = RECT { left: -40, ..Default::default() };
+        hover.to(&i, -30, 20, place);
+        assert_eq!(HOVERED.lock().unwrap().as_ref().map(|l| l.place), Some(place));
+        i.tip = "new".into();
+        hover.to(&i, -30, 20, place);
+        hover.rest();
+        hover.rest();
+        hover.end();
+        hover.end();
+        assert!(HOVERED.lock().unwrap().is_none());
+        i.version = 0;
+        hover.to(&i, 5, 6, place);
+        hover.rest();
+        hover.end();
+        let _ = unsafe { DestroyWindow(h) };
+        let got = GOT.take();
+        assert_eq!(got[0], (0x0014_FFE2, WM_MOUSEMOVE as isize));
+        let said: Vec<u32> = got.iter().map(|g| g.1 as u32).collect();
+        assert_eq!(said, [WM_MOUSEMOVE, WM_MOUSEHOVER, NIN_POPUPOPEN, WM_MOUSELEAVE, NIN_POPUPCLOSE, WM_MOUSEMOVE, WM_MOUSEHOVER, WM_MOUSELEAVE]);
+        assert_eq!(got[5].0, 3);
     }
     #[test]
     fn rubbish_is_refused() {

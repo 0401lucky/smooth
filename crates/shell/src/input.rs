@@ -233,6 +233,7 @@ impl App {
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        self.point_at_tray(n, hit, at);
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
@@ -273,6 +274,17 @@ impl App {
             }
         }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+    }
+
+    /// Tell the owner of a tray icon that the pointer is on it, with every move, as the taskbar of Windows does.
+    fn point_at_tray(&mut self, n: usize, hit: Option<(isize, Slot, Option<Place>)>, at: Option<(f32, f32)>) {
+        let icon = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).and_then(|(s, r)| match s.act {
+            Act::Tray(i) if !self.run.hands_off => Some((self.st.tray.get(i)?, r)),
+            _ => None,
+        });
+        let (Some((icon, r)), Some((x, y))) = (icon, at) else { return self.tray_hover.end() };
+        let (x, y, place) = self.screens[n].on_desktop((x, y), r);
+        self.tray_hover.to(icon, x, y, place);
     }
 
     /// Tooltips, and pictures of an app's windows when pointing at it.
@@ -333,6 +345,9 @@ impl App {
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
         }
+        if matches!(s.act, Act::Tray(_)) {
+            self.tray_hover.rest();
+        }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {
                 self.close(false);
@@ -352,6 +367,7 @@ impl App {
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         self.point(n, Some((x, y)));
         self.hide_tip();
+        self.tray_hover.end();
         self.show_focus(None);
         let hit = self.screens[n].hit(&self.st, x, y);
         if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu, _))) {
