@@ -139,7 +139,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if name == "Weather" && st.weather.is_none() {
             continue;
         }
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
+        // Nobody wants the computer to restart because of a slip in "reset".
+        let score = if matches!(act, Act::Session(_)) { search::score_exact } else { search::score };
+        if let Some(s) = score(q, tr(name)).max(score(q, name)) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
@@ -150,7 +152,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     for w in &st.wins {
         if q.chars().count() >= 3 {
-            if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
+            if let Some(s) = search::score_exact(q, &w.title).filter(|s| *s > 100) {
                 let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
                 v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70));
             }
@@ -200,6 +202,15 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn a_slip_finds_an_app_but_ends_no_session() {
+        let st = state();
+        assert_eq!(results(&st, "claculator")[0].title, "Calculator");
+        for q in ["reset", "shot down", "sleap"] {
+            assert!(!results(&st, q).iter().any(|h| matches!(h.act, Act::Session(_))), "{q}");
+        }
+        assert!(matches!(results(&st, "restart")[0].act, Act::Session(Session::Restart)));
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {

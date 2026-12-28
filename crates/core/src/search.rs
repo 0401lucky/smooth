@@ -66,8 +66,15 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// Higher is better; `None` when `query` does not match. Every query word must match somewhere.
+/// Higher is better; `None` when `query` does not match. Every query word must match somewhere, each may have one slip.
 pub fn score(query: &str, name: &str) -> Option<i32> {
+    rank(query, name, true)
+}
+/// The same without slips: for what must not happen by mistake, and for long texts, where something always looks alike.
+pub fn score_exact(query: &str, name: &str) -> Option<i32> {
+    rank(query, name, false)
+}
+fn rank(query: &str, name: &str, slips: bool) -> Option<i32> {
     let name = letters(name);
     let low: Vec<char> = name.iter().map(|&c| fold(c)).collect();
     let start = |i: usize| i == 0 || !low[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase()) || (low[i].is_ascii_digit() && !low[i - 1].is_ascii_digit());
@@ -79,7 +86,7 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
             continue;
         }
         any = true;
-        total += word_score(&q, &low, &start)?;
+        total += word_score(&q, &low, &start).or_else(|| (slips && slipped(&q, &low, &start)).then_some(80))?;
     }
     any.then_some(total - (low.len() as i32) / 4)
 }
@@ -135,6 +142,29 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
             (gaps <= n as i32).then_some(200 - gaps * 15)
         })
         .max()
+}
+
+/// The first letter has to be right, and short words are taken at their word: that keeps the noise out. What is found
+/// like this comes after everything that was typed right.
+fn slipped(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> bool {
+    q.len() >= 4 && (0..low.len()).any(|i| low[i] == q[0] && start(i) && slip(&q[1..], &low[i + 1..], true))
+}
+/// Whether `q` begins `name` but for one slip, if there is one to `spare`: a wrong letter, one too many,
+/// one left out, or two the wrong way round.
+fn slip(q: &[char], name: &[char], spare: bool) -> bool {
+    match (q, name) {
+        ([], _) => true,
+        ([_], []) => spare,
+        (_, []) => false,
+        ([a, q @ ..], [b, name @ ..]) if a == b => slip(q, name, spare),
+        _ if !spare => false,
+        _ => {
+            slip(&q[1..], &name[1..], false)
+                || slip(&q[1..], name, false)
+                || slip(q, &name[1..], false)
+                || (q.len() > 1 && name.len() > 1 && q[0] == name[1] && q[1] == name[0] && slip(&q[2..], &name[2..], false))
+        }
+    }
 }
 
 /// `yt lofi` and friends. Returns the label and the address.
@@ -244,6 +274,20 @@ mod tests {
         assert_eq!(score("Ca\u{300}i \u{111}a\u{323}\u{306}t", "Cài đặt"), score("Cài đặt", "Cài đặt"));
         assert_eq!(score("cafe", "Cafe\u{301}"), score("cafe", "Café"));
         assert_eq!(score("\u{300}", "Cài đặt"), None, "nothing but an accent");
+    }
+    #[test]
+    fn a_slip_of_the_fingers_still_finds_it() {
+        let apps = ["Google Chrome", "Discord", "Spotify", "Notepad", "Visual Studio Code"];
+        // Two the wrong way round, a wrong one, one too many, one left out.
+        for typed in ["chorme", "chrime", "chroome", "chome"] {
+            assert_eq!(best(typed, &apps), Some("Google Chrome"), "{typed}");
+        }
+        assert_eq!(best("sptify", &apps), Some("Spotify"));
+        assert_eq!(best("studoi", &apps), Some("Visual Studio Code"));
+        // Typed right always wins, two slips are one too many, and short words are taken at their word.
+        assert!(score("note", "Notepad") > score("nite", "Notepad"));
+        assert_eq!((best("chorem", &apps), best("dsi", &apps), best("xhrome", &apps)), (None, None, None));
+        assert_eq!((score_exact("chorme", "Google Chrome"), score_exact("chrome", "Google Chrome")), (None, score("chrome", "Google Chrome")));
     }
     #[test]
     fn urls_and_shortcuts() {
