@@ -25,6 +25,27 @@ it has no Visual C++ redistributable DLL imports. It also executes the Chinese a
 首次在 fork 使用时，如果 **Actions** 页提示尚未启用工作流，需由维护者先启用。手动的 **Run workflow** 按钮要等包含
 `workflow_dispatch` 的 `ci.yml` 合入默认分支后才会出现。仅下载预览包无需发布版本。
 
+## Testing on Windows desktops
+
+| Environment | What the evidence covers |
+|---|---|
+| Windows 10 22H2 x64 (build 19045) | The 0.6.0 bar ran in a user test, with a few incorrect icons. Startup alone does not verify a preview build, shell recovery or other editions. |
+| Windows 11 x64 | The supported desktop. The README records upstream measurements on build 26300; repeat desktop checks for changed behaviour. |
+| GitHub Actions (`windows-2025`) | Native x64 build and test on **Windows Server**. Synthetic icons can exercise rendering rules but cannot show how Explorer presents a particular installed app on Windows 10 or 11. |
+
+Use a separate test account or VM with Explorer. Record the Windows build (`winver`), display scale and Smooth commit or artifact.
+Use only software permitted on that machine; a compatibility check does not need your real chats, notifications or clipboard.
+
+1. Quit any running copy of Smooth. From the preview EXE's folder, run `.\smooth.exe --try`. Confirm you can still use the Windows
+   taskbar, Windows key and Alt+Tab. Click the Smooth bar's **Start** button to open its menu. On Windows 10, wallpaper glass rather than
+   live window blur is expected; turning off system transparency should still give a solid background.
+2. Compare a desktop app and a packaged app on the bar with their native taskbar icons. Check pinned/closed, running and closed again;
+   don't assume a square background is a fault if it is part of the original artwork. Repeat on light and dark backgrounds and note
+   the scale. If reporting a difference, a cropped pair of icons is enough.
+3. End the trial with `.\smooth.exe --quit`. The Windows taskbar should remain usable. Trial mode does **not** exercise taskbar takeover or
+   its crash guard. Test normal launch, exit and forced termination separately, **only on a disposable desktop**; check that the original
+   taskbar visibility, auto-hide setting and work area return. If needed, run `.\smooth.exe --restore` from the same folder.
+
 ## Before you send a change
 
 ```

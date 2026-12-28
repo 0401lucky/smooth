@@ -336,13 +336,20 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
             let on = BOOL(1);
             use windows::Win32::Graphics::Dwm::*;
-            let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }
         Ok((id(show), id(input)))
     }
 }
+/// Host brushes on a desktop window require Windows 11 build 22000. Even there DWM must accept
+/// the opt-in on the actual showing window; creating a Composition brush alone does not enable it.
+pub fn enable_host_backdrop(show: isize) -> bool {
+    use windows::Win32::Graphics::Dwm::*;
+    let on = BOOL(1);
+    smooth_platform::util::win11() && unsafe { DwmSetWindowAttribute(hwnd(show), DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, size_of::<BOOL>() as u32) }.is_ok()
+}
+
 /// Move and resize a window without activating or redrawing it.
 pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
     unsafe {

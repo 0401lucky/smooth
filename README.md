@@ -9,7 +9,7 @@ Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick set
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
 > **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> rough edges. `smooth --try` starts it beside the Windows taskbar without taking over its shortcuts.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
 
@@ -24,7 +24,10 @@ Claude 桌面客户端的本地额度来源默认关闭，旧版升级后不会�
 要试用尚未发布的改动，可以登录 GitHub，从[本 fork 的 CI](https://github.com/0401lucky/smooth/actions/workflows/ci.yml) 中选中所需分支上成功的构建，
 在 **Artifacts** 下载并解压 `smooth-x64`。这是有保留期限的预览构建，不是正式版。
 
-试用预览版前，先退出已运行的版本，再在 Windows 11 x64 上运行 `.\smooth.exe --try`。这个版本只从 `0401lucky/smooth` 检查更新；
+正式支持的系统是 **Windows 11 x64**。Windows 10 22H2 x64 的兼容性仍在验证中：0.6.0 已有人实际启动悬浮栏，但个别图标显示异常。
+想试用时，先退出已运行的 Smooth，再在 EXE 所在目录运行 `.\smooth.exe --try`。这会保留 Windows 任务栏和系统快捷键；用 `.\smooth.exe --quit` 退出，无需安装。
+
+这个版本只从 `0401lucky/smooth` 检查更新；
 已经使用本 fork 的正式版时，可在 **设置 → 关于** 检查更新；CI 预览包不会在这里出现。上游原版需要先手动换成本 fork 的程序。维护者可[在云端构建和发布](CONTRIBUTING.md#making-a-release)。
 
 Chrome 已在运行时，右键悬浮栏里的浏览器图标，选择 **Google Chrome**，不用先按 Win 再找浏览器。
@@ -148,7 +151,9 @@ Visual Studio C++ build tools, and run `cargo build --release`; the program is t
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand. They are only deleted if you say so.
 
-Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
+Windows 11 x64 is the supported desktop (tested upstream on build 26300). Windows 10 22H2 x64 compatibility is experimental:
+the 0.6.0 bar has been seen running on build 19045, with some icons drawn incorrectly. To try a preview, quit any running copy first
+and use `--try`. For checks beyond startup, see [Testing on Windows desktops](CONTRIBUTING.md#testing-on-windows-desktops).
 
 **Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
 it. Smooth is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place

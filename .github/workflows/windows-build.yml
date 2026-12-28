@@ -134,6 +134,10 @@ jobs:
           print(f"Smooth {version}, {len(data):,} bytes, sha256:{sha256}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               print(f"commit={commit}\nversion={version}\nsha256={sha256}", file=out)
+      - name: Exercise trial startup, lost process, relaunch and quit on disposable Server
+        if: github.event_name == 'pull_request' && !inputs.release_build
+        timeout-minutes: 3
+        run: python .github/tests/native_trial.py target/x86_64-pc-windows-msvc/release/smooth.exe --disposable-desktop
       - name: Upload the tested EXE
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
