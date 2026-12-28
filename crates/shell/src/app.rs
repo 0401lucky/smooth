@@ -99,6 +99,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// The Start menu of Windows is there although the key is ours.
+    Start,
     /// Has a program done something about the click on its message?
     Answer,
 }
@@ -255,6 +257,8 @@ pub struct App {
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
+    /// The Start menu of Windows; see `start`.
+    pub theirs: crate::start::Theirs,
     /// What Windows shows the volume in, and whether the pill does it instead.
     bubble: (isize, smooth_core::bubble::Bubble),
     /// The last version of a screenshot that is being drawn on.
@@ -380,6 +384,7 @@ impl App {
             pasting: None,
             flight: None,
             shots: Default::default(),
+            theirs: Default::default(),
             bubble: Default::default(),
             sketch: None,
             taking: None,
@@ -795,6 +800,7 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Start => self.replace_start(),
             Tick::Answer => {
                 if let Some((id, _)) = self.unanswered.take().filter(|u| u.1 == wins::foreground()) {
                     self.show(&id);
@@ -1087,6 +1093,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                self.replace_start();
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
@@ -1783,6 +1790,9 @@ impl App {
         self.focus = None;
         self.set_field(None);
         if fresh {
+            if what == What::Start {
+                self.theirs.opened();
+            }
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
         }
         // Choosing the page that is there already ends a search for a setting.
@@ -1878,8 +1888,10 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
-        if p.what == What::Switcher {
-            self.clear_switch();
+        match p.what {
+            What::Switcher => self.clear_switch(),
+            What::Start => self.theirs.closed(),
+            _ => {}
         }
         self.commit_field();
         self.set_field(None);

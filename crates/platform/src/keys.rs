@@ -368,6 +368,29 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// The right to come to the front a moment later, when a program that runs as administrator may be there: Windows takes no
+/// input from us then. It lets whoever's hotkey is pressed come forward, so one is pressed that is on no keyboard.
+pub struct Right;
+impl Right {
+    pub fn earn() -> Right {
+        const NOWHERE: VIRTUAL_KEY = VIRTUAL_KEY(0x97);
+        unsafe {
+            // Ctrl may still be down, from Ctrl+Esc.
+            for (id, with) in [(1, Default::default()), (2, MOD_CONTROL)] {
+                let _ = RegisterHotKey(None, id, with, NOWHERE.0 as u32);
+            }
+            SendInput(&[press(NOWHERE, false), press(NOWHERE, true)], size_of::<INPUT>() as i32);
+        }
+        Right
+    }
+}
+impl Drop for Right {
+    fn drop(&mut self) {
+        for id in [1, 2] {
+            let _ = unsafe { UnregisterHotKey(None, id) };
+        }
+    }
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
@@ -416,22 +439,25 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 });
                 // Tried out before it matters: once Windows has seen Win it is too late.
                 on.deaf = probe && !mask_key();
-                let v = STATE.with_borrow_mut(|(m, post)| {
-                    let v = m.step(vk, down, &on, k.time, injected);
-                    if v.key == Some(Key::Native(VK_S.0, true)) {
-                        SNIP.store(GetTickCount64(), Relaxed);
-                    }
-                    if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
-                        // Before the shell gets to it, so the next key already goes to the switcher.
-                        if matches!(key, Key::Switch(_)) {
-                            SWITCHING.store(true, Relaxed);
-                        }
-                        p(key);
-                    }
-                    v
-                });
+                let v = STATE.with_borrow_mut(|(m, _)| m.step(vk, down, &on, k.time, injected));
+                if v.key == Some(Key::Native(VK_S.0, true)) {
+                    SNIP.store(GetTickCount64(), Relaxed);
+                }
+                // First of all: what the shell does with the key may bring a program to the front that runs as administrator,
+                // and with that in front Windows takes no keys from us.
                 if v.mask {
                     mask_key();
+                }
+                if let Some(key) = v.key {
+                    // Before the shell gets to it, so the next key already goes to the switcher.
+                    if matches!(key, Key::Switch(_)) {
+                        SWITCHING.store(true, Relaxed);
+                    }
+                    STATE.with_borrow(|(_, post)| {
+                        if let Some(p) = post {
+                            p(key);
+                        }
+                    });
                 }
                 if v.swallow {
                     return LRESULT(1);
