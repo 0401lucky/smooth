@@ -121,8 +121,12 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
         }
     }
     // In front of a mere number these are ordinary words: "Arzt am 3 Mai", "I am 5 minutes late", "In the evening 3 friends
-    // come". Not so "in the evening at 7".
-    let before = before.filter(|(_, n)| t.sure || !["am", "in"].contains(&low[at].as_str()) || ends_with(say, |w| &w.at, &low[..at + n]) > 0);
+    // come", "Por la noche 3 pastillas". Not so "in the evening at 7".
+    if let Some(n) = phrase(say, |w| &w.half, low, i).filter(|_| t.m.is_none()) {
+        t.m = Some(30);
+        i += n;
+    }
+    let before = before.filter(|(_, n)| t.sure || !["am", "in", "en", "por"].contains(&low[at].as_str()) || ends_with(say, |w| &w.at, &low[..at + n]) > 0);
     let after = half(i).filter(|_| before.is_none() && t.pm.is_none());
     i += after.map_or(0, |h| h.1);
     t.pm = t.pm.or(before.or(after).map(|h| h.0));
@@ -133,30 +137,39 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
 
 /// An hour that nothing but its place makes one: "tomorrow at 5", "tonight at 8", "at noon". Minutes, and how many words it takes.
 fn plain_hour(say: Say, low: &[String], at: usize, beside_day: bool, today: Date) -> Option<(i64, usize)> {
-    let said = has(say, |w| &w.plain, &low[at]);
-    let i = at + said as usize;
-    let end = i + 1;
+    let number = |w: &str| w.len() <= 2 && w.bytes().all(|b| b.is_ascii_digit());
+    let said = phrase(say, |w| &w.plain, low, at).unwrap_or(0);
+    // The number may belong to it: "a la 1", as "a la 2" is something else.
+    let i = at + said - (said > 1 && number(&low[at + said - 1])) as usize;
     let word = low.get(i)?;
+    let midday = has(say, |w| &w.midday, word);
+    let half = phrase(say, |w| &w.half, low, i + 1).filter(|_| !midday);
+    let mut end = i + 1 + half.unwrap_or(0);
+    // "a las 15 horas" counts to twenty-four.
+    let hours = !midday && low.get(end).is_some_and(|w| has(say, |w| &w.hours, w));
+    end += hours as usize;
     let next = end + phrase(say, |w| &w.joiners, low, end).unwrap_or(0);
     let before_day = next < low.len() && day_at(say, low, next, today).is_some_and(|d| d.0.is_some());
-    if has(say, |w| &w.midday, word) {
-        return (said || beside_day || before_day).then_some((12 * 60, end - at));
+    if midday {
+        return (said > 0 || beside_day || before_day).then_some((12 * 60, end - at));
     }
-    // "at 5 pm" says it all.
-    let half = phrase(say, |w| &w.am, low, end).or_else(|| phrase(say, |w| &w.pm, low, end)).is_some();
-    if !said || !(beside_day || before_day || end == low.len()) || half {
+    // "at 5 pm" says it all, "de las 9 a las 11" and "a las 9 y diez" are not understood.
+    let part = phrase(say, |w| &w.am, low, end).or_else(|| phrase(say, |w| &w.pm, low, end)).is_some();
+    let more = |i: usize| low.get(i).is_some_and(|w| has(say, |w| &w.more, w));
+    let range = at > 0 && (more(at - 1) || more(at) && number(&low[at - 1]));
+    if said == 0 || !(beside_day || before_day || end == low.len()) || part || range || more(end) {
         return None;
     }
     let digits = word.trim_end_matches('.');
-    let h: i64 = digits.parse().ok().filter(|_| digits.len() <= 2)?;
+    let h: i64 = digits.parse().ok().filter(|_| number(digits))?;
     let evening = |i: usize| has(say, |w| &w.tonight, &low[i]);
     let h = match h {
-        5..=11 if beside_day && evening(at - 1) || before_day && evening(end) => h + 12,
+        5..=11 if beside_day && evening(at - 1) || before_day && evening(next) => h + 12,
         // Nobody means the middle of the night without saying so.
-        1..=6 if !word.starts_with('0') => h + 12,
+        1..=6 if !word.starts_with('0') && !hours => h + 12,
         _ => h,
     };
-    (h < 24).then_some((h * 60, end - at))
+    (h < 24).then_some((h * 60 + half.map_or(0, |_| 30), end - at))
 }
 
 /// A short form is a day after a joiner ("on sat", "w pt"), or when it is not the first word and nothing but a time follows
@@ -625,7 +638,7 @@ mod tests {
             ("fr", "Appeler Luc après-demain", "Appeler Luc", 2, None),
             ("fr", "Dîner samedi 20 h", "Dîner", 2, Some(1200)),
             ("es", "Dentista mañana a las 15:30", "Dentista", 1, Some(930)),
-            ("es", "Dentista pasado mañana a las 9", "Dentista a las 9", 2, None),
+            ("es", "Dentista pasado mañana a las 9", "Dentista", 2, Some(540)),
             ("es", "Comer el sábado 14:00", "Comer", 2, Some(840)),
             ("es", "Cena a las 9 de la noche", "Cena", 0, Some(1260)),
             ("it", "Dentista domani alle ore 15:30", "Dentista", 1, Some(930)),
@@ -727,6 +740,51 @@ mod tests {
         ] {
             assert_eq!(p(text), (title.into(), ahead, time), "{text}");
         }
+    }
+    #[test]
+    fn an_hour_on_its_own_in_spanish() {
+        let t = Date::new(2026, 12, 24); // Thursday
+        let all = [
+            ("Dentista a las 9", "Dentista", 0, Some(540)),
+            ("Dentista a las 9 mañana", "Dentista", 1, Some(540)),
+            ("Dentista a las 9 el viernes", "Dentista", 1, Some(540)),
+            ("Junta mañana a las 9 con Ana", "Junta con Ana", 1, Some(540)),
+            ("Mañana a las 9 dentista", "dentista", 1, Some(540)),
+            // The way it is said: nobody means the night.
+            ("Comida mañana a la 1", "Comida", 1, Some(780)),
+            ("Junta a las 3", "Junta", 0, Some(900)),
+            ("Gimnasio a las 7", "Gimnasio", 0, Some(420)),
+            // Counted to twenty-four.
+            ("Tren a las 3 hrs", "Tren", 0, Some(180)),
+            ("Tren a las 03", "Tren", 0, Some(180)),
+            ("Junta mañana a las 17 horas", "Junta", 1, Some(1020)),
+            // The part of the day is said in more than one way.
+            ("Cena a las 9 en la noche", "Cena", 0, Some(1260)),
+            ("Mañana a las 9 por la noche cena", "cena", 1, Some(1260)),
+            ("Cena mañana por la noche a las 9", "Cena", 1, Some(1260)),
+            ("Vuelo a las 3 de la madrugada", "Vuelo", 0, Some(180)),
+            ("Comida a la 1 del mediodía", "Comida", 0, Some(780)),
+            ("Junta a las 9 y media", "Junta", 0, Some(570)),
+            ("Mañana a las 9 y media junta", "junta", 1, Some(570)),
+            ("Cena a las 9 y media de la noche", "Cena", 0, Some(1290)),
+            // What is counted, and what is not understood, stays as it is.
+            ("Invitar a las 3 amigas", "Invitar a las 3 amigas", 0, None),
+            ("Mañana llamar a las 2 clínicas", "llamar a las 2 clínicas", 1, None),
+            ("Por la noche 3 pastillas", "Por la noche 3 pastillas", 0, None),
+            ("Cambiar a la 2", "Cambiar a la 2", 0, None),
+            ("Mañana a las 10 menos cuarto junta", "a las 10 menos cuarto junta", 1, None),
+            ("Mañana a las 9 o 10 junta", "a las 9 o 10 junta", 1, None),
+            ("Ir a las 25", "Ir a las 25", 0, None),
+            ("Clase de las 9 a las 11", "Clase de las 9 a las 11", 0, None),
+            ("Regar a las 7 y a las 8", "Regar a las 7 y a las 8", 0, None),
+            ("Estudiar 3 y media horas", "Estudiar 3 y media horas", 0, None),
+        ];
+        let wrong = all.iter().filter_map(|(text, title, ahead, time)| {
+            let e = read(&say(&["en", "es"]), text, t, t)?;
+            let got = (e.title.as_str(), e.day.days() - t.days(), e.minutes);
+            (got != (*title, *ahead, *time)).then(|| format!("{text} -> {got:?}"))
+        });
+        assert_eq!(wrong.collect::<Vec<_>>(), Vec::<String>::new());
     }
     #[test]
     fn this_day() {

@@ -125,6 +125,10 @@ pub struct Words {
     /// Make an hour of a number beside a day or at the end: "tomorrow at 5".
     pub plain: Phrases,
     pub midday: Phrases,
+    /// Half an hour more, behind the hour: "a las 9 y media".
+    pub half: Phrases,
+    /// Say behind a mere hour that there is more to it, which is not understood: "a las 9 y diez".
+    pub more: Phrases,
     /// Those of the words for today that mean its evening.
     pub tonight: Phrases,
 }
@@ -155,6 +159,8 @@ impl Words {
             "timer" => &mut self.timer,
             "plain" => &mut self.plain,
             "midday" => &mut self.midday,
+            "half" => &mut self.half,
+            "more" => &mut self.more,
             "tonight" => &mut self.tonight,
             _ => return,
         };
