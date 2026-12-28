@@ -52,6 +52,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 None => eprintln!("no such setting: {change}"),
             }
         }
+        if !st.cfg.status.names_keyboard(&[1, 2]) {
+            st.keyboard = Default::default();
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -269,6 +272,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-language" => What::Menu(Menu::Language),
         "menu-screens" => What::Menu(Menu::Screens),
         "menu-power" => What::Menu(Menu::Power),
+        "menu-bar" => What::Menu(Menu::Bar),
         "menu-date" => What::Menu(Menu::Date),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),

@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -244,6 +244,32 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
+/// The symbols that open the quick settings, from left to right.
+fn symbols(st: &State) -> Vec<Symbol> {
+    let all = [
+        (Symbol::Microphone, !st.in_use.microphone.is_empty()),
+        (Symbol::Camera, !st.in_use.camera.is_empty()),
+        (Symbol::Network, true),
+        (Symbol::Sound, true),
+        (Symbol::Battery, st.battery.is_some()),
+    ];
+    all.into_iter().filter(|(s, there)| *there && st.cfg.status.shows(*s)).map(|(s, _)| s).collect()
+}
+/// Is there always one of them to click on? What is only in use now and then does not count.
+pub fn opens_quick(st: &State) -> bool {
+    symbols(st).iter().any(|s| !matches!(s, Symbol::Microphone | Symbol::Camera))
+}
+/// What they say, in words.
+fn status(st: &State, shown: &[Symbol]) -> String {
+    let words = |s: &Symbol| match s {
+        Symbol::Network if st.net.name.is_empty() => Some(tr("Not connected").to_string()),
+        Symbol::Network => Some(st.net.name.clone()),
+        Symbol::Sound => Some(percent(st.sound.volume)),
+        _ => None,
+    };
+    shown.iter().filter_map(words).collect::<Vec<_>>().join(", ")
+}
+
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().flat_map(|key| st.tray.iter().enumerate().filter(move |(_, t)| t.available() && t.pin_key == *key).map(|(i, _)| i))
 }
@@ -292,7 +318,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
-            if let Some(w) = &st.weather {
+            if let Some(w) = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather)) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
@@ -306,29 +332,41 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(st.keyboard.sign.unwrap_or(&l.short), widest.unwrap_or(""), 12.5, 600, c.dim);
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(if st.sound.muted { 0.0 } else { st.sound.volume }));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
-                }
-                if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
-                }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
-                if let Some(b) = &st.battery {
-                    f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), 12.5, 400, c.dim);
-                }
-            });
+            let shown = symbols(st);
+            if !shown.is_empty() {
+                chunk(f, tr("Quick settings"), status(st, &shown), Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+                    for (n, s) in shown.iter().enumerate() {
+                        if n > 0 {
+                            f.gap(if matches!(shown[n - 1], Symbol::Microphone | Symbol::Camera) { 7.0 } else { 8.0 });
+                        }
+                        match (s, &st.battery) {
+                            (Symbol::Microphone, _) => f.icon(g::MIC, 13.0, c.warn),
+                            (Symbol::Camera, _) => f.icon(g::CAMERA, 13.0, c.good),
+                            (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
+                            (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
+                            (Symbol::Battery, Some(b)) => {
+                                f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                                f.gap(3.0);
+                                f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), 12.5, 400, c.dim);
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+            }
+            let date = st.bar_date(st.cfg.status.date);
+            // With everything hidden there would be no island left to click on.
+            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
+            if !clock && date.is_empty() {
+                f.gap(6.0);
+                return;
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                let (date, time, like) = (st.bar_date(st.cfg.status.date), st.bar_clock(st.now), st.bar_clock(20 * 3600));
+                let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
+                if !clock {
+                    return f.text(&date, 13.0, 400, c.dim);
+                }
                 if st.cfg.status.two_lines && !date.is_empty() {
                     let w = f.wide(&date, 11.0, 400).max(f.wide(&time, 12.5, 600)).max(f.wide(&like, 12.5, 600)).ceil() + 1.0;
                     return f.add(w, |ui, r| {
@@ -859,6 +897,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_island_says_only_what_it_shows() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.sound.volume = 0.4;
+        let says = |st: &State| status(st, &symbols(st));
+        assert_eq!(says(&st), "Not connected, 40%");
+        st.net.name = "Lighthouse".into();
+        st.cfg.status.show(Symbol::Sound, false);
+        assert_eq!((says(&st), opens_quick(&st)), ("Lighthouse".into(), true));
+        st.cfg.status.show(Symbol::Network, false);
+        st.in_use.microphone = vec![Default::default()];
+        assert_eq!((symbols(&st), opens_quick(&st)), (vec![Symbol::Microphone], false), "a program that listens does not do so for ever");
+        // With nothing left the time stays, or there would be nothing to point at.
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        st.cfg.status.date = smooth_core::config::DateShows::Off;
+        st.cfg.status.hidden = vec![Symbol::Clock];
+        let whole = size(&st, &sh, ctx, Island::Status).0;
+        st.cfg.status.hidden = Symbol::ALL.to_vec();
+        let time = size(&st, &sh, ctx, Island::Status).0;
+        assert!(time > 40.0 && time < whole, "{time} {whole}");
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

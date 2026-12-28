@@ -167,6 +167,8 @@ impl List<'_, '_, '_> {
         if !self.wanted(title, sub) {
             return None;
         }
+        // Away from its page a row says where it belongs. There is a network island and a symbol for the network.
+        let sub = self.find.as_ref().filter(|_| sub.is_empty()).map_or(sub, |f| f.section);
         let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
         if self.dry {
             return None;
@@ -491,12 +493,33 @@ fn islands(l: &mut List) {
     }
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
     l.section(island_name(Island::Status));
-    l.toggle(tr("Show seconds"), "", cfg.status.seconds, |c| c.status.seconds ^= true);
+    let symbol = |l: &mut List, name: &str, s: Symbol| {
+        let on = cfg.status.shows(s);
+        l.switch(name, "", on, Act::Set(Rc::new(move |c| c.status.show(s, !on))));
+    };
+    let clock = cfg.status.shows(Symbol::Clock);
+    symbol(l, tr("Clock"), Symbol::Clock);
+    if clock {
+        l.toggle(tr("Show seconds"), "", cfg.status.seconds, |c| c.status.seconds ^= true);
+    }
     let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), 13.0, 600)).fold(0.0, f32::max);
     l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
-    if cfg.status.date != DateShows::Off {
+    if clock && cfg.status.date != DateShows::Off {
         l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
     }
+    if cfg.weather.town.is_some() {
+        symbol(l, tr("Weather"), Symbol::Weather);
+    }
+    symbol(l, tr("Network"), Symbol::Network);
+    symbol(l, tr("Sound"), Symbol::Sound);
+    if st.battery.is_some() {
+        symbol(l, tr("Battery"), Symbol::Battery);
+    }
+    if !super::bar::opens_quick(st) {
+        l.note(tr("Right-click the bar to open the quick settings."));
+    }
+    symbol(l, tr("Microphone in use"), Symbol::Microphone);
+    symbol(l, tr("Camera in use"), Symbol::Camera);
     l.pick(
         tr("Keyboard language"),
         tr("Automatic: when there is more than one"),

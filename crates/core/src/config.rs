@@ -67,6 +67,10 @@ choice!(
     Shows { Auto, Always, Never }
 );
 choice!(
+    /// What the status island shows, unless it is hidden. The microphone and the camera only while they are in use.
+    Symbol { Clock, Weather, Network, Sound, Battery, Microphone, Camera }
+);
+choice!(
     /// The date on the bar: `Thu 14`, the short one of Windows, or that one with the day of the week in front.
     DateShows { Day, Windows, Full, Off }
 );
@@ -491,11 +495,21 @@ pub struct Status {
     pub date: DateShows,
     /// The date goes below the time.
     pub two_lines: bool,
+    pub hidden: Vec<Symbol>,
     pub keyboard: Shows,
     /// The pill names the new language when it changes.
     pub keyboard_pill: bool,
 }
 impl Status {
+    pub fn shows(&self, s: Symbol) -> bool {
+        !self.hidden.contains(&s)
+    }
+    pub fn show(&mut self, s: Symbol, on: bool) {
+        self.hidden.retain(|x| *x != s);
+        if !on {
+            self.hidden.push(s);
+        }
+    }
     /// Is the language of the keyboard worth a place, with these layouts to choose from? One that writes in two ways is
     /// enough.
     pub fn names_keyboard(&self, layouts: &[isize]) -> bool {
@@ -698,7 +712,7 @@ impl Default for QuickCfg {
 }
 impl Default for Status {
     fn default() -> Self {
-        Self { seconds: false, date: DateShows::Day, two_lines: false, keyboard: Shows::Auto, keyboard_pill: true }
+        Self { seconds: false, date: DateShows::Day, two_lines: false, hidden: vec![], keyboard: Shows::Auto, keyboard_pill: true }
     }
 }
 impl Default for Home {
@@ -891,6 +905,17 @@ mod tests {
         assert_eq!(c.status, Status { date: DateShows::Full, ..Default::default() });
         assert_eq!((c.bar, c.general), Default::default());
         assert!(Config::default().with("nothing.date = 1").is_none() && Config::default().with("full").is_none());
+    }
+    #[test]
+    fn symbols_stay_until_they_are_hidden() {
+        let mut c = Config::parse("[status]\nseconds = true");
+        assert!(Symbol::ALL.iter().all(|s| c.status.shows(*s)));
+        c.status.show(Symbol::Sound, false);
+        c.status.show(Symbol::Clock, false);
+        c.status.show(Symbol::Clock, true);
+        let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!((c.status.hidden, c.status.seconds), (vec![Symbol::Sound], true));
+        assert_eq!(Config::parse("[status]\nhidden = [\"toaster\"]\nseconds = true").status, Status { seconds: true, ..Default::default() });
     }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
