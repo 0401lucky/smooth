@@ -273,9 +273,16 @@ mod tests {
     #[test]
     fn every_language_can_be_typed_plainly() {
         // Turkish, Vietnamese and Russian.
-        for (typed, name) in
-            [("dogrulama", "Doğrulama"), ("isik", "Işık"), ("istanbul", "İstanbul"), ("cai dat", "Cài đặt"), ("trinh duyet", "Trình duyệt"), ("dieu khien", "Điều khiển"), ("елка", "Ёлка")]
-        {
+        for (typed, name) in [
+            ("dogrulama", "Doğrulama"),
+            ("isik", "Işık"),
+            ("duvar kagidi", "Duvar kâğıdı"),
+            ("istanbul", "İstanbul"),
+            ("cai dat", "Cài đặt"),
+            ("trinh duyet", "Trình duyệt"),
+            ("dieu khien", "Điều khiển"),
+            ("елка", "Ёлка"),
+        ] {
             assert!(score(typed, name).is_some(), "{typed}");
             assert_eq!(score(typed, name), score(name, name), "{typed}");
         }
