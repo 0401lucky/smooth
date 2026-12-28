@@ -164,6 +164,8 @@ pub struct Out {
     pub body: Option<(Rect, f32)>,
     /// The same for the list of the day.
     pub day: Option<(Rect, f32)>,
+    /// Where the wheel turns the leaves of the calendar.
+    pub leaves: Option<Rect>,
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,

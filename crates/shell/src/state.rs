@@ -680,6 +680,14 @@ impl State {
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
+    /// The day so many leaves of the calendar further: months when a whole one is open, otherwise weeks.
+    pub fn leaf(&self, n: i64) -> Date {
+        if self.month {
+            self.day.add_months(n as i32)
+        } else {
+            self.day.add(n * 7)
+        }
+    }
     pub fn note(&self, id: u32) -> Option<&os::notify::Note> {
         self.notes.iter().chain(self.toast.iter().map(|t| &t.note)).find(|n| n.id == id)
     }
@@ -713,6 +721,14 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn the_calendar_turns_by_what_it_shows() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.day = Date::new(2026, 1, 31);
+        assert_eq!(st.leaf(-1), Date::new(2026, 1, 24));
+        st.month = true;
+        assert_eq!([st.leaf(1), st.leaf(-2)], [Date::new(2026, 2, 28), Date::new(2025, 11, 30)]);
     }
     #[test]
     fn a_stale_notification_click_cannot_open_a_different_toast() {
