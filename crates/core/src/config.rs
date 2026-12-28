@@ -58,6 +58,21 @@ choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
+impl Glass {
+    /// Material to paint on this window, given what the compositor and the wallpaper worker can supply.
+    pub fn available(self, transparency: bool, host_backdrop: bool, wallpaper_ready: bool) -> Self {
+        if !transparency || self == Self::Solid {
+            Self::Solid
+        } else if self == Self::Live && host_backdrop {
+            Self::Live
+        } else if wallpaper_ready {
+            Self::Wallpaper
+        } else {
+            Self::Solid
+        }
+    }
+}
+
 impl Size {
     pub fn factor(self) -> f32 {
         match self {
@@ -495,6 +510,24 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn glass_only_uses_sources_available_to_the_display_window() {
+        use Glass::{Live, Solid, Wallpaper};
+        // Pairs: before the wallpaper worker returns, then after it returns.
+        let pair = |choice: Glass, host| [false, true].map(|ready| choice.available(true, host, ready));
+        assert_eq!(pair(Live, false), [Solid, Wallpaper], "no native host brush, e.g. Windows 10");
+        assert_eq!(pair(Live, true), [Live, Live], "working Windows 11 live effect is unchanged");
+        for host in [false, true] {
+            assert_eq!(pair(Wallpaper, host), [Solid, Wallpaper]);
+            assert_eq!(pair(Solid, host), [Solid, Solid]);
+            for choice in Glass::ALL {
+                for ready in [false, true] {
+                    assert_eq!(choice.available(false, host, ready), Solid, "system transparency is off");
+                }
+            }
+        }
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

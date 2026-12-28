@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Edge, Glass, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -142,6 +142,7 @@ pub struct Overlay {
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
+    host_backdrop: bool,
     wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
@@ -188,6 +189,7 @@ impl Overlay {
     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize) -> Result<Overlay> {
         let scale = m.scale * st.cfg.general.size.factor();
         let c = &gfx.compositor;
+        let host_backdrop = win::enable_host_backdrop(show);
         // Not the topmost layer: live pictures of windows go above it.
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
         let root = c.CreateContainerVisual()?;
@@ -211,6 +213,7 @@ impl Overlay {
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+            host_backdrop,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -257,21 +260,26 @@ impl Overlay {
         self.point(sx - self.m.x, sy - self.m.y)
     }
 
-    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-        let backdrop = match wall {
-            _ if solid => Backdrop::Solid,
-            Some(b) => {
+    /// Only request a blurred picture for a screen that would use it.
+    pub fn wants_wallpaper(&self, st: &State) -> bool {
+        st.cfg.look.glass.available(st.look.transparency, self.host_backdrop, true) == Glass::Wallpaper
+    }
+
+    pub fn restyle(&mut self, st: &State, motion: Motion, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+        let glass = st.cfg.look.glass.available(st.look.transparency, self.host_backdrop, wall.is_some());
+        let (backdrop, layer) = match (glass, wall) {
+            (Glass::Live, _) => (Backdrop::Live, None),
+            (Glass::Wallpaper, Some(b)) => {
                 let l = self.gfx.layer()?;
                 l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
                 l.stretch()?;
                 let brush = l.brush().cast()?;
-                self.wall = Some(l);
-                Backdrop::Wallpaper(brush)
+                (Backdrop::Wallpaper(brush), Some(l))
             }
-            None => Backdrop::Live,
+            _ => (Backdrop::Solid, None),
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.wall = layer;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;

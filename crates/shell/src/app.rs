@@ -11,7 +11,8 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Edge, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::desktop::DesktopMode;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -163,6 +164,9 @@ pub struct App {
     pub screens: Vec<Overlay>,
     pub shown: Shown,
     pub dirty: u32,
+    /// None in high contrast, so Windows chooses the accessible icon itself.
+    package_dark: Option<bool>,
+    packages: u64,
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
@@ -287,6 +291,8 @@ impl App {
             screens: vec![],
             shown: Shown::default(),
             dirty: topic::ALL,
+            package_dark: None,
+            packages: 0,
             timers: vec![],
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
@@ -475,10 +481,10 @@ impl App {
             self.thin_out();
         }
         for k in wanted {
-            // Remember that it is on its way, or it would be asked for with every repaint.
-            if self.st.icons.borrow_mut().insert(k.clone(), None).is_none() {
+            // The loader remembers what is on its way. Only an answer belongs in the cache.
+            if !self.st.icons.borrow().contains_key(&k) {
                 let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
-                self.to.loader.load(k, window);
+                self.to.loader.load(k, window, crate::icons::Appearance::current(self.package_dark, self.packages));
             }
         }
         self.check_focus();
@@ -611,7 +617,12 @@ impl App {
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
-            Tick::Cover => taskbar::cover_again(),
+            Tick::Cover => {
+                // The setting or the display can change while this retry is queued.
+                if self.covering_taskbar() {
+                    taskbar::cover_again();
+                }
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -762,7 +773,7 @@ impl App {
                     self.wallpaper();
                 }
                 let look = util::system_look();
-                if look != self.st.look {
+                if look != self.st.look || util::normal_contrast() != self.package_dark.is_some() {
                     self.st.look = look;
                     self.look();
                     self.restyle();
@@ -793,14 +804,14 @@ impl App {
             }
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
+                if self.covering_taskbar() {
                     taskbar::cover_again();
+                    self.after(Tick::Cover, 1500);
                 }
                 for s in &mut self.screens {
                     s.forget_strip();
                 }
                 self.reserve();
-                self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {
                 for s in &mut self.screens {
@@ -997,7 +1008,7 @@ impl App {
                 }
             }
             Msg::Windows(wins::Change::Taskbar) => {
-                if !self.run.trial {
+                if self.covering_taskbar() {
                     taskbar::cover();
                     self.after(Tick::Cover, 300);
                 }
@@ -1020,23 +1031,36 @@ impl App {
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
-            Msg::Icon(k, p) => {
+            Msg::Icon(k, appearance, p) => {
+                // Even an old or invalidated answer releases queue space and must trigger a new
+                // look at the visible pictures. Do not wait for a current answer that may never arrive.
+                self.dirty |= topic::ICONS;
+                if !self.to.loader.complete(&k, appearance, crate::icons::Appearance::current(self.package_dark, self.packages)) {
+                    return;
+                }
                 // Whatever is still in use will be asked for again.
                 if st.icons.borrow().len() > 500 {
                     st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
                 }
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
-                self.dirty |= topic::ICONS;
             }
             Msg::Apps(v) => {
                 if st.apps == v {
                     return;
+                }
+                // Compare by package and installed directory, not the order returned by Start.
+                // A Store upgrade often keeps the AUMID while replacing the versioned directory.
+                if crate::icons::package_versions(&st.apps) != crate::icons::package_versions(&v) {
+                    self.packages = self.packages.wrapping_add(1);
+                    st.icons.borrow_mut().retain(|k, _| !smooth_core::app_icon::packaged_id(k));
+                    self.dirty |= topic::ICONS;
                 }
                 let gone: Vec<String> = st.apps.iter().map(|a| a.id.clone()).filter(|id| !v.iter().any(|a| a.id == *id)).collect();
                 if !gone.is_empty() {
                     let mut icons = st.icons.borrow_mut();
                     for id in &gone {
                         icons.remove(id);
+                        self.to.loader.invalidate(id);
                     }
                     self.dirty |= topic::ICONS;
                 }
@@ -1053,6 +1077,7 @@ impl App {
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
+                self.to.loader.invalidate(&id);
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
                 if start.is_some() || bar.is_some() {
@@ -1184,6 +1209,12 @@ impl App {
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
+        let package_dark = util::normal_contrast().then_some(dark);
+        if self.package_dark != package_dark {
+            self.package_dark = package_dark;
+            self.st.icons.borrow_mut().retain(|k, _| !smooth_core::app_icon::packaged_id(k));
+            self.dirty |= topic::ICONS;
+        }
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
             c => Color::parse(c),
@@ -1200,26 +1231,20 @@ impl App {
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
     }
-    /// Without transparency in Windows there is nothing to blur.
-    fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
-    }
-    fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-    }
     pub fn restyle(&mut self) {
-        let solid = self.solid();
-        let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
-            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let _ = s.restyle(&self.st, self.motion, self.walls.get(&s.m.id));
         }
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let v = self.screens.iter().filter(|s| s.wants_wallpaper(&self.st)).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
+    }
+
+    fn covering_taskbar(&self) -> bool {
+        self.desktop_mode().covers(self.failed < GIVE_BACK)
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1307,20 +1332,18 @@ impl App {
             self.volume_shown();
         }
     }
+    fn desktop_mode(&self) -> DesktopMode {
+        DesktopMode::of(self.run.trial, self.st.cfg.general.replace_taskbar)
+    }
     fn take_keys(&self) {
-        let g = &self.st.cfg.general;
-        let on = !self.run.trial && !self.game;
-        let win_only = !self.run.trial && self.game && g.win_key;
-        keys::WIN_ONLY.store(win_only, Relaxed);
-        keys::WIN.store(on && g.win_key, Relaxed);
-        let alt_tab = !self.run.trial && g.alt_tab;
-        keys::ALT_TAB.store(alt_tab, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
-        // The list of Windows does the job when ours has nothing to show.
-        let clips = g.clips_key && self.st.cfg.feeds.clipboard;
-        keys::CLIPS.store(on && clips, Relaxed);
-        keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        let k = self.desktop_mode().shortcuts(&self.st.cfg, self.game);
+        keys::WIN_ONLY.store(k.win_only, Relaxed);
+        keys::WIN.store(k.win, Relaxed);
+        keys::ALT_TAB.store(k.alt_tab, Relaxed);
+        keys::VOLUME.store(k.volume, Relaxed);
+        keys::CLIPS.store(k.clips, Relaxed);
+        keys::NOTES.store(k.notes, Relaxed);
+        if k.needs_hook() {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1329,26 +1352,26 @@ impl App {
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         self.take_keys();
-        let g = &self.st.cfg.general;
-        let on = !self.run.trial;
-        if on && g.replace_taskbar {
-            taskbar::hide();
-            self.after(Tick::Cover, 500);
-            // Better before there is a tray host of ours in between, but not at any price.
-            taskbar::finish(Duration::from_millis(300));
-            tray::start(self.link.post(Msg::Tray));
-        } else if on {
-            tray::stop();
-            taskbar::give_back(Duration::ZERO);
-            self.st.tray.clear();
-        }
+        self.desktop_mode().apply_taskbar(|replace| {
+            if replace {
+                taskbar::hide();
+                self.after(Tick::Cover, 500);
+                // Better before there is a tray host of ours in between, but not at any price.
+                taskbar::finish(Duration::from_millis(300));
+                tray::start(self.link.post(Msg::Tray));
+            } else {
+                tray::stop();
+                taskbar::give_back(Duration::ZERO);
+                self.st.tray.clear();
+            }
+        });
         self.reserve();
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = self.desktop_mode().reserve(c);
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1414,9 +1437,12 @@ impl App {
                 jobs::describe(&self.link, id.clone());
             }
         }
-        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
-            // Its picture was looked for while there was no window to ask.
-            self.to.loader.load(t.id.clone(), t.windows.first().copied());
+        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\")) {
+            // Its picture might have been looked for while there was no window to ask. Invalidate
+            // any pending answer too; the next repaint asks with the new window (if still needed).
+            st.icons.borrow_mut().remove(&t.id);
+            self.to.loader.invalidate(&t.id);
+            self.dirty |= topic::ICONS;
         }
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;

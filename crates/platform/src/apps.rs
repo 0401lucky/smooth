@@ -1,4 +1,5 @@
 //! Installed apps, their icons, and what is pinned to the Windows taskbar.
+mod package_icon;
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
@@ -272,6 +273,16 @@ fn behind(id: &str) -> (String, String) {
 
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
+    let dark = (smooth_core::app_icon::packaged_id(id) && crate::util::normal_contrast()).then(|| crate::util::system_look().dark);
+    icon_with_theme(id, px, dark)
+}
+
+/// For known backgrounds prefer the publisher's taskbar art; high contrast or an unknown
+/// background delegates to Explorer. Identity, launch targets and ordinary file icons are unchanged.
+pub fn icon_with_theme(id: &str, px: i32, dark: Option<bool>) -> Option<Pixels> {
+    if let Some(p) = dark.and_then(|d| package_icon::load(id, u32::try_from(px).ok()?, d)) {
+        return Some(p);
+    }
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
     }
