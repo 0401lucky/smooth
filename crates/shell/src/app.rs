@@ -544,6 +544,8 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
+        // Scrolling paints on its own, without a refresh.
+        self.fetch();
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
@@ -574,7 +576,6 @@ impl App {
             self.after(Tick::Restyle, 250 << self.unpainted);
             self.unpainted += 1;
         }
-        let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
             if let Some((n, slot)) = self.front() {
@@ -592,6 +593,14 @@ impl App {
                 });
             }
         }
+        self.check_focus();
+        self.demand();
+        crate::uia::publish(self);
+    }
+
+    /// Load the pictures that were missing while painting.
+    fn fetch(&mut self) {
+        let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         if !wanted.is_empty() {
             self.thin_out();
         }
@@ -602,11 +611,7 @@ impl App {
                 self.to.loader.load(k, window);
             }
         }
-        self.check_focus();
-        self.demand();
-        crate::uia::publish(self);
     }
-
     /// Can the whole bar be seen on some screen? Next to a game it can, on another one.
     fn on_show(&self) -> bool {
         self.visible && self.screens.iter().any(|s| s.side == Side::Here)
