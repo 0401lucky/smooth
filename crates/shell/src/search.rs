@@ -19,6 +19,7 @@ const PAGES: &[(&str, &str, &str, char)] = &[
     ("Installed apps", "", "ms-settings:appsfeatures", g::APPS),
     ("Default apps", "", "ms-settings:defaultapps", g::APPS),
     ("Startup apps", "", "ms-settings:startupapps", g::APPS),
+    ("Optional features", "", "ms-settings:optionalfeatures", g::ADD),
     ("Windows Update", "", "ms-settings:windowsupdate", g::RESTART),
     ("Power and sleep", "", "ms-settings:powersleep", g::POWER),
     ("Storage", "", "ms-settings:storagesense", g::DISK),
@@ -35,6 +36,7 @@ const PAGES: &[(&str, &str, &str, char)] = &[
     ("About this PC", "", "ms-settings:about", g::INFO),
     ("Device Manager", "", "devmgmt.msc", g::CPU),
     ("Disk Management", "", "diskmgmt.msc", g::DISK),
+    ("Windows features", "turn Windows features on or off", "OptionalFeatures.exe", g::ADD),
     ("Event Viewer", "", "eventvwr.msc", g::TODO),
     ("Task Scheduler", "", "taskschd.msc", g::TIMER),
 ];
