@@ -59,6 +59,8 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    /// The pointer has rested on the preview of a window.
+    Peek,
     Tip,
     /// The pointer left a preview.
     Unhover,
@@ -216,6 +218,8 @@ pub struct App {
     pub unanswered: Option<(String, isize)>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
+    /// The window that is shown whole while pointing at its preview.
+    pub peeked: Option<isize>,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
     /// Where the last event had it, on the desktop.
@@ -370,6 +374,7 @@ impl App {
             agents_at: None,
             unanswered: None,
             hover: None,
+            peeked: None,
             pointer: None,
             last: (0, 0),
             switch_cursor: None,
@@ -523,6 +528,9 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+        }
+        if self.peeked.is_some_and(|h| !self.peek_panel_hovered() || !self.st.wins.iter().any(|w| w.hwnd == h)) {
+            self.end_peek();
         }
         let now = Instant::now();
         let mut next = None::<Instant>;
@@ -729,6 +737,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Peek => self.peek_now(),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1474,6 +1483,7 @@ impl App {
         self.after(Tick::Display, 2000);
     }
     pub fn start_over(&mut self) {
+        self.end_peek();
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
@@ -1977,6 +1987,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.end_peek();
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
@@ -2547,6 +2558,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.end_peek();
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);
         self.screen_time();

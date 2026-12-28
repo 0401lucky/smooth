@@ -274,6 +274,51 @@ impl App {
             }
         }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+        match peek_change(self.peeked, self.peek_target().map(|t| t.0), self.peek_panel_hovered()) {
+            Peek::Wait => self.after(Tick::Peek, 400),
+            Peek::Switch => self.peek_now(),
+            Peek::End => self.end_peek(),
+            // Between two previews the last one stays.
+            Peek::Gap if !self.waiting(Tick::Peek) => self.after(Tick::Peek, 120),
+            Peek::Gap => {}
+            Peek::Keep => self.cancel(Tick::Peek),
+        }
+    }
+
+    pub fn peek_panel_hovered(&self) -> bool {
+        self.st.cfg.bar.peek
+            && !self.run.hands_off
+            && self.shown.menu.is_none()
+            && matches!(self.grab, Grab::None)
+            && matches!(self.panel(), Some(What::Windows(_)))
+            && matches!(self.hover, Some((_, Slot::Pop, _)))
+    }
+
+    fn peek_target(&self) -> Option<(isize, isize)> {
+        if !self.peek_panel_hovered() {
+            return None;
+        }
+        let (input, Slot::Pop, Some(place)) = self.hover? else { return None };
+        let screen = &self.screens[self.index(input)?];
+        let (spot, _) = screen.spot(Slot::Pop, place)?;
+        let (Act::Window(h) | Act::CloseWindow(h)) = &spot.act else { return None };
+        self.st.wins.iter().any(|w| w.hwnd == *h).then_some((*h, screen.show))
+    }
+    pub fn peek_now(&mut self) {
+        self.cancel(Tick::Peek);
+        if let Some(target) = self.peek_target() {
+            if wins::exists(target.0) && wins::peek(Some(target)) {
+                self.peeked = Some(target.0);
+                return;
+            }
+        }
+        self.end_peek();
+    }
+    pub fn end_peek(&mut self) {
+        self.cancel(Tick::Peek);
+        if self.peeked.take().is_some() {
+            wins::peek(None);
+        }
     }
 
     /// Tell the owner of a tray icon that the pointer is on it, with every move, as the taskbar of Windows does.
@@ -368,6 +413,7 @@ impl App {
         self.point(n, Some((x, y)));
         self.hide_tip();
         self.tray_hover.end();
+        self.end_peek();
         self.show_focus(None);
         let hit = self.screens[n].hit(&self.st, x, y);
         if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu, _))) {
@@ -1339,6 +1385,26 @@ impl App {
     }
 }
 
+/// What moving the pointer means for the window that is shown whole.
+#[derive(Debug, PartialEq)]
+enum Peek {
+    Wait,
+    Switch,
+    Keep,
+    Gap,
+    End,
+}
+
+fn peek_change(current: Option<isize>, target: Option<isize>, inside: bool) -> Peek {
+    match (current, target, inside) {
+        (None, Some(_), _) => Peek::Wait,
+        (Some(_), None, true) => Peek::Gap,
+        (Some(_), None, false) => Peek::End,
+        (Some(a), Some(b), _) if a != b => Peek::Switch,
+        _ => Peek::Keep,
+    }
+}
+
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
@@ -1375,6 +1441,17 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_window_shows_after_a_rest_and_changes_at_once() {
+        assert_eq!(peek_change(None, Some(1), true), Peek::Wait);
+        assert_eq!(peek_change(Some(1), Some(1), true), Peek::Keep);
+        assert_eq!(peek_change(Some(1), None, true), Peek::Gap);
+        assert_eq!(peek_change(Some(1), Some(2), true), Peek::Switch);
+        assert_eq!(peek_change(Some(2), None, false), Peek::End);
+        assert_eq!(peek_change(None, None, true), Peek::Keep);
+        assert_eq!(peek_change(None, None, false), Peek::Keep);
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {
