@@ -232,6 +232,8 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    /// Copy this program to the user's programs and go on from there.
+    Install,
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
@@ -441,6 +443,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// This is the copy that `--install` made.
+    pub installed: bool,
     /// How far the settings were moved from the middle of the screen.
     pub settings_at: (f32, f32),
 }
@@ -523,6 +527,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            installed: false,
             settings_at: (0.0, 0.0),
         }
     }
