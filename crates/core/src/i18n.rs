@@ -114,6 +114,8 @@ pub struct Words {
     pub pm: Phrases,
     /// Between the hour and the minutes, or after the hour, such as `h` in `15h30`.
     pub clock: Phrases,
+    /// Put behind the number of a time, with or without a space: `15 te`, `15te`.
+    pub endings: Phrases,
     /// Written together with a day or a time in front of them, such as the `に` of `明日に`.
     pub particles: Phrases,
     /// Words are not kept apart.
@@ -151,6 +153,7 @@ impl Words {
             "am" => &mut self.am,
             "pm" => &mut self.pm,
             "clock" => &mut self.clock,
+            "endings" => &mut self.endings,
             "particles" => &mut self.particles,
             "spaces" => return self.no_spaces = value == "no",
             "hours" => &mut self.hours,

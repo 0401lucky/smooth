@@ -52,8 +52,7 @@ struct Time {
 }
 impl Time {
     fn read(say: Say, tok: &str) -> Option<Time> {
-        // Some languages put an ending behind it: 15:30'da.
-        let tok = tok.split_once(['\'', '’']).filter(|t| !t.1.is_empty() && t.1.chars().all(char::is_alphabetic)).map_or(tok, |t| t.0);
+        let tok = without_ending(say, tok);
         let tok = say.iter().flat_map(|w| &w.particles).filter_map(|p| tok.strip_suffix(p)).min_by_key(|t| t.len()).unwrap_or(tok);
         let cut = |of: Of| say.iter().flat_map(|w| of(w)).find_map(|p| tok.strip_suffix(p).or_else(|| tok.strip_prefix(p)));
         let (body, pm) = match (cut(|w| &w.pm), cut(|w| &w.am)) {
@@ -87,6 +86,12 @@ impl Time {
         let m = self.m.unwrap_or(0);
         (h < 24 && m < 60).then_some(h * 60 + m)
     }
+}
+/// Some languages put an ending behind a number: `15:30'da`, `15te`.
+fn without_ending<'a>(say: Say, tok: &'a str) -> &'a str {
+    let tok = tok.split_once(['\'', '’']).filter(|t| !t.1.is_empty() && t.1.chars().all(char::is_alphabetic)).map_or(tok, |t| t.0);
+    let ends = say.iter().flat_map(|w| &w.endings).filter_map(|e| tok.strip_suffix(e));
+    ends.into_iter().find(|t| t.ends_with(|c: char| c.is_ascii_digit())).unwrap_or(tok)
 }
 /// The part after the hour: `30`, `30分`, or half of it.
 fn minutes(say: Say, m: &str) -> Option<i64> {
@@ -132,6 +137,7 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
     t.pm = t.pm.or(before.or(after).map(|h| h.0));
     t.dotted &= t.pm.is_none();
     (t.sure || t.pm.is_some()).then_some(())?;
+    i += low.get(i).is_some_and(|w| has(say, |w| &w.endings, w)) as usize;
     Some((t.minutes()?, i - at, t.dotted))
 }
 
@@ -141,13 +147,14 @@ fn plain_hour(say: Say, low: &[String], at: usize, beside_day: bool, today: Date
     let said = phrase(say, |w| &w.plain, low, at).unwrap_or(0);
     // The number may belong to it: "a la 1", as "a la 2" is something else.
     let i = at + said - (said > 1 && number(&low[at + said - 1])) as usize;
-    let word = low.get(i)?;
+    let word = without_ending(say, low.get(i)?);
     let midday = has(say, |w| &w.midday, word);
     let half = phrase(say, |w| &w.half, low, i + 1).filter(|_| !midday);
     let mut end = i + 1 + half.unwrap_or(0);
     // "a las 15 horas" counts to twenty-four.
     let hours = !midday && low.get(end).is_some_and(|w| has(say, |w| &w.hours, w));
     end += hours as usize;
+    end += (said > 0 && low.get(end).is_some_and(|w| has(say, |w| &w.endings, w))) as usize;
     let next = end + phrase(say, |w| &w.joiners, low, end).unwrap_or(0);
     let before_day = next < low.len() && day_at(say, low, next, today).is_some_and(|d| d.0.is_some());
     if midday {
@@ -191,9 +198,7 @@ fn month_at(say: Say, low: &[String], at: usize, behind: bool) -> Option<(u8, us
     // Turkish puts an ending behind a name: 5 Ocak'ta. English does not.
     let name = |w: &str| {
         let ending = |end: &str| !["s", "ll", "d", "re", "ve"].contains(&end) && end.chars().all(char::is_alphabetic);
-        let w = w.split_once(['\'', '’']).filter(|(_, end)| ending(end)).map_or(w, |w| w.0);
-        // The point of a large Turkish `İ` is a sign of its own when it is small.
-        w.replace('\u{307}', "")
+        w.split_once(['\'', '’']).filter(|(_, end)| ending(end)).map_or(w, |w| w.0).to_string()
     };
     let next: Vec<String> = low[at..].iter().take(2).map(|w| name(w)).collect();
     let next_plain: Vec<String> = next.iter().map(|w| without_accents(w)).collect();
@@ -389,7 +394,8 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         text = narrow(&text).split_whitespace().map(|p| apart(w, p) + " ").collect();
     }
     let toks: Vec<&str> = text.split_whitespace().collect();
-    let low: Vec<String> = toks.iter().map(|t| bare(t).to_lowercase()).collect();
+    // The point of a large Turkish `İ` is a sign of its own when it is small.
+    let low: Vec<String> = toks.iter().map(|t| bare(t).to_lowercase().replace('\u{307}', "")).collect();
     let mut day = None;
     let mut minutes = None;
     // The places of the words that make the title.
@@ -658,6 +664,28 @@ mod tests {
             ("tr", "Dişçi yarın 15:30'da", "Dişçi", 1, Some(930)),
             ("tr", "Yemek cumartesi saat 13:00", "Yemek", 2, Some(780)),
             ("tr", "Yemek akşam 8", "Yemek", 0, Some(1200)),
+            ("tr", "Bu akşam 9'da dizi", "dizi", 0, Some(1260)),
+            ("tr", "Akşam 9 buçukta dizi", "dizi", 0, Some(1290)),
+            ("tr", "Akşam 8 de dizi", "dizi", 0, Some(1200)),
+            ("tr", "Akşam 8de dizi", "dizi", 0, Some(1200)),
+            ("tr", "Yarın sabah 9'da toplantı", "toplantı", 1, Some(540)),
+            ("tr", "Yarın 15:30 da dişçi", "dişçi", 1, Some(930)),
+            ("tr", "Cumartesi akşamı 8'de sinema", "sinema", 2, Some(1200)),
+            ("tr", "Dişçi yarın saat 3'te", "Dişçi", 1, Some(900)),
+            ("tr", "Dişçi yarın saat 3 buçukta", "Dişçi", 1, Some(930)),
+            ("tr", "Dişçi saat 9 buçukta", "Dişçi", 0, Some(570)),
+            ("tr", "Yarın saat 15 te dişçi", "dişçi", 1, Some(900)),
+            ("tr", "Dişçi saat 15te", "Dişçi", 0, Some(900)),
+            ("tr", "Cumartesi günü sinema", "sinema", 2, None),
+            ("tr", "Dişçi bu cuma", "Dişçi", 1, None),
+            ("tr", "Dişçi önümüzdeki salı günü", "Dişçi", 5, None),
+            ("tr", "Ödevi yarına yap", "Ödevi yap", 1, None),
+            ("tr", "DİŞÇİ PAZARTESİ 15:00", "DİŞÇİ", 4, Some(900)),
+            ("tr", "5 de elma al", "5 de elma al", 0, None),
+            ("tr", "3 buçuk kilo elma al", "3 buçuk kilo elma al", 0, None),
+            ("tr", "2 saat 10 dakika çalış", "2 saat 10 dakika çalış", 0, None),
+            ("tr", "Saat 3 tane al", "Saat 3 tane al", 0, None),
+            ("tr", "Bu kitabı oku", "Bu kitabı oku", 0, None),
             ("tr", "Annemi ara öbür gün", "Annemi ara", 2, None),
             ("vi", "Nha sĩ ngày mai lúc 15h30", "Nha sĩ", 1, Some(930)),
             ("vi", "Ăn trưa thứ bảy 12 giờ", "Ăn trưa", 2, Some(720)),
