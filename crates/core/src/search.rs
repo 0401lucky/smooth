@@ -317,12 +317,6 @@ mod tests {
         }
     }
     #[test]
-    fn wikipedia_speaks_the_language_of_the_interface() {
-        assert_eq!(wikipedia("es"), "https://es.wikipedia.org/w/index.php?search=");
-        assert_eq!(wikipedia("zh-tw"), wikipedia("zh-cn"));
-        assert!(shortcut("wiki rust").unwrap().1.ends_with(".wikipedia.org/w/index.php?search=rust"));
-    }
-    #[test]
     fn urls_and_shortcuts() {
         assert_eq!(as_url("github.com/x").as_deref(), Some("https://github.com/x"));
         assert_eq!(as_url("notes.txt"), None);

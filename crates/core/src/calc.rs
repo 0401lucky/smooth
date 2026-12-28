@@ -4,10 +4,12 @@
 /// `points`: and thousands with points. Where they are parted by spaces, as in Polish or French, `1.500` is one and a half too.
 pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
     let s = src.trim().trim_end_matches('=');
+    // Names of functions and of mean the same with capitals.
+    let s = s.to_lowercase();
     let s = match (comma, points) {
-        (false, _) => ungroup(s, ',', '.'),
-        (true, true) => ungroup(s, '.', ','),
-        (true, false) => s.to_string(),
+        (false, _) => ungroup(&s, ',', '.'),
+        (true, true) => ungroup(&s, '.', ','),
+        (true, false) => s,
     };
     let s = s.replace(',', ".").replace('×', "*").replace('÷', "/").replace(" of ", "*").replace(" z ", "*");
     if !s.chars().any(|c| c.is_ascii_digit() || c == 'e') && !s.contains("pi") {
@@ -252,10 +254,13 @@ mod tests {
         ok("-sin(pi)", "0");
         ok("ln(e)", "1");
         ok("e*e", "7.3890560989");
-        assert_eq!(eval("e", false), None);
+        assert_eq!(eval("e", false, false), None);
         ok("10 000 * 2", "20000");
         ok("1 000 000.5+1", "1000001.5");
         ok(" 2 * ( 3 + 4 ) ", "14");
+        ok("Sqrt(16)", "4");
+        ok("PI-pi", "0");
+        ok("15% OF 80", "12");
         for bad in ["7 11", "2026 12", "10 000", "2 3*4", "4*2 3", "1.5 000+1", "1000 000+1"] {
             assert_eq!(eval(bad, false, false), None, "{bad}");
         }
@@ -263,10 +268,10 @@ mod tests {
     #[test]
     fn invalid_intermediate_results_cannot_become_answers() {
         for bad in ["1/(1/0)", "sqrt(-1)^0", "1/ln(0)", "1/(10^400)", "1/(10^200*10^200)"] {
-            assert_eq!(eval(bad, false), None, "{bad}");
+            assert_eq!(eval(bad, false, false), None, "{bad}");
         }
-        assert_eq!(eval("1/(1/2)", false), Some(2.0));
-        assert_eq!(eval("(-1)^0", false), Some(1.0));
+        assert_eq!(eval("1/(1/2)", false, false), Some(2.0));
+        assert_eq!(eval("(-1)^0", false, false), Some(1.0));
     }
     #[test]
     fn commas() {
