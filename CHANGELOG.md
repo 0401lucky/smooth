@@ -7,12 +7,12 @@ those who use Smooth: what they will notice, in plain words.
 
 ### 简体中文
 
-- 后台窗口向 Windows 请求注意时，悬浮栏上的整个应用按钮会短暂闪动，随后保持高亮；切到该窗口或关闭它，提醒就会消失。关闭系统动画时只显示高亮。这不是聊天通知：Smooth 不读取微信或企业微信的消息。
+- 后台窗口向 Windows 请求注意时，悬浮栏保留原来的黄色小圆点，并在对应应用图标下方增加红色高亮底色。底色会短暂闪动，随后持续高亮；切到该窗口或关闭它，提醒就会消失。关闭系统动画时不闪动。这不是聊天通知：Smooth 不读取微信或企业微信的消息。
 - 部分打包应用的图标会使用应用自带的无底板素材。Windows 10 加载壁纸前先使用纯色背景；试用时仍保留系统任务栏。Windows 10 22H2 兼容性仍在验证中。
 
 ### English
 
-- When a background window asks Windows for attention, its button pulses briefly, then stays highlighted until you visit or close that window. With system animations off, the highlight is steady. A tray icon changing on its own is not a window request; no chats are read.
+- When a background window asks Windows for attention, the original yellow dot remains and a red highlight appears behind its app icon. The highlight pulses briefly, then stays visible until you visit or close that window. With system animations off, it stays steady. A tray icon changing on its own is not a window request; no chats are read.
 - Packaged apps with matching taskbar artwork can now show it without a tile background. On Windows 10, the bar uses a solid background until the wallpaper loads. Windows 10 22H2 support remains experimental.
 
 ## 0.6.0

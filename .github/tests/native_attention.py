@@ -3,6 +3,7 @@ GitHub-hosted VM in this public fork's PR, main, and release checks. No user pro
 The managed fixture finds only Smooth's own test button via UI Automation and
 samples only that button. No desktop screenshot is saved, uploaded, or logged.
 """
+import ctypes as C
 import json
 import os
 import re
@@ -120,5 +121,36 @@ if __name__ == '__main__':
             os.environ.get('SMOOTH_RELEASE_BUILD') == 'true')):
         raise SystemExit('Dedicated hosted fork PR/main/release VM only; never run against a work or personal desktop')
     host_platform()
-    with tempfile.TemporaryDirectory(prefix='Smooth-Attention-') as tmp:
-        run(Path(sys.argv[1]).resolve(strict=True), Path(tmp).resolve())
+    exe = Path(sys.argv[1]).resolve(strict=True)
+
+    def one_trial():
+        # A new real Smooth instance reads the current system motion preference.
+        with tempfile.TemporaryDirectory(prefix='Smooth-Attention-') as tmp:
+            run(exe, Path(tmp).resolve())
+
+    if (os.environ['GITHUB_EVENT_NAME'] == 'pull_request' and os.environ.get('RUNNER_ARCH') == 'X64'
+            and sys.getwindowsversion().product_type == 3):
+        # Only the guarded disposable PR Server uses both settings. Flags=0:
+        # change the current desktop session only; never write a user profile.
+        spi = Desktop().params
+
+        def current():
+            value = C.c_int()
+            if not spi(0x1042, 0, C.byref(value), 0):  # SPI_GETCLIENTAREAANIMATION
+                raise C.WinError(C.get_last_error())
+            return bool(value.value)
+
+        def select(value):
+            if not spi(0x1043, 0, C.c_void_p(int(value)), 0) or current() != value:
+                raise RuntimeError('Could not set the isolated session client-area animation flag')
+
+        initial = current()
+        one_trial()
+        try:
+            select(not initial)
+            one_trial()
+        finally:
+            select(initial)
+        print('Both motion settings exercised on native Windows; original session flag restored.', flush=True)
+    else:
+        one_trial()

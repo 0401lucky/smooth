@@ -20,6 +20,7 @@ static class AttentionProbe {
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
     [DllImport("user32")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out Box r);
     [DllImport("user32")] static extern bool RegisterShellHookWindow(IntPtr h);
@@ -57,8 +58,11 @@ static class AttentionProbe {
         Stopwatch t = Stopwatch.StartNew();
         while (!ok()) { Need(t.ElapsedMilliseconds < ms, why); Thread.Sleep(40); }
     }
-    static Form Window(string title, int x, int y, bool inBar) {
-        return new Form { Text = title, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(x, y, 156, 96),
+    static Form Window(string title, int x, bool inBar) {
+        // Keep all synthetic click targets below the top bar's real dwell previews.
+        var screen = Screen.PrimaryScreen.WorkingArea;
+        int y = inBar ? screen.Top + screen.Height/2 : screen.Bottom - 120;
+        return new Form { Text = title, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(screen.Left+x, y, 156, 96),
             ShowInTaskbar = inBar, Icon = artwork, BackColor = Color.SteelBlue };
     }
     static void Ui(Action action) { dispatcher.Invoke(action); }
@@ -69,8 +73,27 @@ static class AttentionProbe {
         GetWindowThreadProcessId(hwnd, out pid);
         Need(pid == expectedPid && hwnd != IntPtr.Zero, "input target is not our fixture");
         Need(GetWindowRect(hwnd, out r), "missing fixture rectangle");
-        Point p = new Point((r.left+r.right)/2, (r.top+r.bottom)/2);
-        Need(SetCursorPos(p.X,p.Y) && GetAncestor(WindowFromPoint(p), 2) == hwnd, "fixture is obscured");
+        var screen=Screen.PrimaryScreen.WorkingArea;
+        // Moving *without clicking* away from the bar permits real hover previews
+        // to close. Hovering a preview while waiting for it to close would keep it open.
+        Need(SetCursorPos(screen.Right-30,screen.Bottom-30),"could not leave the preview");
+        int w=r.right-r.left,h=r.bottom-r.top;
+        var points=new[]{new Point(r.left+w/2,r.top+h/2),new Point(r.left+w/4,r.top+3*h/4),
+                         new Point(r.left+3*w/4,r.top+3*h/4)};
+        var elapsed=Stopwatch.StartNew(); int found=-1; bool raised=false;
+        Until(()=> {
+            found=Array.FindIndex(points,q=>GetAncestor(WindowFromPoint(q),2)==hwnd);
+            if(found<0 && !raised && elapsed.ElapsedMilliseconds>900) {
+                // Only raise our own normal window; never activate it artificially.
+                IntPtr before=GetForegroundWindow(); raised=true;
+                Need(SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0213),"could not expose our own test window");
+                Need(GetForegroundWindow()==before,"exposing a target unexpectedly changed keyboard focus");
+            }
+            return found>=0;
+        },3500,"own fixture still obscured after leaving the preview");
+        var p=points[found]; GetWindowThreadProcessId(hwnd,out pid);
+        Need(pid==expectedPid && SetCursorPos(p.X,p.Y) && GetAncestor(WindowFromPoint(p),2)==hwnd,
+             "fixture ceased to own the hit point; refusing to click");
         mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
         Until(() => GetForegroundWindow() == hwnd, 2500, "fixture click did not move foreground");
     }
@@ -273,7 +296,7 @@ static class AttentionProbe {
             if(args.Length==2 && args[0]=="anchor") {
                 // The child cannot outlive its fixture after timeout, even on failure.
                 var parent=Process.GetProcessById(int.Parse(args[1]));
-                using(var f=Window("Smooth test foreground "+args[1],80,300,false))
+                using(var f=Window("Smooth test foreground "+args[1],80,false))
                 using(var timeout=new System.Windows.Forms.Timer { Interval=400 }) {
                     timeout.Tick+=(s,e)=> { if(parent.HasExited) f.Close(); }; timeout.Start(); Application.Run(f);
                 }
@@ -281,8 +304,8 @@ static class AttentionProbe {
             }
             Need(args.Length==1 && int.TryParse(args[0],out smoothPid),"expected a Smooth PID");
             int pid=Process.GetCurrentProcess().Id;
-            using(first=Window("Synthetic alert A",80,140,true))
-            using(second=Window("Synthetic alert B",285,140,true))
+            using(first=Window("Synthetic alert A",80,true))
+            using(second=Window("Synthetic alert B",285,true))
             using(dispatcher=new Form())
             using(var listener=new Listener())
             using(var anchor=Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "anchor "+pid)

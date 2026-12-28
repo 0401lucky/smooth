@@ -478,6 +478,9 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
+    // The yellow running dot / More glyph stays distinct from the red plate.
+    // On a high-contrast plate use the user's corresponding foreground instead.
+    let warn_on_plate = st.attention_contrast.map_or(c.warn, |(_, ink)| ink);
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
@@ -520,8 +523,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     4.0
                 };
-                let col = if let Some(plate) = plate {
-                    plate.rim
+                let col = if plate.is_some() {
+                    warn_on_plate
                 } else if alert {
                     c.warn
                 } else if on {
@@ -543,7 +546,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 s.detail = tr("Requests your attention").into();
                 let plate = AttentionPlate::new(st, since);
                 ui.out.sprites.push(plate.sprite("attention:overflow:".into(), button));
-                st.attention_contrast.map_or(c.text, |(_, fg)| fg)
+                warn_on_plate
             } else if alert {
                 c.warn
             } else {

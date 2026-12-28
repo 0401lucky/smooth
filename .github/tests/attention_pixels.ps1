@@ -47,7 +47,9 @@ function Get-RedFrame($img, $view, $key, $scale) {
             if (([math]::Abs($dx) -lt $r[2]/2+1 -and [math]::Abs($dy) -lt $r[3]/2+1) -or
                 ($dy -gt 12 -and [math]::Abs($dx) -lt 11)) { continue }
             $p = $img.GetPixel([int]$x, [int]$y)
-            if (([int]$p.R - [int]$p.G) -lt 18 -or ([int]$p.R - [int]$p.B) -lt 16) { continue }
+            $redness = [int]$p.R - [int]$p.G
+            # A full amber button is not a red plate behind the original amber dot.
+            if ($redness -lt 18 -or ([int]$p.R - [int]$p.B) -lt 16 -or [math]::Abs([int]$p.G - [int]$p.B) -gt 6 + $redness/3) { continue }
             $count++
             if ($dx -lt -10) { $left++ }
             if ($dx -gt 10) { $right++ }
@@ -56,6 +58,35 @@ function Get-RedFrame($img, $view, $key, $scale) {
     }
     $area = $scale*$scale
     return @{ area = $count/$area; l = $left/$area; r = $right/$area; height = $hiY-$loY }
+}
+
+# Frozen v0.6.0's standard warning colors, sampled from the final composed
+# image beneath the same app's artwork, not from the renderer's named palette.
+function Get-AmberSamples($img,$cx,$cy,$scale,$theme) {
+    $want = if ($theme -eq 'dark') { @(251,191,36) } else { @(180,83,9) }
+    $n = 0
+    foreach ($dx in -2,-1,0,1,2) {
+        $p = $img.GetPixel([int][math]::Floor(($cx+$dx)*$scale),[int][math]::Floor($cy*$scale))
+        if ([math]::Abs([int]$p.R-$want[0]) -le 20 -and [math]::Abs([int]$p.G-$want[1]) -le 20 -and [math]::Abs([int]$p.B-$want[2]) -le 20) { $n++ }
+    }
+    return $n
+}
+function Assert-RunningDot($img,$view,$scale,$theme,$alert) {
+    $s = @($view.sprites | Where-Object { $_.key -ceq 'dot:Notes' })
+    if ($s.Count -ne 1) { throw 'Missing ordinary running indicator for open Notes' }
+    $r = $s[0].at; $cx = $r[0]+$r[2]/2; $cy = $r[1]+$r[3]/2
+    $amber = Get-AmberSamples $img $cx $cy $scale $theme
+    if ($alert -and $amber -lt 3) { throw "Original amber running dot not visible beneath red Notes at $theme/${scale}x ($amber/5)" }
+    if (!$alert) {
+        $atY = [int][math]::Floor($cy*$scale)
+        $p = $img.GetPixel([int][math]::Floor($cx*$scale),$atY)
+        $beside = $img.GetPixel([int][math]::Floor(($r[0]-3)*$scale),$atY)
+        # After a visit and a return to another app, the ordinary running dot
+        # remains visible but no amber/red alert remains.
+        if ($amber -ne 0 -or [math]::Abs([int]$p.R-[int]$p.B) -gt 20 -or [math]::Abs([int]$p.G-[int]$beside.G) -lt 15) {
+            throw "Clearing the alert did not restore the neutral running dot at $theme/${scale}x"
+        }
+    }
 }
 
 # Two distinguishable, opaque halves are a canary for layers that accidentally
@@ -112,6 +143,7 @@ try {
                 if ($mark.area -lt 30 -or $mark.l -lt 4 -or $mark.r -lt 4 -or $mark.height -lt 18) {
                     throw "No discernible full-button marker at ${theme}/${s}x: $($mark|ConvertTo-Json -Compress)"
                 }
+                Assert-RunningDot $img $view $scale $theme $true
                 $art = ($view.sprites | Where-Object { $_.key -ceq 'Notes' }).at
                 Assert-Art $img ($art[0]+$art[2]/2) ($art[1]+$art[3]/2) $scale "strip $theme/$s"
                 foreach ($key in 'Microsoft.Windows.Explorer','MSEdge') {
@@ -120,6 +152,18 @@ try {
                 }
                 Write-Host ("{0}/{1}x: Notes marker {2:N0} DIP^2 outside artwork; two neighbors unchanged" -f $theme,$s,$mark.area)
             } finally { $img.Dispose() }
+            $clearPath = Join-Path $work "$theme-$s-cleared"
+            $clearArgs = @('--render','layers',$clearPath,'tray-bar',"scale=$s","icon=$icon",'attention=cleared')
+            if ($theme -eq 'light') { $clearArgs += 'light' }
+            & $binary @clearArgs | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Cleared renderer failed ($LASTEXITCODE)" }
+            $cleared = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $clearPath 'layers.json') | ConvertFrom-Json).'tray-bar/apps'
+            $unmarked = Get-Canvas $clearPath $cleared $scale ($theme -eq 'dark')
+            try {
+                if ((Get-RedFrame $unmarked $cleared 'Notes' $scale).area -gt 6) { throw "Visited Notes still has a red plate at $theme/${s}x" }
+                Assert-RunningDot $unmarked $cleared $scale $theme $false
+                Write-Host "$theme/${s}x: original amber dot coexists with the red button; after acknowledgement only the ordinary running dot remains"
+            } finally { $unmarked.Dispose() }
         }
         # The same request moves into More on a narrow taskbar. Check the real
         # Chinese strip and overflow page images at 1x, including a neutral cell.
@@ -139,6 +183,7 @@ try {
             $notes = $grid.spots | Where-Object { $_.name -ceq 'Notes' }
             $edge = $grid.spots | Where-Object { $_.name -ceq 'Microsoft Edge' }
             if ((Get-GridSides $gridImg $notes) -lt 80 -or (Get-GridSides $gridImg $edge) -gt 6) { throw 'Expected red on the Notes cell only' }
+            if ((Get-AmberSamples $gridImg ($notes.at[0]+$notes.at[2]/2) ($notes.at[1]+52.5) 1 $theme) -lt 2) { throw 'Overflow Notes lost its amber marker' }
             Assert-Art $gridImg ($notes.at[0]+$notes.at[2]/2) ($notes.at[1]+30) 1 "overflow $theme"
             Write-Host "$theme overflow: More and Notes clearly marked; adjacent cell unchanged; original logo preserved"
         } finally { $stripImg.Dispose(); $gridImg.Dispose() }
