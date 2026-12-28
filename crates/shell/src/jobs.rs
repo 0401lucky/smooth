@@ -13,9 +13,10 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -103,11 +104,24 @@ impl Link {
     }
 }
 
+/// A single bound for queued and running pictures, including answers still waiting for the interface.
+const MAX_PICTURES: usize = 32;
+type PictureJob = (String, Option<isize>, Appearance);
+
 /// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
-pub struct Loader(Sender<(String, Option<isize>, Appearance)>);
+pub struct Loader {
+    tx: SyncSender<PictureJob>,
+    // A pending job is not a cached failure. False means its answer must not be used, but it still
+    // takes up one slot until it finishes.
+    pending: HashMap<String, bool>,
+}
 impl Loader {
+    fn channel() -> (Loader, Receiver<PictureJob>) {
+        let (tx, rx) = sync_channel(MAX_PICTURES);
+        (Loader { tx, pending: HashMap::new() }, rx)
+    }
     pub fn new(link: &Link) -> Loader {
-        let (tx, rx) = channel::<(String, Option<isize>, Appearance)>();
+        let (loader, rx) = Self::channel();
         let rx = Arc::new(Mutex::new(rx));
         for _ in 0..4 {
             let (rx, link) = (rx.clone(), link.clone());
@@ -117,10 +131,29 @@ impl Loader {
                 link.send(Msg::Icon(key, appearance, p));
             });
         }
-        Loader(tx)
+        loader
     }
-    pub fn load(&self, key: String, window: Option<isize>, appearance: Appearance) {
-        let _ = self.0.send((key, window, appearance));
+    /// Never block the interface. If full, leave the key absent: the next finished picture causes a
+    /// repaint, which asks again for what is still on show. Nothing off screen is queued for retry.
+    pub fn load(&mut self, key: String, window: Option<isize>, appearance: Appearance) -> bool {
+        if self.pending.len() >= MAX_PICTURES || self.pending.contains_key(&key) {
+            return false;
+        }
+        if self.tx.try_send((key.clone(), window, appearance)).is_err() {
+            return false;
+        }
+        self.pending.insert(key, true);
+        true
+    }
+    /// A window has opened since its icon was asked for, or the app is gone.
+    pub fn invalidate(&mut self, key: &str) {
+        if let Some(keep) = self.pending.get_mut(key) {
+            *keep = false;
+        }
+    }
+    /// A slot is freed even if this answer is obsolete.
+    pub fn complete(&mut self, key: &str, appearance: Appearance, current: Appearance) -> bool {
+        self.pending.remove(key).unwrap_or(false) && appearance.valid_for(key, current)
     }
 }
 
@@ -539,4 +572,65 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod picture_queue_tests {
+    use super::*;
+
+    fn dark() -> Appearance {
+        Appearance { px: 64, package_dark: Some(true), packages: 1 }
+    }
+
+    #[test]
+    fn saturation_counts_unread_answers_and_retries_only_after_completion() {
+        let (mut loader, rx) = Loader::channel();
+        for n in 0..MAX_PICTURES {
+            let key = format!("Fixture_xxxxxxxxxxxxx!App{n}");
+            assert!(loader.load(key.clone(), None, dark()));
+            assert!(!loader.load(key, None, dark()));
+        }
+        assert_eq!(loader.pending.len(), MAX_PICTURES);
+        assert!(!loader.load("visible".into(), None, dark()));
+        // Receiving eagerly on workers must not allow an unbounded backlog of answers.
+        let old: Vec<_> = rx.try_iter().collect();
+        assert_eq!(old.len(), MAX_PICTURES);
+        assert!(rx.try_recv().is_err());
+        assert!(!loader.load("visible".into(), None, dark()));
+        assert!(!loader.pending.contains_key("visible"));
+        let new = Appearance { package_dark: Some(false), ..dark() };
+        // Every old answer is rejected after a theme change, but frees a slot for a new request.
+        for (n, (old, _, appearance)) in old.into_iter().enumerate() {
+            assert!(!loader.complete(&old, appearance, new));
+            let visible = format!("Visible_xxxxxxxxxxxxx!App{n}");
+            assert!(loader.load(visible.clone(), Some(1), new));
+            let (key, window, appearance) = rx.try_recv().unwrap();
+            assert_eq!(key, visible);
+            assert_eq!(window, Some(1));
+            assert_eq!(appearance.package_dark, Some(false));
+            assert!(loader.complete(&key, appearance, new));
+        }
+        assert!(loader.pending.is_empty());
+    }
+
+    #[test]
+    fn the_open_window_replaces_a_pending_windowless_request() {
+        let (mut loader, rx) = Loader::channel();
+        let key = "C:\\example.exe";
+        assert!(loader.load(key.into(), None, dark()));
+        loader.invalidate(key);
+        assert!(!loader.load(key.into(), Some(2), dark()));
+        let (_, window, _) = rx.try_recv().unwrap();
+        assert_eq!(window, None);
+        assert!(!loader.complete(key, dark(), dark()));
+        assert!(loader.load(key.into(), Some(2), dark()));
+        let (_, window, _) = rx.try_recv().unwrap();
+        assert_eq!(window, Some(2));
+        assert!(loader.complete(key, dark(), dark()));
+        assert!(loader.pending.is_empty());
+
+        drop(rx);
+        assert!(!loader.load(key.into(), None, dark()));
+        assert!(loader.pending.is_empty());
+    }
 }

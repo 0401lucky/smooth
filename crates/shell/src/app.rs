@@ -481,8 +481,8 @@ impl App {
             self.thin_out();
         }
         for k in wanted {
-            // Remember that it is on its way, or it would be asked for with every repaint.
-            if self.st.icons.borrow_mut().insert(k.clone(), None).is_none() {
+            // The loader remembers what is on its way. Only an answer belongs in the cache.
+            if !self.st.icons.borrow().contains_key(&k) {
                 let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
                 self.to.loader.load(k, window, crate::icons::Appearance::current(self.package_dark, self.packages));
             }
@@ -1032,7 +1032,10 @@ impl App {
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, appearance, p) => {
-                if !appearance.valid_for(&k, crate::icons::Appearance::current(self.package_dark, self.packages)) {
+                // Even an old or invalidated answer releases queue space and must trigger a new
+                // look at the visible pictures. Do not wait for a current answer that may never arrive.
+                self.dirty |= topic::ICONS;
+                if !self.to.loader.complete(&k, appearance, crate::icons::Appearance::current(self.package_dark, self.packages)) {
                     return;
                 }
                 // Whatever is still in use will be asked for again.
@@ -1040,7 +1043,6 @@ impl App {
                     st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
                 }
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
-                self.dirty |= topic::ICONS;
             }
             Msg::Apps(v) => {
                 if st.apps == v {
@@ -1058,6 +1060,7 @@ impl App {
                     let mut icons = st.icons.borrow_mut();
                     for id in &gone {
                         icons.remove(id);
+                        self.to.loader.invalidate(id);
                     }
                     self.dirty |= topic::ICONS;
                 }
@@ -1074,6 +1077,7 @@ impl App {
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
+                self.to.loader.invalidate(&id);
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
                 if start.is_some() || bar.is_some() {
@@ -1433,9 +1437,12 @@ impl App {
                 jobs::describe(&self.link, id.clone());
             }
         }
-        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
-            // Its picture was looked for while there was no window to ask.
-            self.to.loader.load(t.id.clone(), t.windows.first().copied(), crate::icons::Appearance::current(self.package_dark, self.packages));
+        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\")) {
+            // Its picture might have been looked for while there was no window to ask. Invalidate
+            // any pending answer too; the next repaint asks with the new window (if still needed).
+            st.icons.borrow_mut().remove(&t.id);
+            self.to.loader.invalidate(&t.id);
+            self.dirty |= topic::ICONS;
         }
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;

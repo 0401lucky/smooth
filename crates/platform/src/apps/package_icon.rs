@@ -9,18 +9,43 @@ use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
 use std::path::{Component, Path, PathBuf, Prefix};
 use windows::core::*;
 use windows::ApplicationModel::AppInfo;
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{CO_E_NOTINITIALIZED, HANDLE};
 use windows::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_DOS};
 use windows::Win32::Storage::Packaging::Appx::{AppxFactory, IAppxFactory};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Com::{CoCreateInstance, CoGetApartmentType, APTTYPEQUALIFIER_NONE, APTTYPE_CURRENT, APTTYPE_MAINSTA, APTTYPE_MTA, APTTYPE_STA, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED, RO_INIT_SINGLETHREADED};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 
 const MAX_BYTES: u64 = 1024 * 1024;
+
+/// The pictures workers already use COM's MTA, while the renderer uses the STA. Match either
+/// existing apartment and balance every successful initialization (including S_FALSE). Do not
+/// change the apartment or initialize WinRT for ordinary Windows executables.
+struct Runtime(std::marker::PhantomData<*mut ()>);
+impl Runtime {
+    fn for_thread() -> Option<Self> {
+        let (mut apt, mut qualifier) = (APTTYPE_CURRENT, APTTYPEQUALIFIER_NONE);
+        let mode = match unsafe { CoGetApartmentType(&mut apt, &mut qualifier) } {
+            Ok(()) if apt == APTTYPE_STA || apt == APTTYPE_MAINSTA => RO_INIT_SINGLETHREADED,
+            Ok(()) if apt == APTTYPE_MTA => RO_INIT_MULTITHREADED,
+            Err(e) if e.code() == CO_E_NOTINITIALIZED => RO_INIT_MULTITHREADED,
+            _ => return None,
+        };
+        unsafe { RoInitialize(mode) }.ok()?;
+        Some(Self(std::marker::PhantomData))
+    }
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() };
+    }
+}
 
 pub(super) fn load(id: &str, px: u32, dark: bool) -> Option<Pixels> {
     if !packaged_id(id) {
         return None;
     }
+    let _runtime = Runtime::for_thread()?;
     let info = AppInfo::GetFromAppUserModelId(&HSTRING::from(id)).ok()?;
     if info.AppUserModelId().ok()? != id {
         return None;
@@ -140,6 +165,31 @@ fn from_package(root: &Path, id: &str, px: u32, dark: bool) -> Option<Pixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn package_runtime_preserves_com_workers_and_the_renderer_apartment() {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
+        for mode in [COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED] {
+            std::thread::spawn(move || {
+                unsafe { CoInitializeEx(None, mode) }.ok().unwrap();
+                let apartment = || {
+                    let (mut apt, mut qualifier) = (APTTYPE_CURRENT, APTTYPEQUALIFIER_NONE);
+                    unsafe { CoGetApartmentType(&mut apt, &mut qualifier) }.unwrap();
+                    apt
+                };
+                let before = apartment();
+                {
+                    let _outer = Runtime::for_thread().unwrap();
+                    let _inner = Runtime::for_thread().unwrap();
+                    assert_eq!(apartment(), before);
+                }
+                assert_eq!(apartment(), before);
+                unsafe { CoUninitialize() };
+            })
+            .join()
+            .unwrap();
+        }
+    }
+
     #[test]
     fn only_a_relative_literal_png_from_the_package_may_select_assets() {
         assert!(asset_path(r"Images\Desktop.App.png").is_some());
