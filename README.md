@@ -24,8 +24,9 @@ Claude 桌面客户端的本地额度来源默认关闭，旧版升级后不会�
 要试用尚未发布的改动，可以登录 GitHub，从[本 fork 的 CI](https://github.com/0401lucky/smooth/actions/workflows/ci.yml) 中选中所需分支上成功的构建，
 在 **Artifacts** 下载并解压 `smooth-x64`。这是有保留期限的预览构建，不是正式版。
 
-正式支持的系统是 **Windows 11 x64**。Windows 10 22H2 x64 的兼容性仍在验证中：0.6.0 已有人实际启动悬浮栏，但个别图标显示异常。
+正式支持的系统是 **Windows 11 x64**。Windows 10 22H2 x64 的兼容性仍在验证中：0.6.0 已在一台 22H2 设备上启动并安装，但个别应用图标显示异常。
 想试用时，先退出已运行的 Smooth，再在 EXE 所在目录运行 `.\smooth.exe --try`。这会保留 Windows 任务栏和系统快捷键；用 `.\smooth.exe --quit` 退出，无需安装。
+对于打包应用，预览版会优先使用该应用自带、适合当前浅色或深色主题的无底板任务栏素材；高对比度模式或找不到合适素材时沿用 Windows 图标，不随壁纸色彩重染图标。
 
 这个版本只从 `0401lucky/smooth` 检查更新；
 已经使用本 fork 的正式版时，可在 **设置 → 关于** 检查更新；CI 预览包不会在这里出现。上游原版需要先手动换成本 fork 的程序。维护者可[在云端构建和发布](CONTRIBUTING.md#making-a-release)。
@@ -152,7 +153,7 @@ Visual Studio C++ build tools, and run `cargo build --release`; the program is t
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand. They are only deleted if you say so.
 
 Windows 11 x64 is the supported desktop (tested upstream on build 26300). Windows 10 22H2 x64 compatibility is experimental:
-the 0.6.0 bar has been seen running on build 19045, with some icons drawn incorrectly. To try a preview, quit any running copy first
+0.6.0 started and was installed on one build 19045 desktop, with some icons drawn incorrectly. To try a preview, quit any running copy first
 and use `--try`. For checks beyond startup, see [Testing on Windows desktops](CONTRIBUTING.md#testing-on-windows-desktops).
 
 **Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings

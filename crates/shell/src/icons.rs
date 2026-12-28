@@ -12,8 +12,30 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+/// Capture size and palette together at enqueue time: a slow picture must not be inserted into a
+/// new monitor/theme's cache. Non-packaged files don't depend on the palette.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Appearance {
+    pub px: i32,
+    pub package_dark: Option<bool>,
+    // Installed packages can change while workers still hold a previous version's art.
+    pub packages: u64,
+}
+impl Appearance {
+    pub fn current(package_dark: Option<bool>, packages: u64) -> Self {
+        Self { px: SIZE.load(Relaxed), package_dark, packages }
+    }
+    pub fn valid_for(self, key: &str, current: Self) -> bool {
+        self.px == current.px && (self == current || !smooth_core::app_icon::packaged_id(key))
+    }
+}
+
+pub fn package_versions(apps: &[apps::App]) -> std::collections::BTreeSet<(&str, &str)> {
+    apps.iter().filter(|a| smooth_core::app_icon::packaged_id(&a.id)).map(|a| (a.id.as_str(), a.place.as_str())).collect()
+}
+
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
-pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+pub fn load(key: &str, window: Option<isize>, appearance: Appearance) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }
@@ -36,5 +58,38 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     }
     // Without an icon in the program Windows would only give a blank one.
     let own = window.filter(|_| ext == "exe" && !apps::has_icon(key)).and_then(wins::icon);
-    own.or_else(|| apps::icon(key, SIZE.load(Relaxed))).or_else(|| apps::sender_icon(key))
+    own.or_else(|| apps::icon_with_theme(key, appearance.px, appearance.package_dark)).or_else(|| apps::sender_icon(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_catalog_refresh_changes_the_generation_only_for_package_identity_or_place() {
+        let app = |id: &str, place: &str| apps::App { id: id.into(), place: place.into(), ..Default::default() };
+        let id = "Fixture_xxxxxxxxxxxxx!App";
+        let first = vec![app(id, "v1"), app("Chrome", "elsewhere")];
+        assert_eq!(package_versions(&first), package_versions(&[app("Ordinary.Exe", "v5"), app(id, "v1")]));
+        assert_ne!(package_versions(&first), package_versions(&[app(id, "v2")]));
+        assert_ne!(package_versions(&first), package_versions(&[]));
+    }
+    #[test]
+    fn a_late_package_icon_cannot_overwrite_a_new_theme_or_size() {
+        let app = "Fixture.App_xxxxxxxxxxxxx!App";
+        let dark = Appearance { px: 64, package_dark: Some(true), packages: 2 };
+        let light = Appearance { package_dark: Some(false), ..dark };
+        let accessible = Appearance { package_dark: None, ..dark };
+        let bigger = Appearance { px: 96, ..dark };
+        let upgraded = Appearance { packages: 3, ..dark };
+        assert!(dark.valid_for(app, dark));
+        for other in [light, accessible, bigger, upgraded] {
+            assert!(!dark.valid_for(app, other));
+            assert!(!other.valid_for(app, dark));
+        }
+        for key in [r"C:\Icons\ThemeIndependent.png", "Chrome.Work", "tray:3"] {
+            assert!(dark.valid_for(key, light));
+            assert!(dark.valid_for(key, upgraded));
+            assert!(!dark.valid_for(key, bigger));
+        }
+    }
 }

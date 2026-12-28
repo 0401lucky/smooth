@@ -29,9 +29,10 @@ it has no Visual C++ redistributable DLL imports. It also executes the Chinese a
 
 | Environment | What the evidence covers |
 |---|---|
-| Windows 10 22H2 x64 (build 19045) | The 0.6.0 bar ran in a user test, with a few incorrect icons. Startup alone does not verify a preview build, shell recovery or other editions. |
+| Windows 10 22H2 x64 (build 19045) | The 0.6.0 bar started and was installed on one build 19045 desktop, with a few incorrect icons. This does not verify the preview fix, shell recovery or other editions. |
 | Windows 11 x64 | The supported desktop. The README records upstream measurements on build 26300; repeat desktop checks for changed behaviour. |
-| GitHub Actions (`windows-2025`) | Native x64 build and test on **Windows Server**. Synthetic icons can exercise rendering rules but cannot show how Explorer presents a particular installed app on Windows 10 or 11. |
+| GitHub Actions (`windows-2025`) | Native x64 build and test on **Windows Server**. Synthetic icons can exercise selection and rendering rules but cannot show how Explorer presents a particular installed app on Windows 10 or 11. |
+| Windows 11 ARM64 client (if used for PR checks) | Runs the same x64 executable through emulation, not a native ARM64 build or evidence of Windows 11 x64 or Windows 10 compatibility. |
 
 Use a separate test account or VM with Explorer. Record the Windows build (`winver`), display scale and Smooth commit or artifact.
 Use only software permitted on that machine; a compatibility check does not need your real chats, notifications or clipboard.
@@ -40,11 +41,18 @@ Use only software permitted on that machine; a compatibility check does not need
    taskbar, Windows key and Alt+Tab. Click the Smooth bar's **Start** button to open its menu. On Windows 10, wallpaper glass rather than
    live window blur is expected; turning off system transparency should still give a solid background.
 2. Compare a desktop app and a packaged app on the bar with their native taskbar icons. Check pinned/closed, running and closed again;
-   don't assume a square background is a fault if it is part of the original artwork. Repeat on light and dark backgrounds and note
-   the scale. If reporting a difference, a cropped pair of icons is enough.
+   don't assume a square background is a fault if it is part of the original artwork. The preview only prefers app-provided unplated
+   taskbar artwork for the selected light/dark theme; it leaves Windows icons alone when suitable artwork is missing or high contrast
+   is on, and does not recolour artwork to match the wallpaper. Repeat in light and dark themes and note the scale.
+   If reporting a difference, a cropped pair of icons is enough.
 3. End the trial with `.\smooth.exe --quit`. The Windows taskbar should remain usable. Trial mode does **not** exercise taskbar takeover or
    its crash guard. Test normal launch, exit and forced termination separately, **only on a disposable desktop**; check that the original
    taskbar visibility, auto-hide setting and work area return. If needed, run `.\smooth.exe --restore` from the same folder.
+
+On a clean interactive VM with Explorer and no real accounts, run
+`python .github/tests/native_trial.py path/to/smooth.exe --disposable-desktop` (see [native trial probe](.github/tests/native_trial.py)).
+The probe uses a temporary `SMOOTH_HOME` and synthetic settings; it checks trial launch, exit/termination and taskbar/work-area
+preservation, not the painted pixels or the normal-mode watchdog.
 
 ## Before you send a change
 

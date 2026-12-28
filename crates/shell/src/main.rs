@@ -128,16 +128,40 @@ fn run(trial: bool) {
         let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
         before(p);
     }));
-    match std::panic::catch_unwind(|| app::start(how)) {
+    match run_and_recover(trial, || app::start(how), || taskbar::give_back(PATIENCE)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
-            taskbar::give_back(PATIENCE);
             install::failed(&e);
             std::process::exit(1);
         }
-        Err(_) => {
-            taskbar::give_back(PATIENCE);
-            std::process::exit(guard::PANIC as i32);
+        Err(_) => std::process::exit(guard::PANIC as i32),
+    }
+}
+
+/// Only a normal run could have taken Explorer's bar. A trial must leave it (and any prior run's
+/// recovery note) alone even when initialising the compositor fails or the UI panics.
+fn run_and_recover<T, E>(trial: bool, run: impl FnOnce() -> Result<T, E> + std::panic::UnwindSafe, give_back: impl FnOnce()) -> std::thread::Result<Result<T, E>> {
+    let result = std::panic::catch_unwind(run);
+    if !trial && !matches!(result, Ok(Ok(_))) {
+        give_back();
+    }
+    result
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn trial_failure_does_not_restore_another_runs_taskbar() {
+        let scenarios: [fn() -> Result<(), ()>; 3] = [|| Ok(()), || Err(()), || panic!("simulated display failure")];
+        for trial in [false, true] {
+            for (i, run) in scenarios.into_iter().enumerate() {
+                let mut restored = 0;
+                let result = run_and_recover(trial, run, || restored += 1);
+                assert_eq!(result.is_err(), i == 2);
+                assert_eq!(restored, usize::from(!trial && i != 0));
+            }
         }
     }
 }

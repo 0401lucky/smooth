@@ -4,7 +4,10 @@
 
 Uses --try only. Never installs, hides Explorer, sends keys, or calls a global
 restore. Killing our own trial process tests recovery from a lost trial, *not*
-the replacement-mode watchdog. No window titles, filenames or pixels are logged.
+the replacement-mode watchdog. SMOOTH_TEST suppresses focus/welcome; profile
+settings turn off replacement and shortcuts as an extra guard. This probe checks
+the primary work area and all taskbar windows, not their painted contents.
+No desktop window titles, filenames or pixels are logged.
 """
 import argparse
 import ctypes as C
@@ -118,6 +121,7 @@ def check_trial(exe, home):
         proc = subprocess.Popen([str(exe), '--try'], env=env)
         try:
             limit = time.monotonic() + 25
+            visible_since = None
             while True:
                 if (code := proc.poll()) is not None:
                     raise RuntimeError(f'Trial exited before showing its bar: {code}')
@@ -125,7 +129,12 @@ def check_trial(exe, home):
                 hosts = list(desk.windows('SmoothShellHost', str(home)))
                 overlays = [h for h in desk.windows('SmoothShell') if desk.owner(h) == proc.pid and desk.visible(h)]
                 if len(hosts) == 1 and desk.owner(hosts[0]) == proc.pid and overlays:
-                    break
+                    if visible_since is None:
+                        visible_since = time.monotonic()
+                    elif time.monotonic() - visible_since >= 1.5:
+                        break  # Stay past the delayed 500 ms cover normally used in replacement mode.
+                else:
+                    visible_since = None
                 if time.monotonic() > limit:
                     raise RuntimeError('Timed out waiting for our own visible bar and command window')
                 time.sleep(.1)
@@ -143,7 +152,7 @@ def check_trial(exe, home):
         unchanged()
         if list(desk.windows('SmoothShellHost', str(home))) or any(desk.owner(h) == proc.pid for h in desk.windows('SmoothShell')):
             raise RuntimeError('Trial windows outlived the process')
-        print(f'--try/{end}: own visible bar, Explorer visibility/work area unchanged, no leftover windows', flush=True)
+        print(f'--try/{end}: own bar visible for 1.5s, Explorer visibility/primary work area unchanged, no leftover windows', flush=True)
 
 
 if __name__ == '__main__':

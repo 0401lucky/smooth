@@ -1,4 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::icons::Appearance;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -40,7 +41,7 @@ pub enum Msg {
     Dragged,
     /// It has been let go; `true` when somebody took it.
     Taken(bool),
-    Icon(String, Option<Pixels>),
+    Icon(String, Appearance, Option<Pixels>),
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
     Apps(Vec<os::apps::App>),
@@ -103,23 +104,23 @@ impl Link {
 }
 
 /// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
-pub struct Loader(Sender<(String, Option<isize>)>);
+pub struct Loader(Sender<(String, Option<isize>, Appearance)>);
 impl Loader {
     pub fn new(link: &Link) -> Loader {
-        let (tx, rx) = channel::<(String, Option<isize>)>();
+        let (tx, rx) = channel::<(String, Option<isize>, Appearance)>();
         let rx = Arc::new(Mutex::new(rx));
         for _ in 0..4 {
             let (rx, link) = (rx.clone(), link.clone());
             thread("pictures", move || loop {
-                let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
-                let p = crate::icons::load(&key, window);
-                link.send(Msg::Icon(key, p));
+                let Ok((key, window, appearance)) = rx.lock().unwrap().recv() else { return };
+                let p = crate::icons::load(&key, window, appearance);
+                link.send(Msg::Icon(key, appearance, p));
             });
         }
         Loader(tx)
     }
-    pub fn load(&self, key: String, window: Option<isize>) {
-        let _ = self.0.send((key, window));
+    pub fn load(&self, key: String, window: Option<isize>, appearance: Appearance) {
+        let _ = self.0.send((key, window, appearance));
     }
 }
 
