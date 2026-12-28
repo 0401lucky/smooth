@@ -66,6 +66,20 @@ pub fn plain(text: &str) -> String {
     out
 }
 
+/// The same keys on the other layout, English for Russian and Russian for English: `вшысщкв` is `discord`.
+pub fn other_layout(query: &str) -> Option<String> {
+    const EN: &str = "`qwertyuiop[]asdfghjkl;',.zxcvbnm~QWERTYUIOP{}ASDFGHJKL:\"<>ZXCVBNM";
+    const RU: &str = "ёйцукенгшщзхъфывапролджэбюячсмитьЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭБЮЯЧСМИТЬ";
+    let mut typed = query.chars().filter(|c| c.is_alphabetic());
+    let latin = typed.next()?.is_ascii();
+    if typed.next().is_none() || query.contains(['/', '\\', '@']) || as_url(query).is_some() {
+        return None;
+    }
+    let (from, to) = if latin { (EN, RU) } else { (RU, EN) };
+    let same = |c: char| c.is_whitespace() || c.is_ascii_digit() || "-_!%*()=+".contains(c);
+    query.chars().map(|c| if same(c) { Some(c) } else { from.chars().zip(to.chars()).find(|x| x.0 == c).map(|x| x.1) }).collect()
+}
+
 /// Higher is better; `None` when `query` does not match. Every query word must match somewhere, each may have one slip.
 pub fn score(query: &str, name: &str) -> Option<i32> {
     rank(query, name, true)
@@ -321,6 +335,16 @@ mod tests {
         }
         for q in ["http:///folder", "https://?query", "http://#anchor", "http://:8080", "https://user@/path"] {
             assert_eq!(as_url(q), None, "{q}");
+        }
+    }
+    #[test]
+    fn the_other_layout_has_the_same_keys() {
+        for (en, ru) in [("ghbdtn!", "привет!"), (",kjryjn", "блокнот"), ("Discord", "Вшысщкв"), ("Yo 42", "Нщ 42"), ("`;", "ёж")] {
+            assert_eq!(other_layout(ru).as_deref(), Some(en));
+        }
+        assert_eq!(other_layout(",kjryjn").as_deref(), Some("блокнот"));
+        for q in ["x", "42", "app тест", "rust-lang.org", "https://example.com", "Łódź"] {
+            assert_eq!(other_layout(q), None, "{q}");
         }
     }
     #[test]

@@ -113,8 +113,12 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some((name, url)) = search::shortcut(q) {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
+    let other = search::other_layout(q);
+    // Typed in the other layout by mistake. What was typed right comes first.
+    let mistaken = |name: &str| other.as_deref().filter(|o| o.is_ascii() || !name.is_ascii()).and_then(|o| search::score_exact(o, name)).map(|s| s - 90);
+    let score = |name: &str| search::score(q, name).max(mistaken(name));
     for a in &st.apps {
-        if let Some(s) = search::score(q, &a.name) {
+        if let Some(s) = score(&a.name) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, &a.id, s + known));
@@ -140,19 +144,19 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             continue;
         }
         // Nobody wants the computer to restart because of a slip in "reset".
-        let score = if matches!(act, Act::Session(_)) { search::score_exact } else { search::score };
-        if let Some(s) = score(q, tr(name)).max(score(q, name)) {
+        let found = |name: &str| if matches!(act, Act::Session(_)) { search::score_exact(q, name) } else { score(name) };
+        if let Some(s) = found(tr(name)).max(found(name)) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
     for (name, url, glyph) in PAGES {
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
+        if let Some(s) = score(tr(name)).max(score(name)) {
             v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
         }
     }
     for w in &st.wins {
         if q.chars().count() >= 3 {
-            if let Some(s) = search::score_exact(q, &w.title).filter(|s| *s > 100) {
+            if let Some(s) = search::score_exact(q, &w.title).max(mistaken(&w.title)).filter(|s| *s > 100) {
                 let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
                 v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70));
             }
@@ -211,6 +215,17 @@ mod tests {
             assert!(!results(&st, q).iter().any(|h| matches!(h.act, Act::Session(_))), "{q}");
         }
         assert!(matches!(results(&st, "restart")[0].act, Act::Session(Session::Restart)));
+    }
+    #[test]
+    fn the_wrong_layout_finds_the_same() {
+        let mut st = state();
+        (st.apps[0].name, st.apps[1].name) = ("Discord".into(), "Блокнот".into());
+        for (typed, found) in [("вшысщкв", "Discord"), (",kjryjn", "Блокнот"), ("ыщгтв", "Sound")] {
+            assert_eq!(results(&st, typed)[0].title, found);
+        }
+        assert!(!results(&st, "куыефке").iter().any(|h| matches!(h.act, Act::Session(_))), "that is restart");
+        st.apps[2].name = "вшысщкв".into();
+        assert_eq!(results(&st, "вшысщкв")[0].title, "вшысщкв");
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {

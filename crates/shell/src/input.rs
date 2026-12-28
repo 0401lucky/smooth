@@ -1229,12 +1229,15 @@ impl App {
         }
     }
     fn filter_switcher(&mut self) {
+        use smooth_core::search::{other_layout, score, score_exact};
         let q = self.st.draft(Field::Filter).trim().to_string();
+        let other = other_layout(&q);
         let st = &self.st;
         let fits = |h: &isize| {
             let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) else { return false };
             let app = st.owner.get(h).map(|o| st.app_name(o)).unwrap_or_default();
-            q.is_empty() || smooth_core::search::score(&q, &app).max(smooth_core::search::score(&q, &w.title)).is_some()
+            let mistaken = |o: &str| score_exact(o, &app).or(score_exact(o, &w.title)).is_some();
+            q.is_empty() || score(&q, &app).or(score_exact(&q, &w.title)).is_some() || other.as_deref().is_some_and(mistaken)
         };
         let v: Vec<isize> = self.switch_all.iter().filter(|h| fits(h)).copied().collect();
         self.st.switch = v;
