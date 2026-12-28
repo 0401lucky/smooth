@@ -55,17 +55,24 @@ fn spaced(s: &str) -> bool {
     })
 }
 
-pub fn show(v: f64) -> String {
+/// `comma`: the same as for `eval`, so that a result can be typed or pasted again.
+pub fn show(v: f64, comma: bool) -> String {
     if v == v.trunc() && v.abs() < 1e15 {
         return format!("{}", v as i64);
     }
-    if v.abs() < 1e-6 {
+    let s = if v.abs() < 1e-6 {
         // Too many zeros to count, or nothing at all with ten decimals.
         let s = format!("{v:.6e}");
         let (n, power) = s.split_once('e').unwrap_or((&s, "0"));
-        return format!("{}e{power}", n.trim_end_matches('0').trim_end_matches('.'));
+        format!("{}e{power}", n.trim_end_matches('0').trim_end_matches('.'))
+    } else {
+        format!("{v:.10}").trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    if comma {
+        s.replace('.', ",")
+    } else {
+        s
     }
-    format!("{v:.10}").trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 struct P {
@@ -210,7 +217,7 @@ mod tests {
     use super::*;
     #[test]
     fn works() {
-        let ok = |s: &str, v: &str| assert_eq!(eval(s, false, false).map(show).as_deref(), Some(v), "{s}");
+        let ok = |s: &str, v: &str| assert_eq!(eval(s, false, false).map(|v| show(v, false)).as_deref(), Some(v), "{s}");
         ok("2*(3+4)", "14");
         ok("2+3*4-1", "13");
         ok("-2^2", "-4");
@@ -269,11 +276,20 @@ mod tests {
             ("1.00.000+1", "", ""),
             (",500*2", "1", "1"),
         ] {
-            assert_eq!(eval(s, false, false).map(show).unwrap_or_default(), point, "{s}");
-            assert_eq!(eval(s, true, true).map(show).unwrap_or_default(), comma, "{s} where decimals have a comma");
+            assert_eq!(eval(s, false, false).map(|v| show(v, false)).unwrap_or_default(), point, "{s}");
+            assert_eq!(eval(s, true, true).map(|v| show(v, false)).unwrap_or_default(), comma, "{s} where decimals have a comma");
         }
         for (s, v) in [("3.141*2", 6.282), ("1.500*2", 3.0), ("1,5*2", 3.0)] {
             assert_eq!(eval(s, true, false), Some(v), "{s} where spaces part thousands");
+        }
+    }
+    #[test]
+    fn a_result_is_written_like_what_was_typed() {
+        for (s, point, comma) in [("3/2", "1.5", "1,5"), ("-1/4", "-0.25", "-0,25"), ("1/8+1000", "1000.125", "1000,125"), ("2*3", "6", "6"), ("1/8000000", "1.25e-7", "1,25e-7")] {
+            assert_eq!(eval(s, false, false).map(|v| show(v, false)).as_deref(), Some(point), "{s}");
+            let shown = eval(s, true, true).map(|v| show(v, true)).unwrap();
+            assert_eq!(shown, comma, "{s} where decimals have a comma");
+            assert!(shown.contains('e') || eval(&format!("{shown}*1"), true, true) == eval(s, true, true), "{shown} can be used again");
         }
     }
 }
