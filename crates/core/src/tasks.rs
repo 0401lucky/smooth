@@ -219,6 +219,17 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// The pin an app is on the bar as. It can be the file of a shortcut that has the name of the app, and then its windows
+/// go there instead of next to it. Two such shortcuts, say of two profiles, leave open which one is meant.
+pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -> &'a str {
+    let pin = |id: &str| pins.iter().find(|p| p.eq_ignore_ascii_case(id));
+    if let Some(p) = pin(app) {
+        return p;
+    }
+    let mut files = shortcuts.iter().filter(|s| !app.is_empty() && s.id.eq_ignore_ascii_case(app)).filter_map(|s| pin(&s.file));
+    files.next().filter(|f| files.all(|o| o == *f)).map_or(app, |f| f)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,6 +391,17 @@ mod tests {
         assert_eq!(own_shortcut("Browser", &shortcuts, &apps), None, "an app of its own");
         assert_eq!(own_shortcut("", &shortcuts, &apps), None);
         assert_eq!(own_shortcut("Browser.UserData.Profile3", &shortcuts, &apps), None);
+    }
+    #[test]
+    fn windows_go_to_the_shortcut_their_app_is_pinned_as() {
+        let of = |id: &str, file: &str| Shortcut { id: id.into(), program: String::new(), file: file.into() };
+        let shortcuts = [of("Browser", r"C:\Pins\Browser.lnk"), of("Browser.Page", r"C:\Pins\Page.lnk"), of("Mail", r"C:\Pins\1.lnk"), of("Mail", r"C:\Pins\2.lnk")];
+        let pinned = |app: &str, pins: &[&str]| pinned_as(app, &s(pins), &shortcuts).to_string();
+        assert_eq!(pinned("browser", &[r"C:\Pins\Browser.lnk"]), r"C:\Pins\Browser.lnk");
+        assert_eq!(pinned("Browser", &[r"C:\Pins\Browser.lnk", "Browser"]), "Browser", "pinned under its own name too");
+        assert_eq!(pinned("Browser", &[r"C:\Pins\Page.lnk"]), "Browser", "a page of it is something else");
+        assert_eq!(pinned("Mail", &[r"C:\Pins\1.lnk", r"C:\Pins\2.lnk"]), "Mail", "either of two");
+        assert_eq!(pinned("", &[r"C:\Pins\Browser.lnk"]), "");
     }
     #[test]
     fn pins_that_come_late_still_lead() {
