@@ -19,7 +19,12 @@ from native_trial import CONFIG, Desktop, host_platform
 
 def fixture_settings():
     # No network sources or accounts. Keep the tested group onscreen at rest.
-    return CONFIG.replace('zh-CN', 'en').replace('[bar]', '''[look]
+    base = (CONFIG.replace('zh-CN', 'en')
+            .replace('[home]', '[home]\nmedia = false\nstash = false\ncalendar = false')
+            .replace('[alerts]', '[alerts]\nagents = "off"')
+            .replace('[feeds]', '[feeds]\ngithub = ""\ncalendars = []')
+            .replace('[ai]', '[search]\nfiles = false\nrecent = false\n[ai]\nsources = []\naccounts = {}'))
+    return base.replace('[bar]', '''[look]
 theme = "dark"
 glass = "solid"
 [bar]
@@ -29,6 +34,19 @@ order = ["apps", "pill", "status"]
 pins = []
 magnify = true
 icon_size = 32''')
+
+
+def synthetic_environment(profile):
+    # Exercise the real pointer/focus policy, not SMOOTH_TEST's synthetic
+    # "hands off" mode (which deliberately ignores WM_MOUSELEAVE). Isolate
+    # every local external data source in empty throwaway directories instead.
+    env = dict(os.environ, SMOOTH_HOME=str(profile))
+    env.pop('SMOOTH_TEST', None)
+    for key in ('LOCALAPPDATA', 'APPDATA', 'T3CODE_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'):
+        empty = profile / ('empty-' + key.lower())
+        empty.mkdir()
+        env[key] = str(empty)
+    return env
 
 
 def compile_fixture(root):
@@ -79,7 +97,7 @@ def run(exe, root, phase):
     profile = root / 'profile'
     profile.mkdir()
     (profile / 'config.toml').write_text(fixture_settings(), encoding='utf-8')
-    env = dict(os.environ, SMOOTH_TEST='1', SMOOTH_HOME=str(profile), CLAUDE_CONFIG_DIR=str(profile / 'empty'))
+    env = synthetic_environment(profile)
     if phase not in ('attention', 'launch'):
         raise ValueError('Unknown test phase')
     fixture = compile_fixture(root) if phase == 'attention' else None

@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from native_trial import Desktop, winapi
-from native_attention import check_pixels, compile_fixture, fixture_settings
+from native_attention import check_pixels, compile_fixture, fixture_settings, synthetic_environment
 
 
 def state_query():
@@ -45,7 +45,7 @@ def until(check, seconds, what):
 
 def run(exe, home):
     desk = Desktop()
-    env = dict(os.environ, SMOOTH_HOME=str(home), SMOOTH_TEST='1', CLAUDE_CONFIG_DIR=str(home / 'empty'))
+    env = synthetic_environment(home)
     if list(desk.windows('SmoothShellHost')) or ps("@(Get-CimInstance Win32_Process -Filter \"Name = 'smooth.exe'\").Count", env) != '0':
         raise RuntimeError('A Smooth process already exists; left the desktop alone')
     before = desk.taskbar()

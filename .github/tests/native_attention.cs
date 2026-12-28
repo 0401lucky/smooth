@@ -134,8 +134,23 @@ static class AttentionProbe {
         }
     }
     static int EdgeX(Rectangle r) { return Math.Max(1,(int)Math.Round(r.Width*2.0/38.0)); }
-    static bool ArtAtBothEdges(Rectangle r) {
-        return ArtworkAt(r.Left+EdgeX(r),r.Top+r.Height/2) && ArtworkAt(r.Right-1-EdgeX(r),r.Top+r.Height/2);
+    static int ArtworkEdges(Rectangle r) {
+        int y=r.Top+r.Height/2;
+        return (ArtworkAt(r.Left+EdgeX(r),y)?1:0) | (ArtworkAt(r.Right-1-EdgeX(r),y)?2:0);
+    }
+    static void StableArtwork(Rectangle r,int edges,bool hovering,string why) {
+        // Inspect the real pointer and the same fully opaque image continuously
+        // across multiple compositor frames; a transient frame is not a rest/hover state.
+        int steady=0,last=-1; var limit=Stopwatch.StartNew();
+        while(steady<5) {
+            last=ArtworkEdges(r);
+            bool center=ArtworkAt(r.Left+r.Width/2,r.Top+r.Height/2);
+            bool inside=r.Contains(Cursor.Position);
+            steady=last==edges && center && inside==hovering ? steady+1 : 0;
+            Need(limit.ElapsedMilliseconds<2500,why+"; expected edge bits="+edges+", actual="+last+
+                 ", center="+center+", pointer inside="+inside);
+            Thread.Sleep(40);
+        }
     }
     static void Hover(Rectangle r) {
         Point p=new Point(r.Left+r.Width/2,r.Top+r.Height/2);
@@ -260,13 +275,13 @@ static class AttentionProbe {
         Click(a,(uint)myPid);
         Until(()=>Red(rect)<idle+10,3000,"activation of the actual requesting window did not clear the highlight");
         rect=Button(2,false);
-        Need(!ArtAtBothEdges(rect),"unhovered artwork unexpectedly covers both button edges");
+        StableArtwork(rect,0,false,"unhovered icon did not return to its original size and leave BOTH edges clear");
         Hover(rect);
         if (animated!=0) {
-            Until(()=>ArtAtBothEdges(rect),2500,"ordinary hover did not restore magnification once its mark was cleared");
+            StableArtwork(rect,3,true,"ordinary hover did not restore magnification across BOTH edges after acknowledgement");
             Console.WriteLine("Cleared button restored ordinary hover magnification of the same 32-DIP icon");
         } else {
-            Thread.Sleep(250); Need(!ArtAtBothEdges(rect),"ordinary hover magnified despite reduced motion");
+            StableArtwork(rect,0,true,"ordinary hover magnified despite reduced motion");
         }
         Click(holder,(uint)anchor.Id);
         old=Volatile.Read(ref flashes); int otherOld=Volatile.Read(ref siblingFlashes);
