@@ -355,6 +355,8 @@ pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
+    /// The actual system highlight and its foreground in Windows contrast themes.
+    pub attention_contrast: Option<(Color, Color)>,
     /// Taken from the wallpaper.
     pub accent: Color,
     /// Local time in seconds.
@@ -367,7 +369,7 @@ pub struct State {
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
     pub active: isize,
-    pub attention: HashSet<isize>,
+    pub attention: smooth_core::attention::Attention,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
@@ -448,6 +450,7 @@ impl State {
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            attention_contrast: None,
             cfg,
             look,
             accent,
@@ -639,6 +642,9 @@ impl State {
     pub fn t3(&self) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
     }
+    pub fn quiet(&self) -> bool {
+        self.cfg.alerts.do_not_disturb || self.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+    }
     /// The agents that wait for the user, or else those at work, if that is of interest.
     pub fn busy_agents(&self) -> Vec<&Agent> {
         let all = || self.agents.iter().flatten();
@@ -649,9 +655,16 @@ impl State {
             waiting
         }
     }
+    /// The beginning of the current native attention episode, restricted to the windows
+    /// represented by this button (which may belong to just one monitor).
+    pub fn window_attention(&self, t: &Task) -> Option<Instant> {
+        // A destroyed HWND can be reused before the task layout's next enumeration.
+        // Never display its new request on the old button during that short interval.
+        t.windows.iter().filter(|h| self.owner.get(h) == Some(&t.id)).filter_map(|&h| self.attention.since(&[h])).min()
+    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        self.window_attention(t).is_some() || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {

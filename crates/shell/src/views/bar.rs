@@ -482,12 +482,17 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
+            let plate = st.window_attention(t).map(|since| AttentionPlate::new(st, since));
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
+            if let Some(plate) = plate {
+                s.detail = tr("Requests your attention").into();
+                ui.out.sprites.push(plate.sprite(format!("attention:{}", t.id), r.center(38.0, 34.0)));
+            }
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let key = st.app_icon_key(&t.id);
             let draw = match ui.st.icon(key) {
@@ -503,7 +508,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     4.0
                 };
-                let col = if alert {
+                let col = if let Some(plate) = plate {
+                    plate.rim
+                } else if alert {
                     c.warn
                 } else if on {
                     c.accent
@@ -517,8 +524,20 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if n < tasks.len() {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
-            ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            let since = tasks[n..].iter().filter_map(|t| st.window_attention(t)).min();
+            let button = r.center(36.0, 32.0);
+            let s = ui.spot(button, tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            let ink = if let Some(since) = since {
+                s.detail = tr("Requests your attention").into();
+                let plate = AttentionPlate::new(st, since);
+                ui.out.sprites.push(plate.sprite("attention:overflow:".into(), button));
+                st.attention_contrast.map_or(c.text, |(_, fg)| fg)
+            } else if alert {
+                c.warn
+            } else {
+                c.dim
+            };
+            ui.out.sprites.push(Sprite { key: "more:".into(), r: r.center(18.0, 18.0), draw: Drawn::More(ink), magnify: false });
         });
     }
     f.gap(5.0);

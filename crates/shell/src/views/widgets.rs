@@ -149,10 +149,15 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 let name = st.app_name(&t.id);
                 let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+                let plate = st.window_attention(t).map(|since| AttentionPlate::new(st, since));
+                if let Some(plate) = plate {
+                    s.detail = tr("Requests your attention").into();
+                    plate.draw(ui.p, rect(r.cx() - 24.0, r.y + 6.0, 48.0, 48.0));
+                }
                 ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
                 ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
                 if !t.windows.is_empty() {
-                    let col = if st.alert(t) { c.warn } else { c.accent };
+                    let col = plate.map_or_else(|| if st.alert(t) { c.warn } else { c.accent }, |p| p.rim);
                     ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
                 }
             }

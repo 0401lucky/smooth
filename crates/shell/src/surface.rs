@@ -474,7 +474,13 @@ impl Page {
                     if live.pic.is_none() {
                         let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
                         holder.Children()?.InsertAtTop(&l.visual)?;
-                        kids.InsertAtTop(&holder)?;
+                        if matches!(s.draw, Drawn::Attention(_)) {
+                            // The button canvas is transparent. Put the plate behind it so
+                            // hover and keyboard focus stay above the plate in either creation order.
+                            self.root.Children()?.InsertBelow(&holder, &self.chrome.visual)?;
+                        } else {
+                            kids.InsertAtTop(&holder)?;
+                        }
                         live.pic = Some((holder, l));
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
@@ -503,7 +509,11 @@ impl Page {
                     if self.held.as_deref() != Some(&s.key) {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
                     }
-                    if fresh && !first {
+                    if let Drawn::Attention(plate) = s.draw {
+                        if fresh || live.sprite.draw != s.draw {
+                            play::attention(holder, if plate.moving { plate.since.elapsed() } else { Duration::MAX })?;
+                        }
+                    } else if fresh && !first {
                         fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
                     }
@@ -514,6 +524,11 @@ impl Page {
         }
         let out = cx.motion.popover();
         for (_, l) in old {
+            if let (Drawn::Attention(_), Some((holder, _))) = (&l.sprite.draw, &l.pic) {
+                // Acknowledged, no fading ghost or unbounded list during repeated requests.
+                self.root.Children()?.Remove(holder)?;
+                continue;
+            }
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
                     zoom(&l.visual, None, 0.4, out)?;

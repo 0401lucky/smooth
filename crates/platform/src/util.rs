@@ -184,6 +184,14 @@ pub fn normal_contrast() -> bool {
     let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
     unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, Some(&mut hc as *mut _ as _), Default::default()) }.is_ok() && !hc.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
+/// Cached by the shell on appearance changes, not queried while painting.
+pub fn attention_contrast() -> Option<(smooth_core::color::Color, smooth_core::color::Color)> {
+    (!normal_contrast()).then(|| {
+        // COLORREF is 0x00bbggrr.
+        let color = |key| smooth_core::color::rgb(unsafe { GetSysColor(key) }.swap_bytes() >> 8);
+        (color(COLOR_HIGHLIGHT), color(COLOR_HIGHLIGHTTEXT))
+    })
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {

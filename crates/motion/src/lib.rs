@@ -3,6 +3,24 @@
 
 use std::time::{Duration, Instant};
 
+/// Two slow breaths, then a steady mark. Return only the part left to play: late
+/// paints, a newly attached monitor, or revealing the bar cannot restart a request.
+pub fn attention_pulse(age: Duration) -> Option<(Duration, impl Iterator<Item = (f32, f32)>)> {
+    const STEP: u64 = 450;
+    const LEVELS: [f32; 5] = [1.0, 0.38, 1.0, 0.38, 1.0];
+    const END: u64 = (LEVELS.len() as u64 - 1) * STEP;
+    if age >= Duration::from_millis(END) {
+        return None;
+    }
+    let ms = age.as_millis() as u64;
+    let i = (ms / STEP) as usize;
+    let t = (ms % STEP) as f32 / STEP as f32;
+    let now = LEVELS[i] + (LEVELS[i + 1] - LEVELS[i]) * t;
+    let rest = END - ms;
+    let keys = ((i + 1)..LEVELS.len()).map(move |j| ((j as u64 * STEP - ms) as f32 / rest as f32, LEVELS[j]));
+    Some((Duration::from_millis(rest), std::iter::once((0.0, now)).chain(keys)))
+}
+
 /// A mass-1 spring. `omega` is the undamped angular frequency in rad/s, `zeta` the damping ratio.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
@@ -243,6 +261,22 @@ impl Motion {
 mod tests {
     use super::*;
 
+    #[test]
+    fn attention_breathes_twice_and_settles_without_a_loop() {
+        let (_, keys) = attention_pulse(Duration::ZERO).unwrap();
+        assert_eq!(keys.collect::<Vec<_>>(), [(0., 1.), (0.25, 0.38), (0.50, 1.), (0.75, 0.38), (1., 1.)]);
+        for t in 0..1800 {
+            let (left, keys) = attention_pulse(Duration::from_millis(t)).unwrap();
+            let keys: Vec<_> = keys.collect();
+            assert_eq!(left, Duration::from_millis(1800 - t));
+            assert!(keys.windows(2).all(|p| p[0].0 < p[1].0));
+            assert!(keys.iter().all(|&(_, a)| (0.379..=1.).contains(&a)));
+            assert_eq!(keys.last(), Some(&(1., 1.)));
+        }
+        // Late displays do not impersonate a new notification.
+        assert!(attention_pulse(Duration::from_millis(1800)).is_none());
+        assert!(attention_pulse(Duration::MAX).is_none());
+    }
     #[test]
     fn arrives_and_overshoots_as_configured() {
         let s = Spring::new(15.0, 0.7);

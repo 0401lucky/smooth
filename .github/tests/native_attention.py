@@ -1,0 +1,114 @@
+"""Black-box Windows taskbar test. Only executes on a fresh, interactive
+GitHub-hosted VM in this public fork's PR, main, and release checks. No user profiles or messages.
+The managed fixture finds only Smooth's own test button via UI Automation and
+samples only that button. No desktop screenshot is saved, uploaded, or logged.
+"""
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from native_trial import CONFIG, Desktop, host_platform
+
+
+def fixture_settings():
+    # No network sources or accounts. Keep the tested group onscreen at rest.
+    return CONFIG.replace('zh-CN', 'en').replace('[bar]', '''[look]
+theme = "dark"
+glass = "solid"
+[bar]
+edge = "top"
+hide = "never"
+order = ["apps", "pill", "status"]
+pins = []
+magnify = false''')
+
+
+def compile_fixture(root):
+    framework = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319'
+    fixture = root / 'SmoothAttentionFixture.exe'
+    subprocess.run([str(framework / 'csc.exe'), '/nologo', '/warnaserror+', '/platform:x64', '/target:exe', '/out:' + str(fixture),
+                    '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
+                    *['/reference:' + str(framework / 'WPF' / (s + '.dll'))
+                      for s in ('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')],
+                    str(Path(__file__).with_suffix('.cs'))], check=True, timeout=30)
+    return fixture
+
+
+def check_pixels(fixture, pid, env):
+    subprocess.run([str(fixture), str(pid)], env=dict(env, SMOOTH_DISPOSABLE_ATTENTION='true'), check=True, timeout=70)
+
+
+def run(exe, root):
+    d = Desktop()
+    before = d.taskbar()
+    if any(d.windows('SmoothShellHost')) or not any(visible for _, _, visible in before[0]):
+        raise RuntimeError('Expected a fresh interactive desktop with visible Explorer')
+    profile = root / 'profile'
+    profile.mkdir()
+    (profile / 'config.toml').write_text(fixture_settings(), encoding='utf-8')
+    env = dict(os.environ, SMOOTH_TEST='1', SMOOTH_HOME=str(profile), CLAUDE_CONFIG_DIR=str(profile / 'empty'))
+    fixture = compile_fixture(root)
+    proc = subprocess.Popen([str(exe), '--try'], env=env)
+    try:
+        end = time.monotonic() + 18
+        while not any(d.owner(h) == proc.pid for h in d.windows('SmoothShellHost', str(profile))):
+            if proc.poll() is not None or time.monotonic() > end:
+                raise RuntimeError('Own Smooth did not start')
+            time.sleep(.1)
+        check_pixels(fixture, proc.pid, env)
+        # Common Act::Launch / Act::NewWindow focus path, with a real input click
+        # and a deliberately nonactivating new window of one controlled app.
+        if sys.getwindowsversion().product_type != 1 and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request':
+            framework = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319'
+            focus = root / 'SmoothSyntheticFocus.exe'
+            subprocess.run([str(framework / 'csc.exe'), '/nologo', '/warnaserror+', '/platform:x64',
+                            '/target:winexe', '/out:' + str(focus), '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
+                            *['/reference:' + str(framework / 'WPF' / (s + '.dll')) for s in ('UIAutomationClient','UIAutomationTypes','WindowsBase')],
+                            str(Path(__file__).with_name('native_launch_focus.cs'))], check=True, timeout=30)
+            result = subprocess.run([str(focus), 'run', str(proc.pid)], env=dict(env, SMOOTH_DISPOSABLE_ATTENTION='true'), timeout=45)
+            if result.returncode:
+                raise RuntimeError((root / 'focus-result.txt').read_text(encoding='utf-8-sig') if (root / 'focus-result.txt').exists() else 'Real task-button launch failed')
+            print('Actual New window launched a second synthetic process: old same-app flash stayed marked, new target received focus.', flush=True)
+        subprocess.run([str(exe), '--quit'], env=env, check=True, timeout=10)
+        if proc.wait(timeout=10) != 0:
+            raise RuntimeError('Trial exited unexpectedly')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+    if d.taskbar() != before or (profile / 'crash.txt').exists() or (profile / 'taskbar.txt').exists():
+        raise RuntimeError('Trial changed the original taskbar or crashed')
+
+
+def scope(event, ref, payload, release):
+    repo = payload.get('repository', {})
+    if repo.get('full_name') != '0401lucky/smooth' or repo.get('private') is not False or repo.get('default_branch') != 'main':
+        return False
+    if event == 'pull_request':
+        return not release and bool(re.fullmatch(r'refs/pull/[0-9]+/merge', ref))
+    if event == 'push':
+        if payload.get('deleted') is not False:
+            return False
+        if ref == 'refs/heads/main':
+            return not release
+        return release and payload.get('created') is True and bool(re.fullmatch(r'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+', ref))
+    return event == 'workflow_dispatch' and ref == 'refs/heads/main' and release
+
+
+if __name__ == '__main__':
+    if (len(sys.argv) != 2 or sys.platform != 'win32' or any(os.environ.get(k) != v for k, v in {
+        'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted',
+        'GITHUB_SERVER_URL': 'https://github.com', 'GITHUB_REPOSITORY': '0401lucky/smooth',
+        'SMOOTH_DISPOSABLE_ATTENTION': 'true'}.items()) or not scope(
+            os.environ.get('GITHUB_EVENT_NAME'), os.environ.get('GITHUB_REF', ''),
+            json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8')),
+            os.environ.get('SMOOTH_RELEASE_BUILD') == 'true')):
+        raise SystemExit('Dedicated hosted fork PR/main/release VM only; never run against a work or personal desktop')
+    host_platform()
+    with tempfile.TemporaryDirectory(prefix='Smooth-Attention-') as tmp:
+        run(Path(sys.argv[1]).resolve(strict=True), Path(tmp).resolve())

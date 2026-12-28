@@ -58,14 +58,47 @@ function Get-RedFrame($img, $view, $key, $scale) {
     return @{ area = $count/$area; l = $left/$area; r = $right/$area; height = $hiY-$loY }
 }
 
+# Two distinguishable, opaque halves are a canary for layers that accidentally
+# draw the red plate on top of the real artwork. Check both sides, not a logo name.
+function Assert-Art($canvas,$cx,$cy,$scale,$where) {
+    foreach ($side in -1,1) {
+        $expected = if ($side -lt 0) { @(13,199,85) } else { @(17,177,238) }
+        foreach ($dy in -3,0,3) {
+            $p = $canvas.GetPixel([int][math]::Floor(($cx+$side*6)*$scale),[int][math]::Floor(($cy+$dy)*$scale))
+            if ([math]::Abs([int]$p.R-$expected[0]) -gt 8 -or [math]::Abs([int]$p.G-$expected[1]) -gt 8 -or [math]::Abs([int]$p.B-$expected[2]) -gt 8) {
+                throw "Original artwork was covered at $where"
+            }
+        }
+    }
+}
+function Get-GridSides($canvas,$slot) {
+    if (!$slot) { throw 'Missing synthetic overflow cell' }
+    $cx = $slot.at[0] + $slot.at[2]/2; $cy = $slot.at[1] + 30
+    $n = 0
+    foreach ($side in -1,1) { foreach ($dx in 20,21,22) { foreach ($dy in -8..8) {
+        $p = $canvas.GetPixel([int]($cx+$side*$dx),[int]($cy+$dy))
+        if ([int]$p.R-[int]$p.G -ge 18 -and [int]$p.R-[int]$p.B -ge 16) { $n++ }
+    } } }
+    return $n
+}
+
 try {
     $env:SMOOTH_HOME = Join-Path $work 'home'
     [void][IO.Directory]::CreateDirectory($env:SMOOTH_HOME)
+    $icon = Join-Path $work 'synthetic.png'
+    $bmp = [Drawing.Bitmap]::new(32,32)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $teal = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(17,177,238))
+    try {
+        $g.Clear([Drawing.Color]::FromArgb(13,199,85))
+        $g.FillRectangle($teal,16,0,16,32)
+        $bmp.Save($icon,[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $teal.Dispose(); $g.Dispose(); $bmp.Dispose() }
     foreach ($theme in 'dark','light') {
         foreach ($scale in 1,1.25,1.5,2) {
             $s = $scale.ToString([Globalization.CultureInfo]::InvariantCulture)
             $path = Join-Path $work "$theme-$s"
-            $arguments = @('--render','layers',$path,'tray-bar',"scale=$s")
+            $arguments = @('--render','layers',$path,'tray-bar',"scale=$s","icon=$icon")
             if ($theme -eq 'light') { $arguments += 'light' }
             # Windows GUI subsystem: pipe stdout so PowerShell waits for exit.
             & $binary @arguments | Out-Null
@@ -79,6 +112,8 @@ try {
                 if ($mark.area -lt 30 -or $mark.l -lt 4 -or $mark.r -lt 4 -or $mark.height -lt 18) {
                     throw "No discernible full-button marker at ${theme}/${s}x: $($mark|ConvertTo-Json -Compress)"
                 }
+                $art = ($view.sprites | Where-Object { $_.key -ceq 'Notes' }).at
+                Assert-Art $img ($art[0]+$art[2]/2) ($art[1]+$art[3]/2) $scale "strip $theme/$s"
                 foreach ($key in 'Microsoft.Windows.Explorer','MSEdge') {
                     $control = Get-RedFrame $img $view $key $scale
                     if ($control.area -gt 6) { throw "Spurious marker for $key at ${theme}/${s}x: $($control.area) DIP^2" }
@@ -86,6 +121,27 @@ try {
                 Write-Host ("{0}/{1}x: Notes marker {2:N0} DIP^2 outside artwork; two neighbors unchanged" -f $theme,$s,$mark.area)
             } finally { $img.Dispose() }
         }
+        # The same request moves into More on a narrow taskbar. Check the real
+        # Chinese strip and overflow page images at 1x, including a neutral cell.
+        $path = Join-Path $work "overflow-$theme"
+        $arguments = @('--render','layers',$path,'apps:5','widget-apps:5','zh-CN',"icon=$icon")
+        if ($theme -eq 'light') { $arguments += 'light' }
+        & $binary @arguments | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Overflow renderer failed ($LASTEXITCODE)" }
+        $layers = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $path 'layers.json') | ConvertFrom-Json
+        $bar = $layers.'apps:5'; $grid = $layers.'widget-apps:5'
+        $stripImg = Get-Canvas $path $bar 1 ($theme -eq 'dark')
+        $gridImg = Get-Canvas $path $grid 1 ($theme -eq 'dark')
+        try {
+            if (@($bar.sprites | Where-Object { $_.key -ceq 'Notes' }).Count -ne 0) { throw 'Fixture did not overflow Notes' }
+            $more = Get-RedFrame $stripImg $bar 'more:' 1
+            if ($more.area -lt 30 -or $more.l -lt 4 -or $more.r -lt 4 -or $more.height -lt 18) { throw 'Hidden app did not visibly highlight the More button' }
+            $notes = $grid.spots | Where-Object { $_.name -ceq 'Notes' }
+            $edge = $grid.spots | Where-Object { $_.name -ceq 'Microsoft Edge' }
+            if ((Get-GridSides $gridImg $notes) -lt 80 -or (Get-GridSides $gridImg $edge) -gt 6) { throw 'Expected red on the Notes cell only' }
+            Assert-Art $gridImg ($notes.at[0]+$notes.at[2]/2) ($notes.at[1]+30) 1 "overflow $theme"
+            Write-Host "$theme overflow: More and Notes clearly marked; adjacent cell unchanged; original logo preserved"
+        } finally { $stripImg.Dispose(); $gridImg.Dispose() }
     }
 } finally {
     $env:SMOOTH_HOME = $oldHome

@@ -1,7 +1,8 @@
 """Replacement-mode recovery proof for this public fork's disposable Actions VM only.
 
 Never run on a personal/work desktop or a self-hosted runner. Does not install,
-send input, kill Explorer, alter the registry directly, or open real user data.
+kill Explorer, edit the registry directly, or open user data. Only the synthetic
+attention fixture's verified windows receive test clicks; never the real desktop.
 """
 import ctypes as C
 from ctypes import wintypes as W
@@ -12,7 +13,8 @@ import sys
 import tempfile
 import time
 
-from native_trial import CONFIG, Desktop, winapi
+from native_trial import Desktop, winapi
+from native_attention import check_pixels, compile_fixture, fixture_settings
 
 
 def state_query():
@@ -56,7 +58,10 @@ def run(exe, home):
     if original not in range(4):
         raise RuntimeError('Unrecognised original appbar flags')
     journal = home / 'taskbar.txt'
-    (home / 'config.toml').write_text(CONFIG.replace('replace_taskbar = false', 'replace_taskbar = true'), encoding='utf-8')
+    harness = home / 'fixture'
+    harness.mkdir()
+    fixture = compile_fixture(harness)
+    (home / 'config.toml').write_text(fixture_settings().replace('replace_taskbar = false', 'replace_taskbar = true'), encoding='utf-8')
     kernel = C.WinDLL('kernel32', use_last_error=True)
     open_process = winapi(kernel, 'OpenProcess', W.HANDLE, W.DWORD, W.BOOL, W.DWORD)
     wait = winapi(kernel, 'WaitForSingleObject', W.DWORD, W.HANDLE, W.DWORD)
@@ -93,6 +98,12 @@ throw 'Missing unique watch process for this test'
             if not watcher:
                 raise C.WinError(C.get_last_error())
             if ending == 'quit':
+                # Exercise the *same* shipped EXE during actual takeover, not just
+                # a separate trial or an offscreen renderer; then verify restoration.
+                check_pixels(fixture, proc.pid, env)
+                if not taken() or flags() & 1 == 0:
+                    raise RuntimeError('Desktop takeover was lost during the attention test')
+                print('Live attention/foreground probe passed before ordinary-mode quit', flush=True)
                 subprocess.run([str(exe), '--quit'], env=env, check=True, timeout=12)
             else:
                 if time.monotonic() - started > 45:

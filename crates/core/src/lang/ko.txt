@@ -580,3 +580,4 @@ Bluetooth = 블루투스
 {greeting}, {name} = {name}님, {greeting}
 {} min = {}분
 {} h = {}시간
+Requests your attention = 확인이 필요합니다

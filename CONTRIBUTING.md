@@ -117,6 +117,8 @@ To check a published 0.6 or newer package, download its files from the same fork
 `gh attestation verify smooth.exe --repo 0401lucky/smooth` (or substitute `smooth-x64.zip`). A matching hash checks the
 download; provenance identifies the repository that built it. Neither is a Windows code-signing certificate.
 
+After publishing, you can run **ci** manually on `main` with `upgrade_from` set to the previous stable tag and `upgrade_to` to the new Latest tag (both include the `v`). The optional, read-only Windows job checks the public files, then uses the **old, unmodified release** to click **Settings → About → Update now**. It checks portable and installed copies, original path, new process, preserved synthetic settings and the installed version in Windows. It cannot publish or change a release. Leave both inputs blank for ordinary CI.
+
 An interrupted run may have created the tag or draft. Prefer **Re-run failed jobs** to reuse the tested artifact from the same run; the workflow never
 moves a tag or replaces an asset. An existing draft must have identical notes and the exact tested executable; if its asset is incomplete, inspect the
 draft rather than overwriting it.

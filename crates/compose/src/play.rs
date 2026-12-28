@@ -93,6 +93,21 @@ pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
     scale(v, None, 1.0, on, Duration::ZERO)
 }
 
+/// Fade the backing plate only, never the app's picture. No timer or shell frames.
+pub fn attention(v: &ContainerVisual, age: Duration) -> Result<()> {
+    let Some((remaining, keys)) = smooth_motion::attention_pulse(age) else {
+        return fade(v, None, 1.0, Duration::ZERO, Duration::ZERO);
+    };
+    let c = v.Compositor()?;
+    let linear = c.CreateLinearEasingFunction()?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    for (at, level) in keys {
+        a.InsertKeyFrameWithEasingFunction(at, level, &linear)?;
+    }
+    a.SetDuration(span(remaining))?;
+    v.StartAnimation(h!("Opacity"), &a)
+}
+
 /// Round light, fading towards its rim.
 fn light(c: &Compositor, col: Color) -> Result<CompositionRadialGradientBrush> {
     let b = c.CreateRadialGradientBrush()?;

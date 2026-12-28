@@ -1,0 +1,272 @@
+// Native Windows shell signals in, real compositor pixels out. See native_attention.py.
+// No fabricated shell events. Only the fixture's own windows receive input.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Forms;
+[assembly: AssemblyTitle("SmoothAttentionFixture")]
+
+static class AttentionProbe {
+    [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Point pt);
+    [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out Box r);
+    [DllImport("user32")] static extern bool RegisterShellHookWindow(IntPtr h);
+    [DllImport("user32")] static extern bool DeregisterShellHookWindow(IntPtr h);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
+    [DllImport("user32")] static extern bool FlashWindowEx(ref FlashInfo info);
+    [DllImport("user32")] static extern bool SystemParametersInfo(uint action, uint param, out int value, uint change);
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct FlashInfo { public uint size; public IntPtr hwnd; public uint flags, count, timeout; }
+    const string Name = "SmoothAttentionFixture";
+    static Form first, second, dispatcher;
+    static IntPtr watched, sibling; static int flashes, siblingFlashes, redraws;
+    static Exception testFailure;
+    static int smoothPid;
+
+    sealed class Listener : NativeWindow, IDisposable {
+        readonly uint shell = RegisterWindowMessage("SHELLHOOK");
+        public Listener() {
+            CreateHandle(new CreateParams { Caption = "Smooth fixture observer" });
+            Need(shell != 0 && RegisterShellHookWindow(Handle), "could not listen for documented shell notifications");
+        }
+        protected override void WndProc(ref Message m) {
+            if (m.Msg == shell) {
+                if (m.WParam.ToInt64() == 6 && m.LParam == watched) Interlocked.Increment(ref redraws);
+                if (m.WParam.ToInt64() == 0x8006 && m.LParam == watched) Interlocked.Increment(ref flashes);
+                if (m.WParam.ToInt64() == 0x8006 && m.LParam == sibling) Interlocked.Increment(ref siblingFlashes);
+            }
+            base.WndProc(ref m);
+        }
+        public void Dispose() { DeregisterShellHookWindow(Handle); DestroyHandle(); }
+    }
+    static void Need(bool ok, string why) { if (!ok) throw new Exception(why); }
+    static void Until(Func<bool> ok, int ms, string why) {
+        Stopwatch t = Stopwatch.StartNew();
+        while (!ok()) { Need(t.ElapsedMilliseconds < ms, why); Thread.Sleep(40); }
+    }
+    static Form Window(string title, int x, int y, bool inBar) {
+        return new Form { Text = title, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(x, y, 156, 96),
+            ShowInTaskbar = inBar, Icon = SystemIcons.Application, BackColor = Color.SteelBlue };
+    }
+    static void Ui(Action action) { dispatcher.Invoke(action); }
+    // Input only when the known fixture owns the hit. Refuse to click through to any
+    // unrelated window. Using real input avoids assuming SetForegroundWindow won.
+    static void Click(IntPtr hwnd, uint expectedPid) {
+        uint pid; Box r;
+        GetWindowThreadProcessId(hwnd, out pid);
+        Need(pid == expectedPid && hwnd != IntPtr.Zero, "input target is not our fixture");
+        Need(GetWindowRect(hwnd, out r), "missing fixture rectangle");
+        Point p = new Point((r.left+r.right)/2, (r.top+r.bottom)/2);
+        Need(SetCursorPos(p.X,p.Y) && GetAncestor(WindowFromPoint(p), 2) == hwnd, "fixture is obscured");
+        mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+        Until(() => GetForegroundWindow() == hwnd, 2500, "fixture click did not move foreground");
+    }
+    static Rectangle FindButton(int count, bool? marked) {
+        string name = Name + ", " + count + (count == 1 ? " window" : " windows");
+        var buttons = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
+        IntPtr h = IntPtr.Zero;
+        while ((h = FindWindowEx(IntPtr.Zero,h,"SmoothShell",null)) != IntPtr.Zero) {
+            uint pid; GetWindowThreadProcessId(h, out pid); if (pid != smoothPid) continue;
+            try {
+                foreach (AutomationElement e in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, buttons)) {
+                    string label=e.Current.Name;
+                    // The accessible name can append a translated attention status.
+                    bool alert = label == name + ", Requests your attention";
+                    if ((label != name && !alert) || marked.HasValue && marked.Value != alert) continue;
+                    var b = e.Current.BoundingRectangle;
+                    if (b.Width >= 24 && b.Width <= 160 && b.Height >= 24 && b.Height <= 160)
+                        return new Rectangle((int)Math.Round(b.Left), (int)Math.Round(b.Top),
+                                             (int)Math.Round(b.Width), (int)Math.Round(b.Height));
+                }
+            } catch (ElementNotAvailableException) { /* layout changed; try again */ }
+        }
+        return Rectangle.Empty;
+    }
+    static Rectangle Button(int count, bool? marked = null) {
+        Rectangle b = Rectangle.Empty;
+        Until(() => !(b = FindButton(count,marked)).IsEmpty, 12000, "own UIA taskbar button was not rendered/count mismatched: "+count);
+        return b;
+    }
+    // The previous release had a 3.4 DIP dot below the icon. Measure ONLY the sides
+    // of the full button, outside both the icon and dot (in physical UIA coordinates).
+    static double Red(Rectangle rect) {
+        long sum=0; int n=0;
+        using (var b=new Bitmap(rect.Width,rect.Height)) {
+            using (var g=Graphics.FromImage(b)) g.CopyFromScreen(rect.Location,Point.Empty,b.Size,CopyPixelOperation.SourceCopy);
+            for (int y=rect.Height*3/10; y<rect.Height*7/10; y++)
+                for (int x=rect.Width/14; x<rect.Width/6; x++)
+                    foreach (int k in new[]{x,rect.Width-1-x}) {
+                        var c=b.GetPixel(k,y); sum+=2*c.R-c.G-c.B; n++;
+                    }
+        }
+        return (double)sum/(2*n);
+    }
+    // Native COM inheritance order: ITaskbarList, ITaskbarList2 and ITaskbarList3.
+    // The fixture uses only documented shell methods on windows it created.
+    [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEA84"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface Taskbar3 {
+        void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h);
+        void MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool on);
+        void SetProgressValue(IntPtr h,ulong value,ulong total); void SetProgressState(IntPtr h,uint state);
+        void RegisterTab(IntPtr tab,IntPtr main); void UnregisterTab(IntPtr tab);
+        void SetTabOrder(IntPtr tab,IntPtr before); void SetTabActive(IntPtr tab,IntPtr main,uint reserved);
+        void ThumbBarAddButtons(IntPtr h,uint n,IntPtr buttons); void ThumbBarUpdateButtons(IntPtr h,uint n,IntPtr buttons);
+        void ThumbBarSetImageList(IntPtr h,IntPtr images);
+        void SetOverlayIcon(IntPtr h,IntPtr icon,[MarshalAs(UnmanagedType.LPWStr)]string description);
+    }
+    static void Overlay(IntPtr hwnd, bool on) {
+        var cls=Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090"),true);
+        var bar=(Taskbar3)Activator.CreateInstance(cls);
+        try {
+            bar.HrInit();
+            bar.SetProgressState(hwnd,on?2u:0u);  // normal progress, not error/attention
+            if(on) bar.SetProgressValue(hwnd,34,100);
+            bar.SetOverlayIcon(hwnd,on?SystemIcons.Information.Handle:IntPtr.Zero,on?"Synthetic status":"");
+        } finally { Marshal.FinalReleaseComObject(bar); }
+    }
+    static void Flash(IntPtr target) {
+        var f = new FlashInfo { size=(uint)Marshal.SizeOf(typeof(FlashInfo)), hwnd=target, flags=2, count=1, timeout=800 };
+        // Return value is the window's previous activation state, NOT success.
+        FlashWindowEx(ref f);
+    }
+    static List<double> Samples(Rectangle rect, int ms) {
+        var vals=new List<double>(); var t=Stopwatch.StartNew();
+        do { vals.Add(Red(rect)); Thread.Sleep(50); } while(t.ElapsedMilliseconds<ms);
+        return vals;
+    }
+    // A simple fade-in also has a large range. Require a high-low-high shape
+    // in the area *outside* the app icon to prove a perceptible pulse.
+    static double PulseDepth(List<double> samples) {
+        double before=samples[0], depth=0;
+        for (int i=1;i<samples.Count-1;i++) {
+            double after=samples.Skip(i+1).Max();
+            depth=Math.Max(depth,Math.Min(before,after)-samples[i]);
+            before=Math.Max(before,samples[i]);
+        }
+        return depth;
+    }
+    static void Test(IntPtr a, IntPtr b, int myPid, Process anchor) {
+        var anchorTitle="Smooth test foreground "+myPid;
+        IntPtr holder=IntPtr.Zero;
+        Until(()=> (holder=FindWindowEx(IntPtr.Zero,IntPtr.Zero,null,anchorTitle))!=IntPtr.Zero, 7500,"no foreground fixture");
+        Click(holder,(uint)anchor.Id);
+        Rectangle rect=Button(2);
+        Thread.Sleep(900);  // slot movements and initial icon load
+        rect=Button(2,false); double idle=Samples(rect,350).Average();
+        int old=Volatile.Read(ref flashes);
+        // A notification-area icon change is real but isn't a taskbar flash.
+        using (var tray=new NotifyIcon()) {
+            Ui(()=> { tray.Icon=SystemIcons.Information; tray.Visible=true; tray.Icon=SystemIcons.Application; });
+            Need(Samples(rect,450).Max()<idle+12 && Volatile.Read(ref flashes)==old,"tray icon unexpectedly requested attention");
+            Ui(()=>tray.Visible=false);
+        }
+        int initialRedraw=Volatile.Read(ref redraws);
+        Ui(()=> { first.Text="Synthetic title changed"; first.Invalidate(); first.Update(); Overlay(a,true); });
+        try {
+            Need(Samples(rect,500).Max()<idle+12 && Volatile.Read(ref flashes)==old,"redraw, progress or overlay was mistaken for attention");
+            Button(2,false);
+            Console.WriteLine("Real title/paint/ITaskbarList3 progress and overlay: no flash, observed shell redraws {0}",
+                Volatile.Read(ref redraws)-initialRedraw);
+        } finally { Ui(()=>Overlay(a,false)); }
+        Flash(a);
+        Until(()=>Volatile.Read(ref flashes)>old,3500,"actual FlashWindowEx did not cause HSHELL_FLASH for the test HWND");
+        var wave=Samples(rect,2450);
+        var still=Samples(rect,700);
+        int animated;
+        Need(SystemParametersInfo(0x1042,0,out animated,0) && !SystemInformation.HighContrast,"need ordinary desktop theme for red pixels");
+        // On an animation-enabled desktop we must see modulation; with reduced
+        // motion we require a real steady full-button mark, not a moving dot.
+        Need(still.Min()>Math.Max(14,idle+16),"no persistent, full-button red highlight after flash");
+        Need(still.Max()-still.Min()<9,"continuous animation after settling");
+        double pulse=PulseDepth(wave);
+        if (animated!=0) Need(pulse>9,"no high-low-high pulse with system animation enabled");
+        else Need(pulse<9,"pulsed despite reduced motion");
+        Need(GetForegroundWindow()==holder,"receiving a flash stole foreground");
+        Console.WriteLine("Live HSHELL_FLASH received; button={0}x{1}, idle={2:F1}, animated={3}, wave={4:F1}..{5:F1}, hold={6:F1}..{7:F1}, pulse depth={8:F1}",
+            rect.Width,rect.Height,idle,animated,wave.Min(),wave.Max(),still.Min(),still.Max(),pulse);
+        old=Volatile.Read(ref flashes);
+        Flash(a);
+        var repeat=Samples(rect,1200);
+        Need(repeat.Max()-repeat.Min()<9 && repeat.Min()>idle+16,"repeated request restarted/cleared a settled full button");
+        Console.WriteLine("Repeated FlashWindowEx on held mark: {0} additional OS flash event(s), remained steady",
+            Volatile.Read(ref flashes)-old);
+        Point hover=new Point(rect.Left+rect.Width/5,rect.Top+rect.Height/2);
+        Need(SetCursorPos(hover.X,hover.Y),"could not hover own rendered button");
+        uint overPid; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(hover),2),out overPid);
+        Need(overPid==smoothPid,"hover target is not the Smooth input window");
+        Thread.Sleep(250); // allow the real hover visual to settle, without a click
+        Need(Samples(rect,250).Min()>idle+16 && GetForegroundWindow()==holder,
+             "hover erased the full-button visual or activated the app");
+        Console.WriteLine("Composited badge remained visible on actual hover without activation");
+        Click(b,(uint)myPid); Thread.Sleep(240);
+        Need(Red(Button(2,true))>idle+16,"activating a sibling cleared its group's attention");
+        Click(a,(uint)myPid);
+        Until(()=>Red(rect)<idle+10,3000,"activation of the actual requesting window did not clear the highlight");
+        Button(2,false);
+        Click(holder,(uint)anchor.Id);
+        old=Volatile.Read(ref flashes); int otherOld=Volatile.Read(ref siblingFlashes);
+        Flash(a); Flash(b);
+        Until(()=>Volatile.Read(ref flashes)>old && Volatile.Read(ref siblingFlashes)>otherOld,3500,"both windows did not signal through the shell");
+        Button(2,true); Click(a,(uint)myPid); Thread.Sleep(250);
+        Need(Red(Button(2,true))>idle+16,"activating the first requester cleared the second");
+        Click(b,(uint)myPid); Button(2,false);
+        Click(holder,(uint)anchor.Id); old=Volatile.Read(ref flashes);
+        Flash(a); Flash(a);
+        Until(()=>Volatile.Read(ref flashes)>old && Red(rect)>idle+16,3500,"second real alert not visible");
+        // Close only our alerted form. The second window keeps the app button present.
+        Ui(()=>first.Close()); rect=Button(1,false);
+        Until(()=>Red(rect)<idle+10,3000,"closing the requesting window left a stale grouped alert");
+        Need(GetForegroundWindow()==holder,"attention stole focus");
+        Console.WriteLine("Sibling foreground retained highlight; requesting-window foreground and destruction cleared it; tray change remained unmarked.");
+    }
+    [STAThread]
+    public static int Main(string[] args) {
+        try {
+            Need(Environment.GetEnvironmentVariable("SMOOTH_DISPOSABLE_ATTENTION")=="true" &&
+                Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted","hosted test-only");
+            SetProcessDpiAwarenessContext(new IntPtr(-4));
+            Application.EnableVisualStyles();
+            if(args.Length==2 && args[0]=="anchor") {
+                // The child cannot outlive its fixture after timeout, even on failure.
+                var parent=Process.GetProcessById(int.Parse(args[1]));
+                using(var f=Window("Smooth test foreground "+args[1],80,300,false))
+                using(var timeout=new System.Windows.Forms.Timer { Interval=400 }) {
+                    timeout.Tick+=(s,e)=> { if(parent.HasExited) f.Close(); }; timeout.Start(); Application.Run(f);
+                }
+                return 0;
+            }
+            Need(args.Length==1 && int.TryParse(args[0],out smoothPid),"expected a Smooth PID");
+            int pid=Process.GetCurrentProcess().Id;
+            using(first=Window("Synthetic alert A",80,140,true))
+            using(second=Window("Synthetic alert B",285,140,true))
+            using(dispatcher=new Form())
+            using(var listener=new Listener())
+            using(var anchor=Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "anchor "+pid)
+                { UseShellExecute=false, CreateNoWindow=true })) {
+                first.Show(); second.Show();
+                Need(dispatcher.Handle!=IntPtr.Zero,"no dispatcher"); watched=first.Handle; sibling=second.Handle;
+                Thread worker=new Thread(()=> {
+                    try { Test(watched,sibling,pid,anchor); }
+                    catch(Exception err) { testFailure=err; }
+                    finally { Ui(()=>Application.ExitThread()); }
+                });
+                worker.SetApartmentState(ApartmentState.MTA); worker.Start(); Application.Run(); worker.Join(4000);
+                if (!anchor.HasExited) { anchor.Kill(); anchor.WaitForExit(3000); }
+                if(testFailure!=null) throw testFailure;
+            }
+            return 0;
+        } catch(Exception err) { Console.Error.WriteLine(err.ToString()); return 1; }
+    }
+}

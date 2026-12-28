@@ -24,7 +24,7 @@ use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
 use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -118,7 +118,21 @@ struct Passing {
     holder: isize,
     before: isize,
     /// The windows that were open then.
-    known: Vec<isize>,
+    known: HashSet<isize>,
+    /// If known, only a new window of this explicitly launched task can inherit the keyboard.
+    expected: Option<String>,
+}
+
+impl Passing {
+    fn new_target(&self, h: isize, minimized: bool, flashing: bool, matches_request: impl FnOnce(&str) -> bool) -> bool {
+        if minimized || self.known.contains(&h) {
+            return false;
+        }
+        match self.expected.as_deref() {
+            Some(id) => matches_request(id),
+            None => !flashing,
+        }
+    }
 }
 
 pub struct Services {
@@ -762,6 +776,11 @@ impl App {
                 }
             }
             Ev::Shell(code, h) => self.shell(code, h),
+            Ev::DialogGone(w) => {
+                if self.st.attention.dialog_gone(w) {
+                    self.attention_changed();
+                }
+            }
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
                     let _ = self.to.clips.send(());
@@ -773,7 +792,7 @@ impl App {
                     self.wallpaper();
                 }
                 let look = util::system_look();
-                if look != self.st.look || util::normal_contrast() != self.package_dark.is_some() {
+                if look != self.st.look || util::attention_contrast() != self.st.attention_contrast {
                     self.st.look = look;
                     self.look();
                     self.restyle();
@@ -803,6 +822,8 @@ impl App {
                 }
             }
             Ev::Explorer => {
+                win::listen_shell(self.host);
+                self.after(Tick::Windows, 0);
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if self.covering_taskbar() {
                     taskbar::cover_again();
@@ -833,20 +854,26 @@ impl App {
 
     fn shell(&mut self, code: u32, h: isize) {
         const ACTIVATED: [u32; 2] = [4, 0x8004];
-        const FLASH: u32 = 0x8006;
-        if code == FLASH && self.pass_to(h) {
+        if code == win::FLASH {
+            self.flash(h);
             return;
         }
-        if code == FLASH {
-            if h != self.st.active && self.st.attention.insert(h) {
-                self.dirty |= topic::APPS;
-                if let Some(id) = self.st.owner.get(&h).cloned() {
-                    self.poke(&id, Poke::Hop(LEAP));
-                }
+        if matches!(code, 1 | 2) {
+            // The shell may recycle the same numerical HWND between two enumerations.
+            self.lister.forget(h);
+            self.st.owner.remove(&h);
+            if self.st.attention.gone(h) {
+                self.attention_changed();
             }
-            return;
         }
         if ACTIVATED.contains(&code) {
+            // Do not lose a short activation if a different window already has focus by
+            // the time this queued event is processed. STRIP sends zero and just resamples.
+            if let Some(t) = self.task_for(h) {
+                if self.st.attention.activated(t) {
+                    self.attention_changed();
+                }
+            }
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
@@ -857,26 +884,69 @@ impl App {
         }
         self.after(Tick::Windows, 40);
     }
+    fn task_for(&self, h: isize) -> Option<isize> {
+        wins::task_for(h, |w| self.st.owner.contains_key(&w))
+    }
+    fn attention_changed(&mut self) {
+        self.st.attention.group(&self.st.owner);
+        // A denied thread-specific observer cannot prove that an unlisted dialog still
+        // exists later. Drop that source rather than leaving a stuck highlight or polling.
+        for w in win::watch_dialogs(self.st.attention.dialogs()) {
+            self.st.attention.dialog_gone(w);
+        }
+        self.dirty |= topic::APPS;
+    }
+    /// The registered shell signal is a request for a button, not a message, badge or toast.
+    /// It must not grant some unrelated program the keyboard during another launch.
+    fn flash(&mut self, h: isize) {
+        let Some(source) = wins::identity(h) else { return };
+        let Some(button) = self.task_for(h) else { return };
+        let Some(task) = wins::identity(button) else { return };
+        // Even another pre-existing window of the requested app can flash during a
+        // launch. A flash is never itself permission to switch focus. windows() handles
+        // newly appeared, matched launch targets; explicit task clicks activate directly.
+        let front = self.task_for(wins::foreground());
+        if front == Some(button) {
+            if self.st.attention.activated(button) {
+                self.attention_changed();
+            }
+        } else if self.st.attention.request(source, task, front, Instant::now()) {
+            self.attention_changed();
+            // Cover the initial enumeration race and a dialog that closed between
+            // the shell notification and the installation of its lifetime observer.
+            if source != task || !self.st.owner.contains_key(&button) {
+                self.after(Tick::Windows, 40);
+            }
+        }
+    }
+    fn launched_task(&self, expected: &str, h: isize) -> bool {
+        self.st.owner.get(&h).is_some_and(|id| id.eq_ignore_ascii_case(expected) || self.st.start_app(id).is_some_and(|a| a.id.eq_ignore_ascii_case(expected)))
+    }
+    pub fn expect_app(&mut self, id: &str) {
+        self.expect();
+        if let Some(p) = &mut self.passing {
+            p.expected = Some(id.to_owned());
+        }
+    }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
-        let known = self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).collect();
+        let known = self.st.wins.iter().map(|w| w.hwnd).collect();
         let holder = wins::foreground();
-        self.passing = Some(Passing { holder, before: self.before, known });
+        self.passing = Some(Passing { holder, before: self.before, known, expected: None });
         // Started from the bar, the keyboard is with another program, where somebody may go on typing.
         let ours = self.screens.iter().any(|s| s.input == holder);
         self.later(Tick::Passing, if ours { 15_000 } else { 5000 });
         wins::let_forward();
     }
     /// This is the window that was started, or one that wants to come forward and may not.
-    fn pass_to(&mut self, h: isize) -> bool {
-        let Some(p) = self.passing.take() else { return false };
+    fn pass_to(&mut self, h: isize) {
+        let Some(p) = self.passing.take() else { return };
         self.cancel(Tick::Passing);
         // Somebody else has the keyboard by now, most likely the right one.
         let still = wins::foreground() == p.holder && h != p.holder;
         if still {
             wins::activate(h);
         }
-        still
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
@@ -913,14 +983,17 @@ impl App {
     }
     /// Another window came to the front.
     fn activated(&mut self) {
-        let h = wins::root_owner(wins::foreground());
+        let front = wins::foreground();
+        let h = self.task_for(front).unwrap_or_else(|| wins::root_owner(front));
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
+        }
+        if self.st.attention.activated(h) {
+            self.attention_changed();
         }
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
-            self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
         }
         self.used.0 = self.st.owner.get(&h).cloned().unwrap_or_default();
@@ -995,6 +1068,7 @@ impl App {
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.activated();
                 self.tray_foreground(false);
                 if self.game {
                     self.after(Tick::Windows, 40);
@@ -1209,7 +1283,8 @@ impl App {
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
-        let package_dark = util::normal_contrast().then_some(dark);
+        self.st.attention_contrast = util::attention_contrast();
+        let package_dark = self.st.attention_contrast.is_none().then_some(dark);
         if self.package_dark != package_dark {
             self.package_dark = package_dark;
             self.st.icons.borrow_mut().retain(|k, _| !smooth_core::app_icon::packaged_id(k));
@@ -1447,15 +1522,19 @@ impl App {
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
         }
-        st.attention.retain(|h| owner.contains_key(h));
+        let pruned = st.attention.reconcile(|h| owner.contains_key(&h), |w| wins::identity(w.hwnd) == Some(w), |s, t| wins::task_for(s.hwnd, |h| owner.contains_key(&h)) == Some(t.hwnd));
+        st.attention.group(&owner);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if pruned {
+            self.attention_changed();
+        }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
             self.close(!self.soft);
         }
         if let Some(p) = &self.passing {
-            if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
+            if let Some(h) = self.st.wins.iter().find(|w| p.new_target(w.hwnd, w.minimized, self.st.attention.since(&[w.hwnd]).is_some(), |id| self.launched_task(id, w.hwnd))).map(|w| w.hwnd) {
                 self.pass_to(h);
             }
         }
@@ -1854,7 +1933,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.quiet()
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2116,7 +2195,7 @@ impl App {
         }
         let len = smooth_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
-        self.dirty |= topic::TIMER;
+        self.dirty |= topic::TIMER | topic::APPS;
     }
 
     // Settings and files.
@@ -2283,6 +2362,19 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_new_launch_cannot_consume_the_flash_of_an_old_window_even_with_the_same_app_id() {
+        let mut p = Passing { holder: 3, before: 3, known: [10, 11].into(), expected: Some("target".into()) };
+        for h in [10, 11] {
+            assert!(!p.new_target(h, false, true, |_| true));
+        }
+        assert!(!p.new_target(12, false, true, |_| false));
+        assert!(p.new_target(12, false, true, |id| id == "target"));
+        p.expected = None;
+        assert!(!p.new_target(12, false, true, |_| true));
+        assert!(!p.new_target(12, true, false, |_| true));
+        assert!(p.new_target(12, false, false, |_| false));
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

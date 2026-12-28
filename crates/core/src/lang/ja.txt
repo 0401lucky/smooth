@@ -581,3 +581,4 @@ Bluetooth = Bluetooth
 {greeting}, {name} = {name}さん、{greeting}
 {} min = {}分
 {} h = {}時間
+Requests your attention = 対応を求めています

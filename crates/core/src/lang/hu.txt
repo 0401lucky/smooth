@@ -579,3 +579,4 @@ Bluetooth = Bluetooth
 {greeting}, {name} = {greeting}, {name}
 {} min = {} perc
 {} h = {} ó
+Requests your attention = Figyelmet kér
