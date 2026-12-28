@@ -203,6 +203,11 @@ pub fn all() -> Vec<HWND> {
     }
     all
 }
+/// Has Explorer put the desktop in front of this window? “Show desktop” does not minimise a game in full screen.
+pub fn behind_desktop(h: isize) -> bool {
+    let desktop = unsafe { GetShellWindow() };
+    !desktop.is_invalid() && all().into_iter().find(|w| *w == desktop || id(*w) == h) == Some(desktop)
+}
 pub fn pid(h: HWND) -> u32 {
     let mut p = 0;
     unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
