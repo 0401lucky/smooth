@@ -73,6 +73,8 @@ pub enum Menu {
     Language,
     /// The screens to change the settings for.
     Screens,
+    /// The layouts of the keyboard to choose from.
+    Keyboard,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -249,6 +251,8 @@ pub enum Act {
     MuteApp(String, bool),
     /// Mute all microphones, or none.
     Quiet(bool),
+    /// Type with this layout.
+    Keyboard(isize),
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
@@ -376,6 +380,8 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
+    /// The language the keyboard has changed to.
+    Keyboard,
     Toast,
     Shot,
     Code,
@@ -430,6 +436,9 @@ pub struct State {
     pub night: Option<bool>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// What the keyboard types; without any layouts while nobody wants to know.
+    pub keyboard: os::keyboard::Now,
+    pub keyboard_until: Option<Instant>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -578,6 +587,8 @@ impl State {
             night: None,
             plans: vec![],
             in_use: Default::default(),
+            keyboard: Default::default(),
+            keyboard_until: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
@@ -760,6 +771,8 @@ impl State {
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
+        } else if self.keyboard_until.is_some_and(|t| t > now) && self.keyboard.layout().is_some() {
+            Pill::Keyboard
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot

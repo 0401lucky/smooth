@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme, Tile};
+use smooth_core::config::{Agents, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Shows, Theme, Tile};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -22,7 +22,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, keyboard, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -174,6 +174,7 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
+    pub keyboard: Option<Sender<keyboard::Ask>>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
@@ -361,6 +362,7 @@ impl App {
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
+            keyboard: None,
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
@@ -472,6 +474,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.look_at_keyboard();
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -664,7 +667,14 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.song_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [
+            self.st.volume_until,
+            self.st.keyboard_until,
+            self.st.song_until,
+            self.st.toast.as_ref().map(|t| t.until),
+            self.st.code.as_ref().map(|c| c.until),
+            self.st.shot.map(|s| s.until),
+        ];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -700,6 +710,7 @@ impl App {
                     }
                 }
                 self.power();
+                self.look_at_keyboard();
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
@@ -771,6 +782,10 @@ impl App {
                 // Explorer does not always say so when a strip is gone.
                 for s in &mut self.screens {
                     s.check_strip(&self.st);
+                }
+                if self.to.keyboard.is_some() {
+                    // Over a program that runs as administrator no keys are heard.
+                    self.look_at_keyboard();
                 }
                 self.after(Tick::Look, self.pause());
             }
@@ -965,6 +980,7 @@ impl App {
                     self.restyle();
                     self.wallpaper();
                 }
+                self.look_at_keyboard();
                 self.after(Tick::Display, 400);
             }
             Ev::Display => self.after(Tick::Display, 400),
@@ -981,6 +997,7 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                self.look_at_keyboard();
                 self.dirty |= topic::CLOCK;
                 if on {
                     self.after(Tick::Display, 1500);
@@ -1032,6 +1049,10 @@ impl App {
         /// The title or the icon of a window is another one.
         const REDRAW: u32 = 6;
         const FLASH: u32 = 0x8006;
+        const LANGUAGE: u32 = 8;
+        if code == LANGUAGE {
+            return self.look_at_keyboard();
+        }
         if code == FLASH && self.pass_to(h) {
             return;
         }
@@ -1068,6 +1089,51 @@ impl App {
         } else {
             30_000
         }
+    }
+    /// See what the window in front is typed into with, if anybody can see the answer.
+    pub fn look_at_keyboard(&mut self) {
+        let on = self.st.cfg.status.keyboard != Shows::Never && self.st.cfg.status.names_keyboard(&keyboard::ids());
+        let seen = on && self.visible && !self.game;
+        let two_ways = self.st.keyboard.layouts.iter().any(|l| smooth_core::keyboard::writes_two_ways(l.id));
+        keys::LANGUAGE.store(seen as u8 + (seen && two_ways) as u8, Relaxed);
+        if !on {
+            if self.to.keyboard.take().is_some() {
+                self.st.keyboard = Default::default();
+                self.dirty |= topic::KEYBOARD;
+            }
+            return;
+        }
+        if seen {
+            // Our menu has the keyboard only for a moment, and is about the window behind it.
+            let window = if self.shown.menu.is_some() && self.before != 0 { self.before } else { wins::foreground() };
+            self.ask_keyboard(keyboard::Ask::Look(window));
+        }
+    }
+    fn ask_keyboard(&mut self, a: keyboard::Ask) {
+        let to = self.to.keyboard.get_or_insert_with(|| keyboard::start(self.link.post(Msg::Keyboard)));
+        let _ = to.send(a);
+    }
+    /// Let a window type with another layout.
+    pub fn type_with(&mut self, window: isize, id: isize) {
+        self.ask_keyboard(keyboard::Ask::Choose(window, id));
+    }
+    /// The next one for the window in front, or the one before.
+    pub fn next_layout(&mut self, by: i32) {
+        self.ask_keyboard(keyboard::Ask::Next(wins::foreground(), by));
+    }
+    fn typed_with(&mut self, now: keyboard::Now) {
+        let was = std::mem::replace(&mut self.st.keyboard, now);
+        let now = &self.st.keyboard;
+        // Another window may well have another language. That is no news, only a change is.
+        if self.st.cfg.status.keyboard_pill && was.id != 0 && was.id != now.id && was.window == now.window {
+            self.st.keyboard_until = Some(Instant::now() + Duration::from_millis(1500));
+            let name = now.layout().map_or(String::new(), |l| l.name.clone());
+            crate::uia::announce(self, &name);
+        }
+        if self.st.keyboard.refused {
+            self.say(tr("Keyboard language"), tr("That did not work"));
+        }
+        self.dirty |= topic::KEYBOARD;
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
@@ -1232,6 +1298,9 @@ impl App {
                     self.look_around();
                 }
             }
+            // It may still be on its way when nobody wants to know any more.
+            Msg::Keyboard(now) if self.to.keyboard.is_some() => self.typed_with(now),
+            Msg::Keyboard(_) => {}
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::NotSaved(p) => self.not_saved(&p),
@@ -1239,6 +1308,7 @@ impl App {
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
                 self.replace_start();
+                self.look_at_keyboard();
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
@@ -1888,7 +1958,8 @@ impl App {
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
         let song = st.track.is_some() && st.song_until.is_some_and(|t| t > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || song || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        let typing = st.keyboard_until.is_some_and(|t| t > now);
+        st.volume_until.is_some_and(|t| t > now) || !full && (shot || song || typing || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -2592,6 +2663,9 @@ impl App {
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
             self.st.notes_denied = false;
+        }
+        if was.status.keyboard != now.status.keyboard {
+            self.look_at_keyboard();
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);

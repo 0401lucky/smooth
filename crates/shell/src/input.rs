@@ -815,6 +815,15 @@ impl App {
         if bar {
             // Fine wheels send many small steps.
             self.turned += turn.delta;
+            let spot = place.and_then(|p| self.screens[n].spot(slot, p));
+            if spot.is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard)))) {
+                let steps = self.turned / 120;
+                if steps != 0 {
+                    self.turned -= steps * 120;
+                    self.next_layout(-steps);
+                }
+                return;
+            }
             let steps = self.turned / 60;
             if steps != 0 {
                 self.turned -= steps * 60;
@@ -1290,6 +1299,7 @@ impl App {
             }
         };
         match k {
+            Key::Language => self.look_at_keyboard(),
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),

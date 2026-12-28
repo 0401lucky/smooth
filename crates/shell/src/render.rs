@@ -12,6 +12,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::keyboard::Layout;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -27,7 +28,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [scroll=300] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -40,6 +41,7 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         crate::icons::LIGHT.store(has("light"), std::sync::atomic::Ordering::Relaxed);
+        let scroll: f32 = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         if has("12h") {
             st.cfg.general.clock = smooth_core::config::Clock::H12;
@@ -72,7 +74,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, scroll)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -261,6 +263,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-language" => What::Menu(Menu::Language),
         "menu-screens" => What::Menu(Menu::Screens),
         "menu-power" => What::Menu(Menu::Power),
+        "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
@@ -285,6 +288,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "keyboard" => st.keyboard_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -468,7 +472,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 }
 
 /// One view the way the compositor would show it.
-pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f32) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, ctx);
@@ -497,7 +501,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -518,7 +522,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
@@ -549,13 +553,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     if !whole {
                         glass(p, st, r, views::radius(&what, r.h));
                     }
-                    view(p, st, ctx, &what, r);
+                    view(p, st, ctx, &what, r, 0.0);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
                 glass(p, st, r, views::radius(x, r.h));
-                view(p, st, ctx, x, r);
+                view(p, st, ctx, x, r, scroll);
             }
         }
     })?;
@@ -693,6 +697,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         devices: vec![bt(1, "Headphones", true, Some(80)), bt(4, "Mouse", true, None), bt(2, "Kitchen speaker", false, None), bt(3, "Car", false, None), bt(5, "Keyboard", false, None)],
         ..Default::default()
     };
+    let layout = |id, language: &str, region: &str, name: &str| Layout { id, language: language.into(), region: region.into(), name: name.into(), ..Default::default() };
+    st.keyboard.layouts = vec![layout(1, "en", "US", "English"), layout(2, "pl", "PL", "Polish")];
+    smooth_core::keyboard::label(&mut st.keyboard.layouts);
+    st.keyboard.id = 1;
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];

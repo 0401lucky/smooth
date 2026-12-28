@@ -482,6 +482,16 @@ fn islands(l: &mut List) {
         }
     }
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+
+    l.section(island_name(Island::Status));
+    l.pick(
+        tr("Keyboard language"),
+        tr("Automatic: when there is more than one"),
+        picks!(cfg.status.keyboard, status.keyboard; tr("Automatic") => Shows::Auto, tr("Always") => Shows::Always, tr("Never") => Shows::Never),
+    );
+    if cfg.status.keyboard != Shows::Never {
+        l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
+    }
 }
 
 fn apps(l: &mut List) {

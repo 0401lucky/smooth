@@ -46,13 +46,16 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
     fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
-        let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
+        let w = self.wide(s, size, weight).max(self.wide(like, size, weight)).ceil() + 1.0;
         let sh = self.sh;
         self.add(w, |ui, r| {
             // Each in the middle of the island, two sizes next to each other could be a pixel apart. What is bigger stands alone.
             let up = if size < 14.0 { sh.baseline(s, size, weight) - sh.baseline("0", 13.0, 400) } else { 0.0 };
             ui.text(s, r.offset(0.0, -up), size, weight, col)
         });
+    }
+    fn wide(&self, s: &str, size: f32, weight: u16) -> f32 {
+        self.sh.measure(s, size, weight, None).0
     }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
@@ -294,6 +297,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                });
+            }
+            if let Some(l) = st.keyboard.layout() {
+                chunk(f, tr("Keyboard language"), l.name.clone(), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
+                    // As wide as the widest of them, so that the clock stays where it is.
+                    let widest = st.keyboard.layouts.iter().map(|l| l.short.as_str()).max_by(|a, b| f.wide(a, 12.5, 600).total_cmp(&f.wide(b, 12.5, 600)));
+                    f.sized(st.keyboard.sign.unwrap_or(&l.short), widest.unwrap_or(""), 12.5, 600, c.dim);
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(if st.sound.muted { 0.0 } else { st.sound.volume }));
@@ -732,6 +742,15 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(12.0);
             f.sized(&percent(v), "100%", 13.0, 600, c.text);
             f.gap(16.0);
+        }
+        Pill::Keyboard => {
+            let Some(l) = st.keyboard.layout() else { return };
+            f.gap(16.0);
+            f.icon(g::KEYBOARD, 16.0, c.dim);
+            f.gap(11.0);
+            let w = f.wide(&l.name, 13.5, 600).min(230.0).ceil() + 1.0;
+            f.add(w, |ui, r| ui.text(&l.name, r, 13.5, 600, c.text));
+            f.gap(18.0);
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;

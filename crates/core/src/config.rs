@@ -62,6 +62,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// When the status island names the language of the keyboard. `Auto`: when there is something to choose from.
+    Shows { Auto, Always, Never }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -193,6 +197,7 @@ pub struct Config {
     pub look: Look,
     pub bar: Bar,
     pub quick: QuickCfg,
+    pub status: Status,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -474,6 +479,26 @@ impl Bar {
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
 
+/// What the island with the clock shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Status {
+    pub keyboard: Shows,
+    /// The pill names the new language when it changes.
+    pub keyboard_pill: bool,
+}
+impl Status {
+    /// Is the language of the keyboard worth a place, with these layouts to choose from? One that writes in two ways is
+    /// enough.
+    pub fn names_keyboard(&self, layouts: &[isize]) -> bool {
+        match self.keyboard {
+            Shows::Auto => layouts.len() > 1 || layouts.iter().any(|l| crate::keyboard::writes_two_ways(*l)),
+            Shows::Always => true,
+            Shows::Never => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuickCfg {
@@ -663,6 +688,11 @@ impl Default for QuickCfg {
         Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false, chime: false }
     }
 }
+impl Default for Status {
+    fn default() -> Self {
+        Self { keyboard: Shows::Auto, keyboard_pill: true }
+    }
+}
 impl Default for Home {
     fn default() -> Self {
         Self { media: true, new_songs: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
@@ -743,6 +773,7 @@ impl Config {
             look: section(&t, "look"),
             bar: section(&t, "bar"),
             quick: section(&t, "quick"),
+            status: section(&t, "status"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -1010,6 +1041,16 @@ mod tests {
         b.put(Tray, Some(Zone::Left));
         b.toggle_tray_pin("app:mail:1");
         assert_eq!(b.zone(Tray), Some(Zone::Left), "moved away later, it stays there");
+    }
+    #[test]
+    fn the_language_of_the_keyboard_is_named_when_there_is_a_choice() {
+        let status = |s: &str| Config::parse(s).status;
+        let (pl, en, zh) = (0x0415_0415, 0x0409_0409, 0x0804_0804);
+        let auto = status("");
+        assert_eq!([auto.names_keyboard(&[pl]), auto.names_keyboard(&[pl, en]), auto.names_keyboard(&[zh])], [false, true, true]);
+        assert!(status("[status]\nkeyboard = \"always\"").names_keyboard(&[pl]));
+        let never = status("[status]\nkeyboard = \"never\"\nkeyboard_pill = 7");
+        assert!(!never.names_keyboard(&[pl, en]) && never.keyboard_pill);
     }
     #[test]
     fn languages_round_trip() {

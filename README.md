@@ -65,6 +65,9 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 put in order under *Settings → Quick settings*, where more of them wait: dark mode, airplane mode, hotspot, VPN, battery
 saver and muting the microphones.
 
+**The language of the keyboard** stands next to them as soon as you have more than one: a click opens the list, the wheel
+goes to the next.
+
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,

@@ -12,6 +12,7 @@ pub mod habits;
 pub mod hush;
 pub mod i18n;
 pub mod ics;
+pub mod keyboard;
 pub mod layout;
 pub mod looks;
 pub mod night;
