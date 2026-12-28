@@ -17,6 +17,10 @@ static class LaunchSmoke {
     [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int left,top,right,bottom; }
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h,out Box b);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr next,string cls,string title);
     [DllImport("user32")] static extern bool SetCursorPos(int x,int y);
@@ -40,7 +44,12 @@ static class LaunchSmoke {
             using(Form form=guard?new Form():new Passive())
             using(var life=new System.Windows.Forms.Timer { Interval=200 }) {
                 form.Text=Name+(guard?" guard ":isNew?" new ":" old ")+supervisor.Id; form.ShowInTaskbar=!guard;
-                form.StartPosition=FormStartPosition.Manual; form.Bounds=new Rectangle(guard?370:60,isNew?310:170,220,100);
+                var area=Screen.PrimaryScreen.WorkingArea;
+                form.StartPosition=FormStartPosition.Manual; form.AutoScaleMode=AutoScaleMode.None;
+                form.Bounds=new Rectangle(area.Left+(guard?area.Width/2:40),area.Top+area.Height*(isNew?2:3)/5,210,95);
+                // A small unrelated guard in the lower half must not end up behind the
+                // hosted runner's console or an open hover preview during initial setup.
+                form.TopMost=guard;
                 life.Tick+=(s,e)=>{if(supervisor.HasExited || !File.Exists(FileAt("focus.lease")))form.Close();};
                 life.Start(); Application.Run(form);
             }
@@ -66,6 +75,25 @@ static class LaunchSmoke {
         Need(SetCursorPos(at.X,at.Y) && Pid(WindowFromPoint(at))==smooth,"refusing to click outside this Smooth instance");
         mouse_event(right?8u:2u,0,0,0,UIntPtr.Zero); mouse_event(right?16u:4u,0,0,0,UIntPtr.Zero);
     }
+    static void FocusGuard(IntPtr holder,uint guard) {
+        // A HWND exists before its window is shown. Use actual physical bounds,
+        // never assumed WinForms/device coordinates, and never click through.
+        Wait(()=>IsWindowVisible(holder) && Pid(holder)==guard,"foreground fixture not visible");
+        if(GetForegroundWindow()==holder)return;
+        Point at=Point.Empty;
+        Wait(()=>{
+            Box b; if(!GetWindowRect(holder,out b) || b.right-b.left<30 || b.bottom-b.top<30)return false;
+            foreach(int y in new[]{2,3}) foreach(int x in new[]{2,1,3}) {
+                var p=new Point(b.left+(b.right-b.left)*x/4,b.top+(b.bottom-b.top)*y/4);
+                if(GetAncestor(WindowFromPoint(p),2)==holder && Pid(WindowFromPoint(p))==guard) { at=p;return true; }
+            }
+            return false;
+        },"no unoccluded point of our foreground fixture");
+        Need(SetCursorPos(at.X,at.Y) && GetAncestor(WindowFromPoint(at),2)==holder && Pid(WindowFromPoint(at))==guard,
+             "guard hit changed; refusing to click through");
+        mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+        Wait(()=>GetForegroundWindow()==holder,"could not establish the initial foreground");
+    }
     static void Run(uint smooth) {
         Need(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted" &&
              Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")=="0401lucky/smooth" &&
@@ -79,10 +107,7 @@ static class LaunchSmoke {
             Wait(()=> (old=FindWindowEx(IntPtr.Zero,IntPtr.Zero,null,Name+" old "+mine))!=IntPtr.Zero && Pid(old)==(uint)seed.Id,"no fixture seed window");
             IntPtr holder=IntPtr.Zero;
             Wait(()=> (holder=FindWindowEx(IntPtr.Zero,IntPtr.Zero,null,Name+" guard "+mine))!=IntPtr.Zero && Pid(holder)==(uint)guard.Id,"no foreground test fixture");
-            var center=new Point(470,220);
-            Need(SetCursorPos(center.X,center.Y) && Pid(WindowFromPoint(center))==(uint)guard.Id,"fixture foreground click would go elsewhere");
-            mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
-            Wait(()=>GetForegroundWindow()==holder,"could not establish the unrelated foreground window");
+            FocusGuard(holder,(uint)guard.Id);
             Choose(smooth,button,true);
             Choose(smooth,"New window",false);
             Wait(()=>File.Exists(FileAt("new.ready")), "actual New window command did not shell-launch the fixture");

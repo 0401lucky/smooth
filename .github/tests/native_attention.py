@@ -54,16 +54,35 @@ def check_pixels(fixture, pid, env):
     subprocess.run([str(fixture), str(pid)], env=dict(env, SMOOTH_DISPOSABLE_ATTENTION='true'), check=True, timeout=70)
 
 
-def run(exe, root):
+class UncleanDesktop(RuntimeError):
+    """Fail closed: no later probe may move the pointer on this desktop."""
+
+
+def fixture_processes_gone():
+    # Only our two compiled synthetic executables, never other applications,
+    # command lines or user data. Focus children exit when their short lease ends.
+    cmd = """$ErrorActionPreference='Stop'; $end=(Get-Date).AddSeconds(4); do {
+        if (@(Get-Process -Name 'SmoothAttentionFixture','SmoothSyntheticFocus' -ErrorAction SilentlyContinue).Count -eq 0) {exit 0}
+        Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $end); exit 1"""
+    ret = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',cmd],
+                         check=False, timeout=10)
+    return ret.returncode == 0
+
+
+def run(exe, root, phase):
     d = Desktop()
     before = d.taskbar()
-    if any(d.windows('SmoothShellHost')) or not any(visible for _, _, visible in before[0]):
-        raise RuntimeError('Expected a fresh interactive desktop with visible Explorer')
+    if (any(d.windows('SmoothShellHost')) or any(d.windows('SmoothShell'))
+            or not any(visible for _, _, visible in before[0]) or not fixture_processes_gone()):
+        raise UncleanDesktop('Expected a fresh interactive desktop with visible Explorer and no test windows')
     profile = root / 'profile'
     profile.mkdir()
     (profile / 'config.toml').write_text(fixture_settings(), encoding='utf-8')
     env = dict(os.environ, SMOOTH_TEST='1', SMOOTH_HOME=str(profile), CLAUDE_CONFIG_DIR=str(profile / 'empty'))
-    fixture = compile_fixture(root)
+    if phase not in ('attention', 'launch'):
+        raise ValueError('Unknown test phase')
+    fixture = compile_fixture(root) if phase == 'attention' else None
     proc = subprocess.Popen([str(exe), '--try'], env=env)
     try:
         end = time.monotonic() + 18
@@ -71,10 +90,13 @@ def run(exe, root):
             if proc.poll() is not None or time.monotonic() > end:
                 raise RuntimeError('Own Smooth did not start')
             time.sleep(.1)
-        check_pixels(fixture, proc.pid, env)
-        # Common Act::Launch / Act::NewWindow focus path, with a real input click
-        # and a deliberately nonactivating new window of one controlled app.
-        if sys.getwindowsversion().product_type != 1 and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request':
+        if phase == 'attention':
+            check_pixels(fixture, proc.pid, env)
+        else:
+            # A distinct fresh trial for actual Act::Launch / Act::NewWindow,
+            # unconnected to the pointer, compositor or focus state of the first trial.
+            if sys.getwindowsversion().product_type != 3 or os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
+                raise RuntimeError('Launch fixture requires the isolated public Server PR job')
             framework = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319'
             focus = root / 'SmoothSyntheticFocus.exe'
             subprocess.run([str(framework / 'csc.exe'), '/nologo', '/warnaserror+', '/platform:x64',
@@ -92,8 +114,9 @@ def run(exe, root):
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=10)
-    if d.taskbar() != before or (profile / 'crash.txt').exists() or (profile / 'taskbar.txt').exists():
-        raise RuntimeError('Trial changed the original taskbar or crashed')
+        if (d.taskbar() != before or any(d.windows('SmoothShellHost')) or any(d.windows('SmoothShell'))
+                or not fixture_processes_gone() or (profile / 'crash.txt').exists() or (profile / 'taskbar.txt').exists()):
+            raise UncleanDesktop('Trial failed to leave all fixture processes, Explorer and the desktop clean')
 
 
 def scope(event, ref, payload, release):
@@ -123,10 +146,10 @@ if __name__ == '__main__':
     host_platform()
     exe = Path(sys.argv[1]).resolve(strict=True)
 
-    def one_trial():
+    def one_trial(phase):
         # A new real Smooth instance reads the current system motion preference.
         with tempfile.TemporaryDirectory(prefix='Smooth-Attention-') as tmp:
-            run(exe, Path(tmp).resolve())
+            run(exe, Path(tmp).resolve(), phase)
 
     if (os.environ['GITHUB_EVENT_NAME'] == 'pull_request' and os.environ.get('RUNNER_ARCH') == 'X64'
             and sys.getwindowsversion().product_type == 3):
@@ -145,12 +168,31 @@ if __name__ == '__main__':
                 raise RuntimeError('Could not set the isolated session client-area animation flag')
 
         initial = current()
-        one_trial()
+        failures = []
         try:
-            select(not initial)
-            one_trial()
+            for phase in ('attention', 'launch'):
+                for enabled in (initial, not initial):
+                    if current() != enabled:
+                        select(enabled)
+                    label = f'{phase} with system animation={int(enabled)}'
+                    print('Starting independent trial: ' + label, flush=True)
+                    try:
+                        one_trial(phase)
+                    except UncleanDesktop:
+                        raise
+                    except (RuntimeError, subprocess.SubprocessError) as problem:
+                        # Still fail the job; independent probes may continue only
+                        # after the previous process and its windows left safely.
+                        failures.append(f'{label}: {problem}')
+                        print('FAILED ' + failures[-1], flush=True)
         finally:
-            select(initial)
-        print('Both motion settings exercised on native Windows; original session flag restored.', flush=True)
+            if current() != initial:
+                select(initial)
+            if current() != initial:
+                raise UncleanDesktop('Original session animation flag not restored')
+            print('Original system animation flag restored and verified.', flush=True)
+        if failures:
+            raise RuntimeError('Failed native trials: ' + '; '.join(failures))
+        print('Actual attention and launch/keyboard focus passed in both Windows motion modes.', flush=True)
     else:
-        one_trial()
+        one_trial('attention')
