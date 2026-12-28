@@ -1600,6 +1600,7 @@ mod tests {
     fn a_dragged_file_brings_one_window_forward_or_offers_all() {
         let look = util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
+        (st.main, st.bars) = (1, vec![1, 2]);
         let (bar, app) = (Slot::Bar(Island::Apps), Act::App("a".into()));
         assert_eq!(reach(&st, 1, bar, &app), None, "nothing is started");
         for hwnd in [1, 2] {

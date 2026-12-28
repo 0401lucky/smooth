@@ -40,6 +40,10 @@ Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
 
+What differs between screens is in `bar.screens`, by the path of the device (`util::monitor_names`), because the names and numbers of Windows
+change with a restart. Only the difference is kept, so whatever is set for all of them still reaches every screen. A screen
+on its own follows the settings for all, and when none of those connected should have a bar, the main one has it.
+
 ## Glass
 
 A `Glass` is a backdrop, a tint, a rim, a shadow and content. All of them are tied by expressions to **five numbers in one property

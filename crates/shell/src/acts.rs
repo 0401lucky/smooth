@@ -38,6 +38,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::EndTask(_)
             | Act::EndProcess(_)
             | Act::Set(_)
+            | Act::Only(_)
             | Act::RestartExplorer
     )
 }
@@ -204,6 +205,10 @@ impl App {
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Only(key) => {
+                self.st.only = key;
                 self.dirty |= topic::VIEW;
             }
             Act::Paste(id) => self.paste(id),
