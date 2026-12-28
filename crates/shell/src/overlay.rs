@@ -211,6 +211,8 @@ pub struct Overlay {
     kept_off: bool,
     /// Pixels at the right end of that edge which are left to the buttons of a window.
     spared: i32,
+    /// What a tray icon has opened, while this is to stay below it.
+    guest: isize,
     hide_at: Option<Instant>,
 }
 
@@ -282,6 +284,7 @@ impl Overlay {
             unseen: false,
             kept_off: covered,
             spared: 0,
+            guest: 0,
             hide_at: None,
         };
         if !covered {
@@ -857,7 +860,7 @@ impl Overlay {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
             if !self.kept_off {
-                win::raise(self.input);
+                self.lift_up(self.input);
             }
         } else if was == Side::Gone {
             self.wake();
@@ -867,8 +870,8 @@ impl Overlay {
     fn wake(&mut self) {
         self.hide_at = None;
         win::visible(self.show, true);
-        win::raise(self.show);
-        win::raise(self.input);
+        self.lift_up(self.show);
+        self.lift_up(self.input);
     }
     /// Leave the edge to what is full screen: neither the pointer nor clicks end up with us there.
     pub fn keep_off(&mut self, st: &State, on: bool) {
@@ -1056,10 +1059,23 @@ impl Overlay {
     }
     pub fn raise(&self) {
         if self.side != Side::Gone {
-            win::raise(self.show);
-            win::raise(self.input);
+            self.lift_up(self.show);
+            self.lift_up(self.input);
         } else if !self.kept_off {
-            win::raise(self.input);
+            self.lift_up(self.input);
+        }
+    }
+    fn lift_up(&self, h: isize) {
+        if self.guest != 0 && smooth_platform::wins::exists(self.guest) {
+            win::below(h, self.guest);
+        } else {
+            win::raise(h);
+        }
+    }
+    /// Stay below this window, or go on top again (0).
+    pub fn make_way(&mut self, guest: isize) {
+        if std::mem::replace(&mut self.guest, guest) != guest {
+            self.raise();
         }
     }
 }
