@@ -2019,6 +2019,7 @@ impl App {
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
+                self.st.can_hibernate = util::session::can_hibernate();
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
                 if self.st.cfg.search.recent {
@@ -2141,6 +2142,9 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.show_focus(None);
+        if what == What::Menu(Menu::Power) {
+            self.st.can_hibernate = util::session::can_hibernate();
+        }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
