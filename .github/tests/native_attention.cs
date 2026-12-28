@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Text;
 using System.Windows.Automation;
 using System.Windows.Forms;
 [assembly: AssemblyTitle("SmoothAttentionFixture")]
@@ -23,6 +24,15 @@ static class AttentionProbe {
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
     [DllImport("user32")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out Box r);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32")] static extern IntPtr GetWindowLongPtrW(IntPtr h,int i);
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32")] static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
+    [DllImport("user32")] static extern bool CloseDesktop(IntPtr h);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h,int n,StringBuilder value,int bytes,out int used);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h,uint a,out int value,int bytes);
     [DllImport("user32")] static extern bool RegisterShellHookWindow(IntPtr h);
     [DllImport("user32")] static extern bool DeregisterShellHookWindow(IntPtr h);
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
@@ -58,44 +68,97 @@ static class AttentionProbe {
         Stopwatch t = Stopwatch.StartNew();
         while (!ok()) { Need(t.ElapsedMilliseconds < ms, why); Thread.Sleep(40); }
     }
-    static Form Window(string title, int x, bool inBar) {
-        // Keep all synthetic click targets below the top bar's real dwell previews.
-        var screen = Screen.PrimaryScreen.WorkingArea;
-        int y = inBar ? screen.Top + screen.Height/2 : screen.Bottom - 120;
-        return new Form { Text = title, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(screen.Left+x, y, 156, 96),
-            ShowInTaskbar = inBar, Icon = artwork, BackColor = Color.SteelBlue };
+    static Form Window(string title,int lane,bool inBar) {
+        // Three disjoint columns below the bar, even on a small or scaled desktop.
+        var screen=Screen.PrimaryScreen.WorkingArea;
+        int w=Math.Min(156,Math.Max(48,screen.Width/3-18)),h=Math.Min(96,Math.Max(48,screen.Height/4));
+        int x=screen.Left+screen.Width*(2*lane+1)/6-w/2,y=screen.Top+(screen.Height-h)*2/3;
+        return new Form { Text=title, AutoScaleMode=AutoScaleMode.None, StartPosition=FormStartPosition.Manual,
+            Bounds=new Rectangle(x,y,w,h),ShowInTaskbar=inBar,Icon=artwork,BackColor=Color.SteelBlue };
     }
     static void Ui(Action action) { dispatcher.Invoke(action); }
-    // Input only when the known fixture owns the hit. Refuse to click through to any
-    // unrelated window. Using real input avoids assuming SetForegroundWindow won.
-    static void Click(IntPtr hwnd, uint expectedPid) {
-        uint pid; Box r;
-        GetWindowThreadProcessId(hwnd, out pid);
-        Need(pid == expectedPid && hwnd != IntPtr.Zero, "input target is not our fixture");
-        Need(GetWindowRect(hwnd, out r), "missing fixture rectangle");
+    static bool OnDesktop() {
+        IntPtr h=OpenInputDesktop(0,false,1);  // DESKTOP_READOBJECTS only; never switch/unlock.
+        if(h==IntPtr.Zero)return false;
+        try {
+            var name=new StringBuilder(128); int n;
+            return GetUserObjectInformation(h,2,name,name.Capacity*2,out n)
+                && String.Equals(name.ToString(),"Default",StringComparison.OrdinalIgnoreCase);
+        } finally { CloseDesktop(h); }
+    }
+    static string Kind(IntPtr h,IntPtr target,uint owner) {
+        if(h==IntPtr.Zero)return "none";
+        if(h==target)return "target";
+        uint pid; GetWindowThreadProcessId(h,out pid);
+        return pid==owner?"same-fixture":pid==smoothPid?"smooth":"other";
+    }
+    // Only input to a known, visible and hit-tested fixture. Never click an
+    // arbitrary foreground window; never activate a requesting window by API.
+    static void Click(IntPtr hwnd,uint expectedPid) {
+        uint pid; GetWindowThreadProcessId(hwnd,out pid);
+        Need(hwnd!=IntPtr.Zero && pid==expectedPid,"input target is not our fixture");
+        Need(OnDesktop(),"No accessible ordinary input desktop; refusing any input");
+        bool setup=hwnd!=watched && hwnd!=sibling;
+        string role=setup?"foreground anchor":hwnd==watched?"requester A":"requester B";
         var screen=Screen.PrimaryScreen.WorkingArea;
-        // Moving *without clicking* away from the bar permits real hover previews
-        // to close. Hovering a preview while waiting for it to close would keep it open.
-        Need(SetCursorPos(screen.Right-30,screen.Bottom-30),"could not leave the preview");
-        int w=r.right-r.left,h=r.bottom-r.top;
-        var points=new[]{new Point(r.left+w/2,r.top+h/2),new Point(r.left+w/4,r.top+3*h/4),
-                         new Point(r.left+3*w/4,r.top+3*h/4)};
-        var elapsed=Stopwatch.StartNew(); int found=-1; bool raised=false;
-        Until(()=> {
-            found=Array.FindIndex(points,q=>GetAncestor(WindowFromPoint(q),2)==hwnd);
-            if(found<0 && !raised && elapsed.ElapsedMilliseconds>900) {
-                // Only raise our own normal window; never activate it artificially.
-                IntPtr before=GetForegroundWindow(); raised=true;
-                Need(SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0213),"could not expose our own test window");
-                Need(GetForegroundWindow()==before,"exposing a target unexpectedly changed keyboard focus");
+        var elapsed=Stopwatch.StartNew(); bool raised=false,temporaryTop=false;
+        bool originallyTop=(GetWindowLongPtrW(hwnd,-20).ToInt64()&8)!=0;
+        const uint noActivate=0x0213;  // no move, size, activation or owner-z-order change
+        Point p=Point.Empty; Box r=new Box(); string hit="none"; int cloak=-1;
+        Need(SetCursorPos(screen.Right-30,screen.Bottom-30),"could not leave an earlier hover preview");
+        try {
+            while(elapsed.ElapsedMilliseconds<5500) {
+                GetWindowThreadProcessId(hwnd,out pid);
+                Need(pid==expectedPid,"lost our fixture before activation");
+                bool valid=IsWindowVisible(hwnd) && !IsIconic(hwnd) && GetWindowRect(hwnd,out r)
+                    && r.right-r.left>=24 && r.bottom-r.top>=24;
+                if(valid && DwmGetWindowAttribute(hwnd,14,out cloak,4)==0 && cloak!=0)valid=false;
+                if(valid && setup && GetForegroundWindow()==hwnd) {
+                    Console.WriteLine("Own foreground anchor already active; verified HWND/PID (no click claimed)");
+                    return;
+                }
+                if(valid) {
+                    int w=r.right-r.left,h=r.bottom-r.top;
+                    // Re-read after the first show, DPI transition, or Z-order update.
+                    var pts=new[]{new Point(r.left+w/2,r.top+h/2),new Point(r.left+w/4,r.top+3*h/4),
+                                  new Point(r.left+3*w/4,r.top+3*h/4)};
+                    bool found=false;
+                    foreach(var q in pts) {
+                        if(!screen.Contains(q))continue;
+                        var root=GetAncestor(WindowFromPoint(q),2);
+                        hit=Kind(root,hwnd,pid);
+                        if(root==hwnd){p=q;found=true;break;}
+                    }
+                    if(found && SetCursorPos(p.X,p.Y) && Cursor.Position==p
+                            && GetAncestor(WindowFromPoint(p),2)==hwnd) {
+                        GetWindowThreadProcessId(hwnd,out pid);
+                        Need(pid==expectedPid,"refusing to click a reused fixture handle");
+                        mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+                        Until(()=>GetForegroundWindow()==hwnd,2500,"fixture click did not move foreground: "+role);
+                        return;
+                    }
+                    if(!raised && elapsed.ElapsedMilliseconds>750) {
+                        raised=true;
+                        Need(SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,noActivate),"could not expose our test window");
+                    } else if(!temporaryTop && !originallyTop && elapsed.ElapsedMilliseconds>1600) {
+                        temporaryTop=SetWindowPos(hwnd,new IntPtr(-1),0,0,0,0,noActivate);
+                        Need(temporaryTop,"could not temporarily raise our test window");
+                    }
+                    if(setup && elapsed.ElapsedMilliseconds>3500 && SetForegroundWindow(hwnd)
+                            && GetForegroundWindow()==hwnd) {
+                        Console.WriteLine("Own setup anchor obtained real foreground by normal Windows request; no click claimed");
+                        return;
+                    }
+                }
+                Thread.Sleep(40);
             }
-            return found>=0;
-        },3500,"own fixture still obscured after leaving the preview");
-        var p=points[found]; GetWindowThreadProcessId(hwnd,out pid);
-        Need(pid==expectedPid && SetCursorPos(p.X,p.Y) && GetAncestor(WindowFromPoint(p),2)==hwnd,
-             "fixture ceased to own the hit point; refusing to click");
-        mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
-        Until(() => GetForegroundWindow() == hwnd, 2500, "fixture click did not move foreground");
+            throw new Exception(String.Format("No safe fixture activation: {0}, rect={1},{2},{3},{4}, work={5}, dpi={6}, visible={7}, minimized={8}, cloaked={9}, foreground={10}, hit={11}",
+                role,r.left,r.top,r.right,r.bottom,screen,GetDpiForWindow(hwnd),IsWindowVisible(hwnd),
+                IsIconic(hwnd),cloak,Kind(GetForegroundWindow(),hwnd,expectedPid),hit));
+        } finally {
+            if(temporaryTop)Need(SetWindowPos(hwnd,new IntPtr(-2),0,0,0,0,noActivate),
+                                 "failed to restore own temporary Z-order");
+        }
     }
     static Rectangle FindButton(int count, bool? marked) {
         string name = Name + ", " + count + (count == 1 ? " window" : " windows");
@@ -311,7 +374,7 @@ static class AttentionProbe {
             if(args.Length==2 && args[0]=="anchor") {
                 // The child cannot outlive its fixture after timeout, even on failure.
                 var parent=Process.GetProcessById(int.Parse(args[1]));
-                using(var f=Window("Smooth test foreground "+args[1],80,false))
+                using(var f=Window("Smooth test foreground "+args[1],2,false))
                 using(var timeout=new System.Windows.Forms.Timer { Interval=400 }) {
                     timeout.Tick+=(s,e)=> { if(parent.HasExited) f.Close(); }; timeout.Start(); Application.Run(f);
                 }
@@ -319,8 +382,8 @@ static class AttentionProbe {
             }
             Need(args.Length==1 && int.TryParse(args[0],out smoothPid),"expected a Smooth PID");
             int pid=Process.GetCurrentProcess().Id;
-            using(first=Window("Synthetic alert A",80,true))
-            using(second=Window("Synthetic alert B",285,true))
+            using(first=Window("Synthetic alert A",0,true))
+            using(second=Window("Synthetic alert B",1,true))
             using(dispatcher=new Form())
             using(var listener=new Listener())
             using(var anchor=Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "anchor "+pid)
