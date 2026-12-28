@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, AppsOn, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -748,6 +748,11 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                // Win+Shift+Arrow moves a window to another screen without a word.
+                let own = self.screens.len() > 1 && self.st.cfg.bar.apps_on != AppsOn::Everywhere;
+                if own && self.st.wins.iter().any(|w| wins::monitor_of(w.hwnd) != w.monitor) {
+                    self.windows();
+                }
                 self.look_around();
                 // Explorer does not always say so when a strip is gone.
                 for s in &mut self.screens {
