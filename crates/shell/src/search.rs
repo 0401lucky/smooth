@@ -51,6 +51,10 @@ const PAGES: &[(&str, &str, &str, char)] = &[
     ("Task Scheduler", "", "taskschd.msc", g::TIMER),
     ("Advanced system settings", "environment variables, virtual memory", "SystemPropertiesAdvanced.exe", g::SETTINGS),
     ("Create a restore point", "System Restore", "SystemPropertiesProtection.exe", g::RESTART),
+    ("Control Panel", "", "control.exe", g::SETTINGS),
+    ("Network connections", "", "shell:::{7007ACC7-3202-11D1-AAD2-00805FC1270E}", g::NETWORK),
+    ("Power options", "power plan", "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}", g::BOLT),
+    ("Credential Manager", "saved passwords", "shell:::{1206F5F1-0569-412C-8FEC-3204630DFB70}", g::KEY),
 ];
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
@@ -146,7 +150,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let habits = st.habits.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
     for a in &st.apps {
-        if let Some(s) = score(&a.name) {
+        if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, a, s + known + habit(&a.id)));
@@ -181,7 +185,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         // Exactly, and more than letters here and there: there are many of them.
         let called = [*also, tr(also)].into_iter().flat_map(|w| w.split(", ")).filter_map(|w| search::score_exact(q, w)).max().filter(|s| *s > 230 * words.len() as i32);
         let tool = !url.contains(':');
-        let Some(s) = score(tr(name)).max(score(name)).max(called.map(|s| s - 25)) else { continue };
+        let file = tool.then(|| search::program_score(q, url)).flatten();
+        let Some(s) = score(tr(name)).max(score(name)).max(called.map(|s| s - 25)).max(file) else { continue };
         // Windows has some of its tools among its apps.
         if tool && st.apps.iter().any(|a| a.target.rsplit('\\').next().is_some_and(|f| f.eq_ignore_ascii_case(url))) {
             continue;
@@ -306,6 +311,17 @@ mod tests {
             assert!(found.len() == 1 && results(&st, q)[0].title == name, "{q}");
         }
         assert!(!results(&st, "rkm").iter().any(|h| h.title == "Colours"), "letters here and there are not enough");
+    }
+    #[test]
+    fn a_program_is_found_by_its_file() {
+        let mut st = state();
+        for (id, name, target) in [("git", "Git CMD", r"C:\Git\git-cmd.exe"), ("cmd", "Eingabeaufforderung", r"C:\Windows\System32\cmd.exe"), ("chat", "Chat", r"C:\Chat\Update.exe")] {
+            st.apps.push(App { id: id.into(), name: name.into(), target: target.into(), ..Default::default() });
+        }
+        for (q, name) in [("cmd", "Eingabeaufforderung"), ("CMD.exe", "Eingabeaufforderung"), ("git cmd", "Git CMD"), ("devmgmt.msc", "Device Manager"), ("diskmgmt", "Disk Management")] {
+            assert_eq!(results(&st, q)[0].title, name, "{q}");
+        }
+        assert!(!results(&st, "update").iter().any(|h| h.title == "Chat"));
     }
     #[test]
     fn tools_of_windows_are_found_once() {

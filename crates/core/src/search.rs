@@ -181,6 +181,22 @@ fn slip(q: &[char], name: &[char], spare: bool) -> bool {
     }
 }
 
+/// An app by the file of its program, as people know it from elsewhere: `cmd`, `regedit`, `services.msc`. What only starts
+/// other programs says nothing about the app.
+pub fn program_score(query: &str, target: &str) -> Option<i32> {
+    const STARTERS: [&str; 11] = ["update", "launcher", "rundll32", "msiexec", "java", "javaw", "wscript", "cscript", "conhost", "chrome_proxy", "msedge_proxy"];
+    let file = target.rsplit(['\\', '/']).next()?;
+    let (name, end) = file.rsplit_once('.')?;
+    let one_of = |all: &[&str], s: &str| all.iter().any(|a| s.eq_ignore_ascii_case(a));
+    if !one_of(&["exe", "msc", "cpl"], end) || one_of(&STARTERS, name) {
+        return None;
+    }
+    if one_of(&[name, file], query) {
+        return Some(1000);
+    }
+    (query.len() > 1 && file.get(..query.len()).is_some_and(|f| f.eq_ignore_ascii_case(query))).then_some(290)
+}
+
 /// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
     let (key, rest) = query.trim().split_once(char::is_whitespace)?;
@@ -335,6 +351,17 @@ mod tests {
         }
         for q in ["http:///folder", "https://?query", "http://#anchor", "http://:8080", "https://user@/path"] {
             assert_eq!(as_url(q), None, "{q}");
+        }
+    }
+    #[test]
+    fn programs_go_by_their_files() {
+        let cmd = r"C:\Windows\System32\cmd.exe";
+        assert_eq!([program_score("cmd", cmd), program_score("CMD.EXE", cmd), program_score("cm", cmd)], [Some(1000), Some(1000), Some(290)]);
+        assert_eq!(program_score("services.msc", r"C:\Windows\system32\services.msc"), Some(1000));
+        for (q, target) in
+            [("windows", cmd), ("md", cmd), ("c", cmd), ("żółw", cmd), ("update", r"C:\Chat\Update.exe"), ("chrome", r"C:\Chrome\chrome_proxy.exe"), ("notes", r"C:\notes.txt"), ("x", "")]
+        {
+            assert_eq!(program_score(q, target), None, "{q}");
         }
     }
     #[test]
