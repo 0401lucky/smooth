@@ -6,32 +6,37 @@ use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 use smooth_platform::apps::App;
 
-/// Pages of Windows settings people look for, with words they might type.
-const PAGES: &[(&str, &str, char)] = &[
-    ("Display", "ms-settings:display", g::SCREEN),
-    ("Sound", "ms-settings:sound", g::SPEAKER),
-    ("Bluetooth and devices", "ms-settings:bluetooth", g::BLUETOOTH),
-    ("Wi-Fi", "ms-settings:network-wifi", g::WIFI[4]),
-    ("Network and internet", "ms-settings:network", g::NETWORK),
-    ("Wallpaper", "ms-settings:personalization-background", g::PICTURE),
-    ("Colours", "ms-settings:personalization-colors", g::BRUSH),
-    ("Installed apps", "ms-settings:appsfeatures", g::APPS),
-    ("Default apps", "ms-settings:defaultapps", g::APPS),
-    ("Startup apps", "ms-settings:startupapps", g::APPS),
-    ("Windows Update", "ms-settings:windowsupdate", g::RESTART),
-    ("Power and sleep", "ms-settings:powersleep", g::POWER),
-    ("Storage", "ms-settings:storagesense", g::DISK),
-    ("Mouse", "ms-settings:mousetouchpad", g::SETTINGS),
-    ("Keyboard", "ms-settings:easeofaccess-keyboard", g::KEYBOARD),
-    ("Language and region", "ms-settings:regionlanguage", g::GLOBE),
-    ("Date and time", "ms-settings:dateandtime", g::CLOCK),
-    ("Printers and scanners", "ms-settings:printers", g::FILE),
-    ("Accounts", "ms-settings:yourinfo", g::PERSON),
-    ("Privacy and security", "ms-settings:privacy", g::SHIELD),
-    ("Windows Security", "windowsdefender:", g::SHIELD),
-    ("Night light", "ms-settings:nightlight", g::NIGHT),
-    ("Taskbar", "ms-settings:taskbar", g::APPS),
-    ("About this PC", "ms-settings:about", g::INFO),
+/// Pages of Windows settings and tools people look for: the name, what they might type instead, separated by commas, and
+/// what to open. Without a colon in it that is a file in the folder of the system.
+const PAGES: &[(&str, &str, &str, char)] = &[
+    ("Display", "", "ms-settings:display", g::SCREEN),
+    ("Sound", "", "ms-settings:sound", g::SPEAKER),
+    ("Bluetooth and devices", "", "ms-settings:bluetooth", g::BLUETOOTH),
+    ("Wi-Fi", "", "ms-settings:network-wifi", g::WIFI[4]),
+    ("Network and internet", "", "ms-settings:network", g::NETWORK),
+    ("Wallpaper", "", "ms-settings:personalization-background", g::PICTURE),
+    ("Colours", "", "ms-settings:personalization-colors", g::BRUSH),
+    ("Installed apps", "", "ms-settings:appsfeatures", g::APPS),
+    ("Default apps", "", "ms-settings:defaultapps", g::APPS),
+    ("Startup apps", "", "ms-settings:startupapps", g::APPS),
+    ("Windows Update", "", "ms-settings:windowsupdate", g::RESTART),
+    ("Power and sleep", "", "ms-settings:powersleep", g::POWER),
+    ("Storage", "", "ms-settings:storagesense", g::DISK),
+    ("Mouse", "", "ms-settings:mousetouchpad", g::SETTINGS),
+    ("Keyboard", "", "ms-settings:easeofaccess-keyboard", g::KEYBOARD),
+    ("Language and region", "", "ms-settings:regionlanguage", g::GLOBE),
+    ("Date and time", "", "ms-settings:dateandtime", g::CLOCK),
+    ("Printers and scanners", "", "ms-settings:printers", g::FILE),
+    ("Accounts", "", "ms-settings:yourinfo", g::PERSON),
+    ("Privacy and security", "", "ms-settings:privacy", g::SHIELD),
+    ("Windows Security", "", "windowsdefender:", g::SHIELD),
+    ("Night light", "", "ms-settings:nightlight", g::NIGHT),
+    ("Taskbar", "", "ms-settings:taskbar", g::APPS),
+    ("About this PC", "", "ms-settings:about", g::INFO),
+    ("Device Manager", "", "devmgmt.msc", g::CPU),
+    ("Disk Management", "", "diskmgmt.msc", g::DISK),
+    ("Event Viewer", "", "eventvwr.msc", g::TODO),
+    ("Task Scheduler", "", "taskschd.msc", g::TIMER),
 ];
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
@@ -158,10 +163,17 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
-    for (name, url, glyph) in PAGES {
-        if let Some(s) = score(tr(name)).max(score(name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45 + habit(url)));
+    for (name, also, url, glyph) in PAGES {
+        // Exactly, and more than letters here and there: there are many of them.
+        let called = [*also, tr(also)].into_iter().flat_map(|w| w.split(", ")).filter_map(|w| search::score_exact(q, w)).max().filter(|s| *s > 230 * words.len() as i32);
+        let tool = !url.contains(':');
+        let Some(s) = score(tr(name)).max(score(name)).max(called.map(|s| s - 25)) else { continue };
+        // Windows has some of its tools among its apps.
+        if tool && st.apps.iter().any(|a| a.target.rsplit('\\').next().is_some_and(|f| f.eq_ignore_ascii_case(url))) {
+            continue;
         }
+        let (sub, kind, to) = if tool { (*url, tr("App"), smooth_platform::util::system(url)) } else { (tr("Windows settings"), tr("Settings"), url.to_string()) };
+        v.push(hit(tr(name), sub, IconRef::Glyph(*glyph), kind, Act::Url(to), s - 45 + habit(url)));
     }
     for w in &st.wins {
         if q.chars().count() >= 3 {
@@ -179,12 +191,12 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     sort(&mut v);
     v
 }
-/// The name a result is remembered by when it is chosen: apps and pages of the settings. What is typed to find
+/// The name a result is remembered by when it is chosen: apps, tools and pages of the settings. What is typed to find
 /// anything else, the web above all, is nobody's business and is not written down.
 pub fn habit(h: &Hit) -> Option<&str> {
     match &h.act {
         Act::Launch(id) => Some(id),
-        Act::Url(u) if PAGES.iter().any(|p| p.1 == u) => Some(u),
+        Act::Url(u) => PAGES.iter().map(|p| p.2).find(|p| u == p || !p.contains(':') && u.ends_with(p)),
         _ => None,
     }
 }
@@ -265,6 +277,17 @@ mod tests {
         assert!(results(&st, "zzzz").iter().all(|h| habit(h).is_none()), "the web is not remembered");
     }
     #[test]
+    fn tools_of_windows_are_found_once() {
+        let mut st = state();
+        let hits = |st: &State| results(st, "device man").into_iter().filter(|h| h.title.starts_with("Device")).collect::<Vec<_>>();
+        let found = hits(&st);
+        assert!(matches!(&found[..], [Hit { act: Act::Url(u), .. }] if u.to_lowercase().ends_with(r"\system32\devmgmt.msc")), "by its full path");
+        assert_eq!(habit(&found[0]), Some("devmgmt.msc"));
+        // Some have it in their Start menu.
+        (st.apps[0].name, st.apps[0].target) = ("Device Manager".into(), r"C:\Windows\system32\devmgmt.msc".into());
+        assert!(matches!(&hits(&st)[..], [Hit { act: Act::Launch(_), .. }]));
+    }
+    #[test]
     fn pinning_from_the_results_can_be_taken_back() {
         let mut st = state();
         st.results = results(&st, "notep");
@@ -302,7 +325,7 @@ mod tests {
                 }
             }
         }
-        let mut all: Vec<String> = PAGES.iter().map(|p| p.0.to_string()).collect();
+        let mut all: Vec<String> = PAGES.iter().flat_map(|p| [p.0, p.1]).filter(|t| !t.is_empty()).map(String::from).collect();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
         all.retain(|t| !t.contains("\").skip"));
         assert!(all.len() > 300);
