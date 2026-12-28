@@ -71,6 +71,8 @@ pub enum Event {
         hwnd: isize,
         title: String,
         body: String,
+        /// Unknown when it was there before us.
+        icon: Option<Icon>,
     },
 }
 
@@ -90,6 +92,16 @@ struct Request {
     version: u32,
     title: String,
     guid: u128,
+}
+impl Request {
+    /// The GUID, if it says that it names its icon by one.
+    fn named(&self) -> u128 {
+        if self.flags & NIF_GUID.0 != 0 {
+            self.guid
+        } else {
+            0
+        }
+    }
 }
 fn parse(b: &[u8]) -> Option<Request> {
     let u = |at: usize| b.get(at..at + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
@@ -150,8 +162,7 @@ const SETVERSION: u32 = 4;
 
 /// Apply a request. Returns whether the list changed, or `None` if there was no such icon.
 fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixels>, removed: impl FnOnce(Icon)) -> Option<bool> {
-    let by_guid = r.flags & NIF_GUID.0 != 0 && r.guid != 0;
-    let guid = if by_guid { r.guid } else { 0 };
+    let guid = r.named();
     // A program may have an icon named by GUID and one by number, with the same number in both. Only when a change fits none
     // of them is it for the one whose GUID was left out this time.
     let same = |i: &Icon| guid == 0 && r.what != ADD && (i.hwnd, i.uid) == (r.hwnd, r.uid);
@@ -170,7 +181,7 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 return None;
             }
             let i = at.unwrap_or_else(|| {
-                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid, pin_key: pin_key(r, by_guid), ..Default::default() });
+                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid, pin_key: pin_key(r, guid != 0), ..Default::default() });
                 list.len() - 1
             });
             let before = list[i].clone();
@@ -515,7 +526,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         None => {}
                     }
                     if r.what <= MODIFY && r.flags & NIF_INFO.0 != 0 && !r.info.is_empty() {
-                        events.push((host.post.clone(), Event::Balloon { hwnd: r.hwnd, title: r.title.clone(), body: r.info.clone() }));
+                        let icon = host.icons.iter().find(|i| i.matches(r.named(), r.hwnd, r.uid)).cloned();
+                        // Without a window, it is the one that came with the icon.
+                        let hwnd = if r.hwnd != 0 { r.hwnd } else { icon.as_ref().map_or(0, |i| i.hwnd) };
+                        events.push((host.post.clone(), Event::Balloon { hwnd, title: r.title.clone(), body: r.info.clone(), icon }));
                     }
                 });
                 for (p, e) in events {
@@ -643,6 +657,27 @@ pub enum Click {
     Middle,
 }
 
+/// How the icon's owner is told what happened to it, which depends on the version it asked for.
+fn wording(i: &Icon, msg: u32, x: i32, y: i32) -> (WPARAM, LPARAM) {
+    if i.version >= 4 {
+        (WPARAM(((y as u16 as usize) << 16) | x as u16 as usize), LPARAM(((i.uid << 16) | msg) as isize))
+    } else {
+        (WPARAM(i.uid as usize), LPARAM(msg as isize))
+    }
+}
+/// Tell the icon's owner that its message was clicked. False if there is nobody to tell.
+pub fn balloon_clicked(i: &Icon) -> bool {
+    let there = i.callback != 0 && crate::wins::exists(i.hwnd);
+    if there {
+        let (x, y) = crate::util::cursor();
+        let (w, l) = wording(i, NIN_BALLOONUSERCLICK, x, y);
+        unsafe {
+            let _ = AllowSetForegroundWindow(owner_pid(i));
+            let _ = SendNotifyMessageW(hwnd(i.hwnd), i.callback, w, l);
+        }
+    }
+    there
+}
 /// Tell the icon's owner it was clicked at a point on screen. `place`: where the icon itself is.
 pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
     unsafe {
@@ -653,10 +688,9 @@ pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd(i.hwnd), Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid);
-        let modern = i.version >= 4;
         let send = |msg: u32| {
-            let (w, l) = if modern { (((y as u16 as usize) << 16) | x as u16 as usize, ((i.uid << 16) | msg) as isize) } else { (i.uid as usize, msg as isize) };
-            let _ = SendNotifyMessageW(hwnd(i.hwnd), i.callback, WPARAM(w), LPARAM(l));
+            let (w, l) = wording(i, msg, x, y);
+            let _ = SendNotifyMessageW(hwnd(i.hwnd), i.callback, w, l);
         };
         send(WM_MOUSEMOVE);
         match c {
@@ -685,7 +719,7 @@ pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
         }
     }
 }
-fn window_pid(w: isize) -> u32 {
+pub fn window_pid(w: isize) -> u32 {
     crate::wins::pid(hwnd(w))
 }
 pub fn owner_pid(i: &Icon) -> u32 {
@@ -738,6 +772,12 @@ mod tests {
         assert!(go(&mut l, 7));
         assert_eq!((l[0].uid, l[0].callback, l[0].tip.as_str()), (7, 1234, "x"));
         assert_eq!(apply(&mut l, &parse(&wire(ADD, 7, 7, "x")).unwrap(), |_| None, drop), Some(false), "added properly later, it stays one icon");
+    }
+    #[test]
+    fn a_click_is_told_in_the_way_that_was_asked_for() {
+        let icon = |version| Icon { uid: 7, version, ..Default::default() };
+        assert_eq!(wording(&icon(3), NIN_BALLOONUSERCLICK, 5, 6), (WPARAM(7), LPARAM(0x405)));
+        assert_eq!(wording(&icon(4), NIN_BALLOONUSERCLICK, 5, -1), (WPARAM(0xFFFF_0005), LPARAM(0x7_0405)));
     }
     /// As Proton VPN does it: the window comes with the icon and is left out afterwards.
     #[test]
