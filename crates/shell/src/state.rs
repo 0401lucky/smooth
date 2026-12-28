@@ -411,6 +411,8 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// A new song, or one that was stopped or went on, is shown until then.
+    pub song_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -504,6 +506,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            song_until: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -644,6 +647,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if self.track.is_some() && self.song_until.is_some_and(|t| t > now) {
+            Pill::Media
         } else if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
@@ -664,6 +669,15 @@ impl State {
         let Some(now) = &self.track else { return false };
         let Some(next) = next else { return true };
         !open && now.playing && !next.playing && now.app == next.app && (self.next_event().is_some() || !self.busy_agents().is_empty())
+    }
+    /// How long the pill shows what has become of the music, if that is news.
+    pub fn song_news(&self, next: Option<&os::media::Track>) -> Option<Duration> {
+        let (was, is) = (self.track.as_ref()?, next.filter(|_| self.cfg.home.new_songs)?);
+        if (&was.title, &was.artist, &was.app) != (&is.title, &is.artist, &is.app) {
+            is.playing.then_some(Duration::from_millis(2500))
+        } else {
+            (was.playing != is.playing).then_some(Duration::from_millis(1500))
+        }
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
@@ -792,11 +806,8 @@ mod tests {
         st.notes.clear();
         assert_eq!(st.note(1), None);
     }
-    #[test]
-    fn the_pill_keeps_the_song_until_the_next_one() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        assert!(!st.between_songs(None, false));
-        let song = |app: &str, playing| os::media::Track {
+    fn track(app: &str, playing: bool) -> os::media::Track {
+        os::media::Track {
             app: app.into(),
             title: "Song".into(),
             artist: String::new(),
@@ -809,15 +820,36 @@ mod tests {
             can_prev: true,
             can_seek: true,
             sources: 1,
-        };
-        st.track = Some(song("a", true));
-        let (paused, other) = (song("a", false), song("b", false));
-        assert!(st.between_songs(None, false) && !st.between_songs(Some(&song("a", true)), false));
+        }
+    }
+    #[test]
+    fn the_pill_keeps_the_song_until_the_next_one() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        assert!(!st.between_songs(None, false));
+        st.track = Some(track("a", true));
+        let (paused, other) = (track("a", false), track("b", false));
+        assert!(st.between_songs(None, false) && !st.between_songs(Some(&track("a", true)), false));
         assert!(!st.between_songs(Some(&paused), false), "the song stays in the pill anyway");
         st.now = Date::new(2026, 12, 24).at(14 * 60 + 30);
         st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600 }];
         assert!(st.between_songs(Some(&paused), false));
         assert!(!st.between_songs(Some(&paused), true) && !st.between_songs(Some(&other), false));
+    }
+    #[test]
+    fn a_new_song_is_shown_for_a_moment_if_that_is_wanted() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let song = |title: &str, playing| os::media::Track { title: title.into(), ..track("a", playing) };
+        let (a, b) = (song("One", true), song("Two", true));
+        assert!(st.song_news(Some(&a)).is_none(), "it was already playing when Smooth began");
+        st.track = Some(a.clone());
+        assert!(st.song_news(Some(&b)).is_none(), "nobody asked for it");
+        st.cfg.home.new_songs = true;
+        assert!(st.song_news(Some(&b)).is_some() && st.song_news(Some(&song("One", false))).is_some());
+        assert!(st.song_news(Some(&a)).is_none() && st.song_news(None).is_none());
+        st.timer = Some(Timer { ends: Instant::now(), total: 60, paused: None, focus: false });
+        assert!(st.pill() == Pill::Timer);
+        st.song_until = Some(Instant::now() + Duration::from_secs(9));
+        assert!(st.pill() == Pill::Media);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

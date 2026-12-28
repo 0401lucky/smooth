@@ -650,7 +650,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.song_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -1117,6 +1117,12 @@ impl App {
                 st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
             }
             None => st.cover = None,
+        }
+        if let Some(d) = st.song_news(t.as_ref()) {
+            st.song_until = Some(Instant::now() + d);
+            for s in &self.screens {
+                s.land(Island::Pill, self.motion);
+            }
         }
         st.track = t;
         self.dirty |= topic::MEDIA;
@@ -1824,7 +1830,8 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        let song = st.track.is_some() && st.song_until.is_some_and(|t| t > now);
+        st.volume_until.is_some_and(|t| t > now) || !full && (shot || song || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
