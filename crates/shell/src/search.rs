@@ -9,36 +9,48 @@ use smooth_platform::apps::App;
 /// Pages of Windows settings and tools people look for: the name, what they might type instead, separated by commas, and
 /// what to open. Without a colon in it that is a file in the folder of the system.
 const PAGES: &[(&str, &str, &str, char)] = &[
-    ("Display", "", "ms-settings:display", g::SCREEN),
-    ("Sound", "", "ms-settings:sound", g::SPEAKER),
+    ("Display", "screen resolution, scaling, refresh rate", "ms-settings:display", g::SCREEN),
+    ("Sound", "speakers, microphone, headphones", "ms-settings:sound", g::SPEAKER),
+    ("Volume mixer", "", "ms-settings:apps-volume", g::SPEAKER),
     ("Bluetooth and devices", "", "ms-settings:bluetooth", g::BLUETOOTH),
     ("Wi-Fi", "", "ms-settings:network-wifi", g::WIFI[4]),
-    ("Network and internet", "", "ms-settings:network", g::NETWORK),
-    ("Wallpaper", "", "ms-settings:personalization-background", g::PICTURE),
-    ("Colours", "", "ms-settings:personalization-colors", g::BRUSH),
-    ("Installed apps", "", "ms-settings:appsfeatures", g::APPS),
-    ("Default apps", "", "ms-settings:defaultapps", g::APPS),
+    ("Network and internet", "Ethernet, proxy, IP address", "ms-settings:network", g::NETWORK),
+    ("VPN", "", "ms-settings:network-vpn", g::SHIELD),
+    ("Wallpaper", "desktop background", "ms-settings:personalization-background", g::PICTURE),
+    ("Colours", "dark mode, light mode, accent color", "ms-settings:personalization-colors", g::BRUSH),
+    ("Lock screen", "", "ms-settings:lockscreen", g::LOCK),
+    ("Fonts", "", "ms-settings:fonts", g::TEXT),
+    ("Installed apps", "uninstall a program, add or remove programs", "ms-settings:appsfeatures", g::APPS),
+    ("Default apps", "default browser, file types", "ms-settings:defaultapps", g::APPS),
     ("Startup apps", "", "ms-settings:startupapps", g::APPS),
     ("Optional features", "", "ms-settings:optionalfeatures", g::ADD),
-    ("Windows Update", "", "ms-settings:windowsupdate", g::RESTART),
-    ("Power and sleep", "", "ms-settings:powersleep", g::POWER),
-    ("Storage", "", "ms-settings:storagesense", g::DISK),
+    ("Windows Update", "check for updates", "ms-settings:windowsupdate", g::RESTART),
+    ("Recovery", "reset this PC, advanced startup", "ms-settings:recovery", g::RESTART),
+    ("Power and sleep", "battery, screen timeout", "ms-settings:powersleep", g::POWER),
+    ("Storage", "free up space, temporary files", "ms-settings:storagesense", g::DISK),
     ("Mouse", "", "ms-settings:mousetouchpad", g::SETTINGS),
-    ("Keyboard", "", "ms-settings:easeofaccess-keyboard", g::KEYBOARD),
-    ("Language and region", "", "ms-settings:regionlanguage", g::GLOBE),
-    ("Date and time", "", "ms-settings:dateandtime", g::CLOCK),
+    ("Touchpad", "", "ms-settings:devices-touchpad", g::SETTINGS),
+    ("Keyboard", "on-screen keyboard, sticky keys", "ms-settings:easeofaccess-keyboard", g::KEYBOARD),
+    ("Language and region", "add a language, keyboard layout", "ms-settings:regionlanguage", g::GLOBE),
+    ("Date and time", "time zone", "ms-settings:dateandtime", g::CLOCK),
     ("Printers and scanners", "", "ms-settings:printers", g::FILE),
     ("Accounts", "", "ms-settings:yourinfo", g::PERSON),
-    ("Privacy and security", "", "ms-settings:privacy", g::SHIELD),
-    ("Windows Security", "", "windowsdefender:", g::SHIELD),
+    ("Sign-in options", "password, PIN, fingerprint", "ms-settings:signinoptions", g::KEY),
+    ("Privacy and security", "camera, location, permissions", "ms-settings:privacy", g::SHIELD),
+    ("Windows Security", "antivirus, firewall, virus scan", "windowsdefender:", g::SHIELD),
+    ("Device encryption", "BitLocker", "ms-settings:deviceencryption", g::LOCK),
+    ("Notifications", "do not disturb", "ms-settings:notifications", g::BELL),
+    ("Accessibility", "text size, magnifier, animation effects, contrast", "ms-settings:easeofaccess", g::ACCESS),
     ("Night light", "", "ms-settings:nightlight", g::NIGHT),
     ("Taskbar", "", "ms-settings:taskbar", g::APPS),
-    ("About this PC", "", "ms-settings:about", g::INFO),
-    ("Device Manager", "", "devmgmt.msc", g::CPU),
-    ("Disk Management", "", "diskmgmt.msc", g::DISK),
+    ("About this PC", "computer name, Windows version, system information", "ms-settings:about", g::INFO),
+    ("Device Manager", "drivers", "devmgmt.msc", g::CPU),
+    ("Disk Management", "partitions, drive letters", "diskmgmt.msc", g::DISK),
     ("Windows features", "turn Windows features on or off", "OptionalFeatures.exe", g::ADD),
     ("Event Viewer", "", "eventvwr.msc", g::TODO),
     ("Task Scheduler", "", "taskschd.msc", g::TIMER),
+    ("Advanced system settings", "environment variables, virtual memory", "SystemPropertiesAdvanced.exe", g::SETTINGS),
+    ("Create a restore point", "System Restore", "SystemPropertiesProtection.exe", g::RESTART),
 ];
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
@@ -277,6 +289,23 @@ mod tests {
         st.habits.learn("not", habit(&chosen).unwrap(), 1);
         assert_eq!((first(&st, "not"), first(&st, "no"), first(&st, "noti")), ("Notepad".into(), "Notepad".into(), "Notion".into()));
         assert!(results(&st, "zzzz").iter().all(|h| habit(h).is_none()), "the web is not remembered");
+    }
+    #[test]
+    fn settings_answer_to_what_people_call_them() {
+        let st = state();
+        for (q, name) in [
+            ("dark mode", "Colours"),
+            ("resolution", "Display"),
+            ("add or remove", "Installed apps"),
+            ("bitlocker", "Device encryption"),
+            ("environment var", "Advanced system settings"),
+            ("restore point", "Create a restore point"),
+            ("time zone", "Date and time"),
+        ] {
+            let found: Vec<_> = results(&st, q).into_iter().filter(|h| h.title == name).collect();
+            assert!(found.len() == 1 && results(&st, q)[0].title == name, "{q}");
+        }
+        assert!(!results(&st, "rkm").iter().any(|h| h.title == "Colours"), "letters here and there are not enough");
     }
     #[test]
     fn tools_of_windows_are_found_once() {
