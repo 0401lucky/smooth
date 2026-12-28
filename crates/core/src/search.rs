@@ -39,9 +39,13 @@ fn both(c: char) -> Option<[char; 2]> {
         _ => return None,
     })
 }
+/// Some keyboards write an accent behind its letter, as a character of its own.
+fn accent(c: &char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}')
+}
 fn letters(text: &str) -> Vec<char> {
     let mut out = Vec::with_capacity(text.len());
-    for c in text.chars() {
+    for c in text.chars().filter(|c| !accent(c)) {
         match both(c) {
             Some(two) => out.extend(two),
             None => out.push(c),
@@ -52,7 +56,7 @@ fn letters(text: &str) -> Vec<char> {
 /// A text the way it is compared: small letters without accents.
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
+    for c in text.chars().filter(|c| !accent(c)) {
         match both(c) {
             _ if c.is_ascii() => out.push(c.to_ascii_lowercase()),
             Some(two) => out.extend(two.map(fold)),
@@ -70,8 +74,11 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
     let mut total = 0;
     let mut any = false;
     for word in query.split_whitespace() {
-        any = true;
         let q: Vec<char> = plain(word).chars().collect();
+        if q.is_empty() {
+            continue;
+        }
+        any = true;
         total += word_score(&q, &low, &start)?;
     }
     any.then_some(total - (low.len() as i32) / 4)
@@ -231,6 +238,12 @@ mod tests {
                 assert_eq!(fold(c), plain, "{c}");
             }
         }
+    }
+    #[test]
+    fn an_accent_can_be_a_character_of_its_own() {
+        assert_eq!(score("Ca\u{300}i \u{111}a\u{323}\u{306}t", "Cài đặt"), score("Cài đặt", "Cài đặt"));
+        assert_eq!(score("cafe", "Cafe\u{301}"), score("cafe", "Café"));
+        assert_eq!(score("\u{300}", "Cài đặt"), None, "nothing but an accent");
     }
     #[test]
     fn urls_and_shortcuts() {
