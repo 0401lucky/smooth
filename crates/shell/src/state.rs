@@ -441,6 +441,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// How far the settings were moved from the middle of the screen.
+    pub settings_at: (f32, f32),
 }
 
 impl State {
@@ -521,6 +523,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            settings_at: (0.0, 0.0),
         }
     }
     pub fn today(&self) -> Date {
