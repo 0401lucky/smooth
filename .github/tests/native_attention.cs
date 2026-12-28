@@ -136,7 +136,7 @@ static class AttentionProbe {
     }
     // Native COM inheritance order: ITaskbarList, ITaskbarList2 and ITaskbarList3.
     // The fixture uses only documented shell methods on windows it created.
-    [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEA84"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface Taskbar3 {
         void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h);
         void MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool on);
