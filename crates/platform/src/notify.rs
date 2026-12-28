@@ -117,7 +117,6 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
             face: face(&xml),
             source: source(&xml, &values),
-            link: link(&xml),
             tray: None,
         });
     }

@@ -730,7 +730,7 @@ mod tests {
     #[test]
     fn a_message_is_known_again_by_its_words_and_its_sender() {
         let st = with(["Mail", "Chat"].map(|id| os::apps::App { id: id.into(), name: id.into(), ..Default::default() }).into());
-        let note = |id, aumid: &str, body: &str, at| os::notify::Note { id, app: String::new(), aumid: aumid.into(), title: "Hi".into(), body: body.into(), at, face: None, link: None, tray: None };
+        let note = |id, aumid: &str, body: &str, at| os::notify::Note { id, app: String::new(), aumid: aumid.into(), title: "Hi".into(), body: body.into(), at, face: None, link: None, source: None, tray: None };
         let balloon = note(0, "Mail", "there", 100);
         let filed = [note(1, "Mail", "there", 101), note(2, "Some.Program", "there", 100), note(3, "Chat", "there", 100), note(4, "Mail", "you", 100), note(5, "Mail", "there", 90)];
         assert_eq!(filed.map(|n| st.same_message(&balloon, &n)), [true, true, false, false, false]);
