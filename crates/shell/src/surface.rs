@@ -41,6 +41,8 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
+/// How wide the edge is that a list can be dragged by.
+const GRIP: f32 = 8.0;
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 
@@ -67,7 +69,10 @@ struct Body {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
+    /// The mark that shows how far down the list is.
     thumb: SpriteVisual,
+    /// The pointer is at it, so it stays in sight and can be dragged.
+    held: bool,
     area: Rect,
     total: f32,
     scroll: f32,
@@ -94,7 +99,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, day, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, held: false, area, total, scroll: 0.0, day, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -192,10 +197,15 @@ impl Body {
     }
     /// Put the mark on the right edge where the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
+        let (y, h) = self.marked();
+        let w = if self.held { 6.0 } else { 3.0 };
+        self.thumb.SetSize(Vector2 { X: (w * k).round(), Y: h * k })?;
+        glide(&self.thumb, ((self.area.w - w - 1.0) * k).round(), y * k, spring)
+    }
+    /// Where the mark is, and how long.
+    fn marked(&self) -> (f32, f32) {
         let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
-        let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
-        self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
-        glide(&self.thumb, ((self.area.w - 4.0) * k).round(), y * k, spring)
+        ((self.area.h - h) * self.scroll / self.limit().max(1.0), h)
     }
     fn go(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
         let to = to.clamp(0.0, self.limit());
@@ -205,8 +215,11 @@ impl Body {
         self.scroll = to;
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
-        // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        if self.held {
+            return Ok(());
+        }
+        // Show for a moment where we are.
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
@@ -812,6 +825,26 @@ impl Page {
             Some(b) => b.go(cx, w, b.scroll + turn.distance(crate::win::wheel_lines(), b.area.h), spring).map(|_| true),
             None => Ok(false),
         }
+    }
+    /// The edge a list is dragged by, if that is where the point is: how far down the mark it is held.
+    pub fn edge(&self, x: f32, y: f32) -> Option<f32> {
+        let b = self.body.as_ref().filter(|b| b.limit() > 0.0)?;
+        let ((top, h), down) = (b.marked(), y - b.area.y);
+        let on = rect(b.area.right() - GRIP, b.area.y, GRIP, b.area.h).contains(x, y);
+        on.then(|| if (top..=top + h).contains(&down) { down - top } else { h / 2.0 })
+    }
+    /// The pointer has come to that edge, or left it.
+    pub fn hold(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        b.held = on;
+        b.mark(cx.scale, None)?;
+        fade(&b.thumb, None, on as u8 as f32, cx.motion.content_in(), Duration::ZERO)
+    }
+    /// Scroll until the mark is at `top`.
+    pub fn drag(&mut self, cx: &Cx, w: &What, top: f32) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        let room = (b.area.h - b.marked().1).max(1.0);
+        b.go(cx, w, (top - b.area.y) / room * b.limit(), None)
     }
 
     fn leave(&self, time: Duration) -> Result<()> {

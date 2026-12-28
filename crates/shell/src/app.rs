@@ -222,6 +222,8 @@ pub struct App {
     pub unanswered: Option<(String, isize)>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
+    /// The list whose edge it is at.
+    pub edge: Option<(isize, Slot)>,
     /// The window that is shown whole while pointing at its preview.
     pub peeked: Option<isize>,
     /// Where it is, on which input window.
@@ -379,6 +381,7 @@ impl App {
             agents_at: None,
             unanswered: None,
             hover: None,
+            edge: None,
             peeked: None,
             pointer: None,
             last: (0, 0),
@@ -1515,7 +1518,7 @@ impl App {
     }
     pub fn start_over(&mut self) {
         self.end_peek();
-        (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
+        (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
