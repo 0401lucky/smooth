@@ -222,6 +222,8 @@ pub struct App {
     pub unanswered: Option<(String, isize)>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
+    /// Another program's file or text hangs on it, over our windows.
+    pub dropping: bool,
     /// The list whose edge it is at.
     pub edge: Option<(isize, Slot)>,
     /// The window that is shown whole while pointing at its preview.
@@ -382,6 +384,7 @@ impl App {
             unanswered: None,
             hover: None,
             edge: None,
+            dropping: false,
             peeked: None,
             pointer: None,
             last: (0, 0),
