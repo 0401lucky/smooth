@@ -5,6 +5,7 @@ use crate::image::{save_png, Pixels};
 use std::{
     fs,
     path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 use windows::Win32::{
@@ -25,20 +26,68 @@ const MANIFEST: &str = r##"<?xml version="1.0" encoding="utf-8"?>
   </Applications>
 </Package>"##;
 
-struct Cleanup(PathBuf);
+struct FixtureDir(PathBuf);
+impl FixtureDir {
+    fn at(timestamp: u128) -> Self {
+        // Windows may return the same wall-clock timestamp to concurrent test
+        // threads. The counter also makes directories unique within a process.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("smooth-package-review-{}-{timestamp}-{serial}", std::process::id()));
+        // No guard exists until create_dir succeeds. Never clean up an existing
+        // directory (e.g. a stale fixture with a reused PID).
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+}
+
+impl Drop for FixtureDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn native_fixture_directories_are_unique_even_with_one_clock_tick() {
+    const COUNT: usize = 8;
+    let workers = std::sync::Barrier::new(COUNT);
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    // With every directory kept alive until all workers join, the old
+    // PID+timestamp name deterministically fails with ERROR_ALREADY_EXISTS.
+    let roots = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..COUNT)
+            .map(|_| {
+                scope.spawn(|| {
+                    workers.wait();
+                    FixtureDir::at(timestamp)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|worker| worker.join().unwrap()).collect::<Vec<_>>()
+    });
+    let paths: std::collections::HashSet<_> = roots.iter().map(|root| root.0.clone()).collect();
+    assert_eq!(paths.len(), COUNT);
+    assert!(paths.iter().all(|path| path.is_dir()));
+    drop(roots);
+    assert!(paths.iter().all(|path| !path.exists()));
+}
+
+struct Cleanup {
+    root: FixtureDir,
+    // COM initialization and uninitialization must be on the same test thread.
+    _thread: std::marker::PhantomData<*mut ()>,
+}
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0); // Only our own newly created fixture.
         unsafe { CoUninitialize() };
     }
 }
 
 fn native_fixture() -> (Cleanup, String) {
-    let root = std::env::temp_dir().join(format!("smooth-package-review-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-    fs::create_dir(&root).unwrap();
+    let root = FixtureDir::at(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos());
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
-    let clean = Cleanup(root);
-    let root = &clean.0;
+    let clean = Cleanup { root, _thread: std::marker::PhantomData };
+    let root = &clean.root.0;
     fs::write(root.join("AppxManifest.xml"), MANIFEST).unwrap();
     let family = unsafe {
         let f: IAppxFactory = CoCreateInstance(&AppxFactory, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -52,7 +101,7 @@ fn native_fixture() -> (Cleanup, String) {
 #[test]
 fn package_identity_theme_and_publisher_art_survive_native_roundtrip() {
     let (clean, family) = native_fixture();
-    let root = &clean.0;
+    let root = &clean.root.0;
     let art = root.join("Art");
     let square = |pixel: [u8; 4]| Pixels { w: 32, h: 32, bgra: pixel.repeat(32 * 32) };
     let mut cross = square([0, 0, 0, 0]);
@@ -90,7 +139,7 @@ fn package_identity_theme_and_publisher_art_survive_native_roundtrip() {
 #[test]
 fn normal_light_uses_visible_unplated_ink_without_repainting_or_trimming() {
     let (clean, family) = native_fixture();
-    let root = &clean.0;
+    let root = &clean.root.0;
     let first = format!("{family}!First");
     let art = root.join("Art");
     let generic = art.join("First.targetsize-32_altform-unplated.png");
