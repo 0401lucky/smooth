@@ -1064,6 +1064,9 @@ impl App {
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {
+                if self.screen(self.here()).is_some_and(|s| crate::views::crowded_out(&self.st, s.ctx)) {
+                    self.st.month = false;
+                }
                 if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
                     self.set_field(None);
                     self.st.tab = Tab::Notes;

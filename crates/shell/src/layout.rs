@@ -76,10 +76,16 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
-/// Keep the whole row clear, even when a notification makes the pill taller.
+/// How far from the edge a floating panel starts. Keeps the whole row clear, even when a notification makes the pill taller.
+fn inset(st: &State) -> f32 {
+    MARGIN + bar::pill_height(st) + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
+}
+/// How tall a panel of an island can be.
+pub fn room(st: &State, ctx: Ctx) -> f32 {
+    ctx.h - if st.cfg.bar.floating_panels { inset(st) + MARGIN } else { 24.0 }
+}
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = inset(st);
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));

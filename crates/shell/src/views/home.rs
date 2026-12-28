@@ -11,6 +11,11 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+/// Shorter than this a list is of no use.
+const SHORT: f32 = 120.0;
+/// A row in the list of the day, and how many of them are shown.
+const EVENT: f32 = 40.0;
+const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -29,40 +34,67 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
-    } else {
-        n.min(4) as f32 * 40.0
+
+/// What there is room for.
+struct Parts {
+    media: bool,
+    timer: bool,
+    /// How tall the list under the tabs is.
+    list: Option<f32>,
+    events: usize,
+}
+impl Parts {
+    fn height(&self, st: &State, weeks: usize) -> f32 {
+        let mut y = PAD + 50.0 + 12.0;
+        if self.media {
+            y += 116.0 + 10.0;
+        }
+        if self.timer {
+            y += 52.0 + 10.0;
+        }
+        if let Some(list) = self.list {
+            // A single list needs no switch above it.
+            y += if tabs(st).len() > 1 { 36.0 + 10.0 } else { 0.0 } + list + 10.0;
+        }
+        if st.cfg.home.calendar {
+            y += 34.0 + 22.0 + weeks as f32 * 40.0 + 8.0 + self.events as f32 * EVENT + 8.0 + 40.0 + PAD - 4.0;
+        }
+        y
     }
+}
+/// The field for a new event is at the very end. To keep it in reach on a low screen the day shows fewer events and the
+/// list gets shorter. What is above the calendar leaves only for the whole month, and is back when that is closed.
+fn parts(st: &State, ctx: Ctx) -> Parts {
+    let (h, room) = (&st.cfg.home, crate::layout::room(st, ctx));
+    let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT), events: 1 };
+    if h.calendar && st.month {
+        // As for the longest month, so that nothing comes and goes from one to the next.
+        let leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
+        for leave in leaving {
+            if p.height(st, 6) > room {
+                leave(&mut p);
+            }
+        }
+    }
+    let weeks = weeks(st);
+    let more = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;
+    p.events = st.agenda(st.day).len().min(EVENTS).min(1 + more).max(1);
+    let left = room - p.height(st, weeks);
+    p.list = p.list.map(|l| (l + left).clamp(SHORT, LIST));
+    p
+}
+/// Whether the whole month leaves no room for the lists.
+pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
+    tab(st).is_some() && parts(st, ctx).list.is_none()
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
-    }
-    if h.timer {
-        y += 52.0 + 10.0;
-    }
-    if tab(st).is_some() {
-        y += LIST + 10.0;
-    }
-    // A single list needs no switch above it.
-    if tabs(st).len() > 1 {
-        y += 36.0 + 10.0;
-    }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
-    }
-    (W, y.min(ctx.h - 24.0))
+    (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
+    let parts = parts(st, ui.ctx);
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
@@ -82,15 +114,15 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
+    if parts.media {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
-    if h.timer {
+    if parts.timer {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
-    if let Some(on) = tab(st) {
+    if let (Some(on), Some(height)) = (tab(st), parts.list) {
         if tabs(st).len() > 1 {
             let items: Vec<_> = tabs(st)
                 .into_iter()
@@ -106,7 +138,7 @@ pub fn draw(ui: &mut Ui) {
             ui.segments(a.cut_top(36.0), &items);
             a.cut_top(10.0);
         }
-        let mut list = a.cut_top(LIST);
+        let mut list = a.cut_top(height);
         a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
@@ -133,8 +165,8 @@ pub fn draw(ui: &mut Ui) {
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
-    if h.calendar {
-        calendar(ui, a);
+    if st.cfg.home.calendar {
+        calendar(ui, a, parts.events);
     }
 }
 
@@ -365,7 +397,7 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect) {
+fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
@@ -416,11 +448,11 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     a.cut_top(8.0);
     let list = st.agenda(st.day);
     if list.is_empty() {
-        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
+        ui.text(tr("Nothing planned"), a.cut_top(EVENT).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
     let times: Vec<(bool, String)> = list
         .iter()
-        .take(4)
+        .take(events)
         .map(|(start, end, _, _, own)| match part(*start, *end, st.day) {
             Part::Whole => (true, tr("All day").into()),
             // One of your own without a time is kept at midnight.
@@ -432,7 +464,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     // The titles stay in line, also behind a long time.
     let wide = times.iter().map(|t| ui.p.measure(&t.1, 12.5, 600) + 8.0).fold(62.0, f32::max);
     for (i, ((_, end, title, place, own), (all_day, when))) in list.iter().zip(&times).enumerate() {
-        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
+        let mut r = a.cut_top(EVENT).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let past = st.day < today || !all_day && *end < st.now;
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
@@ -441,8 +473,8 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
         }
-        if i == 3 && list.len() > 4 {
-            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
+        if i + 1 == events && list.len() > events {
+            ui.right(&format!("+{}", list.len() - events), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
         }
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
@@ -478,5 +510,41 @@ mod tests {
         let (list, total) = out.body.unwrap();
         assert!(clear(&out).unwrap().y >= list.bottom());
         assert!(clear(&easel.draw(&st, ctx, (list.w, total), body)).is_none(), "one is enough");
+    }
+    #[test]
+    fn a_new_event_can_be_typed_on_a_low_screen() {
+        let easel = Easel::new();
+        let mut st = state();
+        // Six weeks, and more on that day than is ever shown.
+        st.day = smooth_core::date::Date::new(2026, 8, 14);
+        st.own = (8..14).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
+        st.track = Some(smooth_platform::media::Track {
+            app: String::new(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: false,
+            position: 0.0,
+            duration: 60.0,
+            at: std::time::Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        // 1080 lines at 100, 125, 150, 175 and 200 %, and a small laptop.
+        for h in [1080.0, 864.0, 768.0, 720.0, 617.0, 540.0] {
+            for (month, floating) in [(false, false), (true, false), (false, true), (true, true)] {
+                (st.month, st.cfg.bar.floating_panels) = (month, floating);
+                let ctx = screen(h);
+                assert!(month || !crowded_out(&st, ctx), "only the month takes the place of the list");
+                if !month && h < 730.0 {
+                    continue;
+                }
+                let (w, tall) = size(&st, ctx);
+                let field = easel.draw(&st, ctx, (w, tall), draw).spots.into_iter().find(|s| matches!(s.act, Act::Field(Field::Agenda))).unwrap().r;
+                assert!(tall <= crate::layout::room(&st, ctx) && field.h >= 36.0 && field.bottom() <= tall, "{field:?} in {tall} on {h}, month: {month}");
+            }
+        }
     }
 }
