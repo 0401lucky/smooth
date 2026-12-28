@@ -206,15 +206,20 @@ const TICKS: f64 = 1e7;
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = answer(r.OpenReadAsync()).ok()?;
-    let n = s.Size().ok()?;
-    if n == 0 || n > 20_000_000 {
-        return None;
-    }
     let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    answer::<u32>(rd.LoadAsync(n as u32).and_then(|a| a.cast())).ok()?;
-    let mut b = vec![0u8; n as usize];
-    rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    // Some players do not know the size beforehand, or hand it over in pieces.
+    let mut b = vec![];
+    loop {
+        let (at, n) = (b.len(), answer::<u32>(rd.LoadAsync(1 << 16).and_then(|a| a.cast())).ok()? as usize);
+        if n == 0 {
+            return image::decode(&b, 400).ok();
+        }
+        if at + n > 20_000_000 {
+            return None;
+        }
+        b.resize(at + n, 0);
+        rd.ReadBytes(&mut b[at..]).ok()?;
+    }
 }
 
 struct Watch {
@@ -291,6 +296,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
         let mut song = (String::new(), String::new(), None);
+        // Has a missing cover been asked for a second time?
+        let mut again = false;
         let mut last: Option<Track> = None;
         let (mut news, mut wish) = (News { sessions: true, ..Default::default() }, None);
         let mut transports = Vec::new();
@@ -348,6 +355,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     Some(Cmd::Seek(t)) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
                     _ => Ok(()),
                 };
+                if !(news.song || again || song.0.is_empty()) && song.2.is_none() {
+                    (news.song, again) = (true, true);
+                }
                 if news.song {
                     if let Ok(p) = answer(s.TryGetMediaPropertiesAsync()) {
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
@@ -356,6 +366,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                         // Keep the same picture object when nothing changed, so nothing is redrawn.
                         let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
                         if !keep {
+                            again &= song.0 == title && song.1 == artist;
                             song = (title, artist, new.map(Arc::new));
                         }
                     }
