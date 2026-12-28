@@ -277,8 +277,9 @@ process means nothing. An app counts as gone when its entry is, and only then do
 version once. It never installs anything by itself.
 
 A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
-SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
-against somebody who can publish releases here; that would take a signature.
+SHA-256 sum. A program built for ARM64 looks for `smooth-arm64.exe` instead, so neither takes the file of the other. The sum is the one GitHub works
+out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not against somebody who can publish releases
+here; that would take a signature.
 
 A running program cannot be overwritten, but it can be renamed. So:
 
