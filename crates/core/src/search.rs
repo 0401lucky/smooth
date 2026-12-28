@@ -169,7 +169,7 @@ fn slip(q: &[char], name: &[char], spare: bool) -> bool {
 
 /// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
-    let (key, rest) = query.trim().split_once(' ')?;
+    let (key, rest) = query.trim().split_once(char::is_whitespace)?;
     let rest = rest.trim();
     if rest.is_empty() {
         return None;
@@ -304,5 +304,13 @@ mod tests {
         assert_eq!(["en", "pl", "zh-tw"].map(|l| wikipedia(l, "a b")), ["en", "pl", "zh"].map(|l| format!("https://{l}.wikipedia.org/w/index.php?search=a%20b")));
         assert_eq!(shortcut("yt lo fi").unwrap().1, "https://www.youtube.com/results?search_query=lo%20fi");
         assert_eq!(encode("zażółć"), "za%C5%BC%C3%B3%C5%82%C4%87");
+    }
+    #[test]
+    fn shortcuts_accept_pasted_whitespace_and_full_width_spaces() {
+        for q in ["yt\tlo fi", "yt\u{3000}lo fi", "yt\u{a0} lo fi"] {
+            assert_eq!(shortcut(q), shortcut("yt lo fi"), "{q}");
+        }
+        assert_eq!(shortcut("yt\t "), None);
+        assert_eq!(shortcut("ytlo fi"), None);
     }
 }
