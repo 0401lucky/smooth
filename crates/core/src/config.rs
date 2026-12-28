@@ -469,6 +469,12 @@ impl Config {
         let t = text.trim_start_matches('\u{feff}');
         (!t.trim().is_empty() && t.parse::<toml::Table>().is_ok()).then(|| Config::parse(t))
     }
+    /// Settings from a file that the user picked. `None` if there are none in it, so that a wrong file does not reset everything.
+    pub fn given(text: &str) -> Option<Config> {
+        let t: toml::Table = text.trim_start_matches('\u{feff}').parse().ok()?;
+        let ours = toml::Table::try_from(Config::default()).ok()?;
+        t.iter().any(|(k, v)| v.is_table() && ours.contains_key(k)).then(|| Config::parse(text.trim_start_matches('\u{feff}')))
+    }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
         if t.parse::<toml::Table>().is_err() {
@@ -504,6 +510,14 @@ mod tests {
         assert_eq!(Config::changed("\u{feff}[bar]\nhide = \"always\"").unwrap().bar.hide, Hide::Always);
         let c = Config::default();
         assert_eq!(Config::changed(&toml::to_string_pretty(&c).unwrap()), Some(c));
+    }
+
+    #[test]
+    fn a_file_of_another_program_holds_no_settings() {
+        for t in ["", "[package]\nname = \"smooth\"", "bar = 3", "[bar"] {
+            assert_eq!(Config::given(t), None, "{t:?}");
+        }
+        assert_eq!(Config::given("[bar]\nhide = \"always\"").unwrap().bar.hide, Hide::Always);
     }
 
     #[test]

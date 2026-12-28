@@ -412,6 +412,14 @@ impl App {
                     self.say(tr("That did not work"), &e.message());
                 }
             }
+            Act::KeepSettings => {
+                self.close(false);
+                jobs::keep_settings(&self.link, self.st.cfg.clone());
+            }
+            Act::LoadSettings => {
+                self.close(false);
+                jobs::load_settings(&self.link);
+            }
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {

@@ -1,6 +1,7 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
+use smooth_core::config::Config;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
@@ -12,7 +13,7 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -69,6 +70,10 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    /// The settings are in the file the user chose, or what went wrong.
+    Kept(Result<(), String>),
+    /// Settings from such a file; `None` if there are none in it.
+    Loaded(Option<Box<Config>>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -376,7 +381,7 @@ pub fn github(link: &Link, user: &str) {
 pub fn claude_file() -> PathBuf {
     data_dir().join("claude.json")
 }
-fn age(p: &std::path::Path) -> Option<i64> {
+fn age(p: &Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
 }
 /// What the search for limits came upon.
@@ -472,7 +477,7 @@ fn claude_app_file() -> Option<Dated> {
     let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
     claude_app_file_in(dir("LOCALAPPDATA").as_deref(), dir("APPDATA").as_deref())
 }
-fn claude_app_file_in(local: Option<&std::path::Path>, roaming: Option<&std::path::Path>) -> Option<Dated> {
+fn claude_app_file_in(local: Option<&Path>, roaming: Option<&Path>) -> Option<Dated> {
     const NAME: &str = "plan-usage-history.json";
     let editions = local.into_iter().flat_map(|d| std::fs::read_dir(d.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path()));
     let msix = local.into_iter().flat_map(|d| {
@@ -545,8 +550,27 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {
-        if let Some(p) = crate::pick::file() {
+        if let Some(p) = crate::pick::picture() {
             link.send(Msg::ChosenIcon(id, p));
+        }
+    });
+}
+
+/// Write the settings into a file the user chooses.
+pub fn keep_settings(link: &Link, cfg: Config) {
+    let link = link.clone();
+    thread("settings", move || {
+        if let Some(p) = crate::pick::settings(true) {
+            link.send(Msg::Kept(cfg.save(Path::new(&p)).map_err(|e| e.to_string())));
+        }
+    });
+}
+/// Read them from such a file.
+pub fn load_settings(link: &Link) {
+    let link = link.clone();
+    thread("settings", move || {
+        if let Some(p) = crate::pick::settings(false) {
+            link.send(Msg::Loaded(std::fs::read_to_string(p).ok().and_then(|t| Config::given(&t)).map(Box::new)));
         }
     });
 }

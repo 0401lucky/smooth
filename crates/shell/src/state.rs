@@ -234,6 +234,9 @@ pub enum Act {
     Autostart(bool),
     /// Copy this program to the user's programs and go on from there.
     Install,
+    /// Write the settings into a file of the user's choice, or take them from one.
+    KeepSettings,
+    LoadSettings,
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
