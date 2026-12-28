@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use crate::win;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -13,6 +14,7 @@ use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{feeds, quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
 /// Where an action was started.
 #[derive(Clone, Copy)]
@@ -310,6 +312,8 @@ impl App {
             }
 
             Act::Session(s) => {
+                // As in Windows, Shift with Restart leads to the recovery options.
+                let shift = win::held(VK_SHIFT);
                 self.close(false);
                 self.save_now();
                 match s {
@@ -317,7 +321,7 @@ impl App {
                     Session::Sleep => util::session::sleep(),
                     Session::Hibernate => util::session::hibernate(),
                     Session::SignOut => util::session::sign_out(),
-                    Session::Restart => util::session::restart(),
+                    Session::Restart => util::session::restart(shift),
                     Session::ShutDown => util::session::shut_down(),
                 }
             }
