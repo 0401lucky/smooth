@@ -44,7 +44,7 @@ fn tile(k: f32) -> f32 {
 /// How wide the edge is that a list can be dragged by.
 const GRIP: f32 = 8.0;
 /// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.4;
+pub const GROWTH: f32 = 1.4;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
