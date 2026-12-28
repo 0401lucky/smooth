@@ -6,7 +6,7 @@ use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::update::Answer;
-use crate::views::topic;
+use crate::views::{self, topic};
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
@@ -1178,6 +1178,7 @@ impl App {
                 }
             }
             Msg::Stats(s, top) => {
+                let was = views::bar::meters(st);
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
@@ -1190,7 +1191,12 @@ impl App {
                 if let Some(t) = top {
                     st.top = t;
                 }
-                self.dirty |= topic::STATS;
+                // The curve of the processor always moves on, and a panel shows more than the bar.
+                self.dirty |= if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(_))) {
+                    topic::STATS
+                } else {
+                    views::bar::meters(st).iter().zip(&was).filter(|(now, was)| now != was).fold(topic::CPU, |all, (m, _)| all | m.0)
+                };
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
@@ -2267,8 +2273,8 @@ impl App {
         }
         if self.st.cfg.ai.warn && !self.quiet() {
             for (name, t, w) in news {
-                let what = crate::views::widgets::window_name(&w);
-                let limit = |used| crate::views::bar::limit(&self.st.cfg.ai, used);
+                let what = views::widgets::window_name(&w);
+                let limit = |used| views::bar::limit(&self.st.cfg.ai, used);
                 match t {
                     Turn::NearlyOut if w.resets_at > now => self.say(
                         &format!("{name}: {}", tr("limit nearly used up")),
@@ -2293,7 +2299,7 @@ impl App {
         if looking || self.quiet() {
             return;
         }
-        let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
+        let body = [views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.say(&a.title, &body);
         if let Some(t) = &mut self.st.toast {
             (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));

@@ -85,6 +85,11 @@ pub fn draw(ui: &mut Ui, i: Island) {
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
 
+/// The meters that need no new picture while what they say stays the same.
+pub fn meters(st: &State) -> [(u32, String); 3] {
+    use super::topic::*;
+    [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i)))
+}
 /// What an island says, in words.
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
@@ -783,6 +788,22 @@ mod tests {
         let says = |count| limit(&Ai { count, ..Default::default() }, 62.0);
         assert_eq!((says(Count::Used), says(Count::Left)), ("62% used".into(), "38% left".into()));
     }
+
+    #[test]
+    fn a_meter_is_painted_again_only_when_it_says_something_else() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        (st.stats.mem_total, st.stats.mem_used) = (32 << 30, 8 << 30);
+        let was = meters(&st);
+        st.stats.mem_used += 1000;
+        assert_eq!(meters(&st), was);
+        st.stats.mem_used += 1 << 30;
+        let now = meters(&st);
+        assert_ne!(now[0], was[0]);
+        assert_eq!(now[1..], was[1..]);
+    }
+
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");
