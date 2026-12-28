@@ -205,11 +205,6 @@ pub fn all() -> Vec<HWND> {
     }
     all
 }
-/// Has Explorer put the desktop in front of this window? “Show desktop” does not minimise a game in full screen.
-pub fn behind_desktop(h: isize) -> bool {
-    let desktop = unsafe { GetShellWindow() };
-    !desktop.is_invalid() && all().into_iter().find(|w| *w == desktop || id(*w) == h) == Some(desktop)
-}
 pub fn pid(h: HWND) -> u32 {
     let mut p = 0;
     unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
@@ -442,6 +437,13 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     let framed = maximised && (resizable || style.contains(WS_CAPTION)) || resizable && !style.contains(WS_POPUP);
     // Some games keep the frame of their window when they take the screen for themselves.
     !framed || exclusive()
+}
+
+/// Windows behind the desktop. There are none, until Win+D raises it over a game that does not let itself be minimised.
+pub fn behind_desktop() -> Vec<isize> {
+    let below = |h: &HWND| unsafe { GetWindow(*h, GW_HWNDNEXT).ok() };
+    let desktop = Some(unsafe { GetShellWindow() }).filter(|h| !h.is_invalid());
+    std::iter::successors(desktop, below).skip(1).take(1000).map(id).collect()
 }
 
 /// The monitor a window covers completely, taskbar area included.

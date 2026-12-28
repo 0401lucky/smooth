@@ -1723,15 +1723,16 @@ impl App {
         // Start takes focus from the game. Keep checking the window it will return to.
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
+        let behind = wins::behind_desktop();
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st)) && !wins::behind_desktop(w.hwnd);
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
+            let reaches = |w: &wins::Win| wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
+            if self.st.cfg.bar.hide == Hide::Covered && in_sight(&self.st.wins, &behind).any(reaches) {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
-            let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
-            if self.xbox || [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id) && !wins::behind_desktop(h)) {
+            let top = in_sight(&self.st.wins, &behind).find(|w| w.monitor == s.m.id).map(|w| w.hwnd);
+            if self.xbox || [Some(front).filter(|h| !behind.contains(h)), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
                 covered.push(s.m.id);
             }
         }
@@ -2655,6 +2656,11 @@ pub fn start(run: Run) -> Result<()> {
     Ok(())
 }
 
+/// The windows that can cover something. `behind`: those the desktop was raised over.
+fn in_sight<'a>(wins: &'a [wins::Win], behind: &'a [isize]) -> impl Iterator<Item = &'a wins::Win> {
+    wins.iter().filter(|w| !w.minimized && !behind.contains(&w.hwnd))
+}
+
 fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BANDS]) -> Option<[f32; os::audio::BANDS]> {
     (listening && playing).then_some(incoming)
 }
@@ -2689,6 +2695,14 @@ mod tests {
         assert!(replace_pictures(&mut have, vec![(1, picture(10)), (2, picture(30))]));
         assert_eq!((have[&1].bgra[0], have[&2].bgra[0]), (10, 30));
         assert!(replace_pictures(&mut have, vec![(1, picture(10))]) && !have.contains_key(&2));
+    }
+
+    #[test]
+    fn a_game_behind_the_desktop_covers_nothing() {
+        let win = |hwnd, minimized| wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 1 };
+        let all = [win(1, true), win(2, false), win(3, false)];
+        let seen = |behind: &[isize]| in_sight(&all, behind).map(|w| w.hwnd).collect::<Vec<_>>();
+        assert_eq!((seen(&[]), seen(&[2])), (vec![2, 3], vec![3]));
     }
 
     #[test]
