@@ -3,6 +3,20 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.2
+
+### 简体中文
+
+- 修复浅色主题下部分打包应用（例如 Windows Terminal）在悬浮栏出现额外底板的问题。优先使用应用自带的浅色图标；如果应用未提供专用素材，仅在其普通无底板图标清晰可见时使用，否则仍由 Windows 提供图标。
+- 保留普通应用原有的方形图标，不抠图、不改变图标颜色或透明度。深色主题的图标选择保持原样。
+- Windows 10 22H2 仍处于兼容性试验阶段，尚未完成真实 Windows 10 桌面验证。
+
+### English
+
+- Fixed unwanted icon plates on the bar in light theme for packaged apps such as Windows Terminal. Smooth prefers the app's own light-theme artwork. When that is missing, it uses the standard unplated artwork only if it is readable on a light background; otherwise Windows still supplies the icon.
+- Normal apps keep their original artwork, including square icons. No colours or transparency are changed. Icon selection in dark theme stays the same.
+- Windows 10 22H2 support remains experimental; testing on a real Windows 10 desktop is still pending.
+
 ## 0.6.1
 
 ### 简体中文
