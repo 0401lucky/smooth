@@ -49,7 +49,7 @@ def synthetic_environment(profile):
     return env
 
 
-def compile_fixture(root):
+def compile_fixture(root, source=None):
     framework = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319'
     fixture = root / 'SmoothAttentionFixture.exe'
     # Fully opaque 32-DIP test artwork, both the EXE's own resource and its
@@ -64,7 +64,7 @@ def compile_fixture(root):
                     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
                     *['/reference:' + str(framework / 'WPF' / (s + '.dll'))
                       for s in ('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')],
-                    str(Path(__file__).with_suffix('.cs'))], check=True, timeout=30)
+                    str(source if source is not None else Path(__file__).with_suffix('.cs'))], check=True, timeout=30)
     return fixture
 
 

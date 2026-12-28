@@ -1,22 +1,68 @@
-name: Isolated Windows 11 input capability
+name: Isolated Windows 11 background attention
 on:
   push:
     branches: [aries/arm64-input-diagnosis-061]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 jobs:
-  capability:
-    name: Identify the disposable client's input capability without Smooth
+  background:
     if: github.repository == '0401lucky/smooth' && !github.event.repository.private && github.ref == 'refs/heads/aries/arm64-input-diagnosis-061'
     runs-on: windows-11-arm
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Check the desktop with an independent synthetic window; do not send any input
-        shell: powershell
+      - name: Pin the verified source PR, native Windows job, immutable artifact IDs and archive digests
+        shell: pwsh
         env:
-          SMOOTH_DISPOSABLE_DESKTOP_DIAGNOSTIC: 'true'
-        run: ./.github/tests/arm_desktop_capability.ps1
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = 'repos/0401lucky/smooth'; $commit = '97e323b6ed513cbdc314655cc6c74e3842b298c7'
+          $pr = gh api "$repo/pulls/9" | ConvertFrom-Json
+          $run = gh api "$repo/actions/runs/52211378593" | ConvertFrom-Json
+          $job = gh api "$repo/actions/jobs/161455864374" | ConvertFrom-Json
+          if ($pr.head.sha -ne $commit -or $run.head_sha -ne $commit -or $run.event -ne 'pull_request' -or $run.head_repository.full_name -ne '0401lucky/smooth' -or $job.run_id -ne 52211378593 -or $job.conclusion -ne 'success') { throw 'Source PR / tested Windows job mismatch' }
+          $expected = @(
+            @(18016179356, 'smooth-x64', 'sha256:4d9dfc8273f98c595e7582fdd5c7fa0c1ba8648fb51ddeffb96013c3ccdd4a79'),
+            @(18017330298, 'system-package-probe-x64', 'sha256:f57c5c7fa86d0f0a7669b5cd6efb0eee9a588ba69479ed93bcefb653c7a30893')
+          )
+          foreach ($e in $expected) {
+            $asset=gh api "$repo/actions/artifacts/$($e[0])" | ConvertFrom-Json
+            if ($asset.id -ne $e[0] -or $asset.name -cne $e[1] -or $asset.digest -cne $e[2] -or $asset.expired -or $asset.workflow_run.id -ne 52211378593) { throw 'Immutable test asset mismatch' }
+          }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: '18016179356'
+          run-id: '52211378593'
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: trial-bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: '18017330298'
+          run-id: '52211378593'
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: package-probe
+      - name: Verify raw executable and run the native client without takeover
+        shell: pwsh
+        run: |
+          if ((Get-FileHash trial-bin/smooth.exe).Hash -ne 'a534a262b268fcc4ad91df379c20e482d430cfaab98c1291f0201f1c8bb4e557' -or (Get-Item trial-bin/smooth.exe).Length -ne 4418048) { throw 'Raw tested EXE mismatch' }
+          python .github/tests/native_trial.py trial-bin/smooth.exe --disposable-desktop --expect win11-arm64
+      - name: Verify registered package artwork on the actual Windows client
+        shell: powershell
+        run: .github/tests/native_package.ps1 -Harness package-probe/registered-package-probe.exe
+      - name: Render the amber dot, red backing and clean state on the client at four display scales
+        shell: powershell
+        run: .github/tests/attention_pixels.ps1 -Exe trial-bin/smooth.exe
+      - name: Send a real signal from synthetic background windows without mouse, keyboard or foreground access
+        shell: pwsh
+        timeout-minutes: 3
+        env:
+          SMOOTH_DISPOSABLE_BACKGROUND_ATTENTION: 'true'
+        run: python .github/tests/native_background_attention.py trial-bin/smooth.exe --sha256 a534a262b268fcc4ad91df379c20e482d430cfaab98c1291f0201f1c8bb4e557
