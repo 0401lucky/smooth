@@ -337,7 +337,6 @@ fn bar(l: &mut List) {
             picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
         );
     }
-    l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
     l.pick(
         tr("Hide by itself"),
         tr("Touch the screen edge to bring it back"),
@@ -348,13 +347,22 @@ fn bar(l: &mut List) {
         Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
         Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
     }
+    l.section(tr("Layout"));
+    let layout = |to: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(to)) };
+    let now = cfg.bar.layout();
+    l.pick(tr("Islands"), "", &[(tr("Middle"), Layout::Middle), (tr("As in Windows"), Layout::Windows)].map(|(name, to)| (name, now == Some(to), layout(to))));
+    l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
+    l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
+    l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
 }
 
 fn islands(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("On the bar"));
-    l.note(tr("Drag islands along the bar to arrange them."));
+    if !cfg.bar.locked {
+        l.note(tr("Drag islands along the bar to arrange them."));
+    }
     for i in Island::ALL.iter().copied() {
         let now = cfg.bar.zone(i);
         let places = [(tr("Off"), None), (tr("Left"), Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (tr("Right"), Some(Zone::Right))];
