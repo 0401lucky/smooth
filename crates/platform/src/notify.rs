@@ -2,7 +2,7 @@
 use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::{Asks, Looks};
-use smooth_core::toast::{face, lines, link, Face};
+use smooth_core::toast::{face, lines, link, source, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -28,6 +28,14 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// The website, when a browser passes on what one of them says.
+    pub source: Option<String>,
+}
+impl Note {
+    /// The program, and the website if there is one.
+    pub fn whole_sender(&self) -> String {
+        self.source.as_ref().map_or_else(|| self.app.clone(), |s| format!("{} · {s}", self.app))
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -100,6 +108,7 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
             face: face(&xml),
             link: link(&xml),
+            source: source(&xml),
         });
     }
     Some(out)
@@ -127,6 +136,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / SECOND - EPOCH,
         face: None,
         link: None,
+        source: None,
     })
 }
 
@@ -284,7 +294,7 @@ mod tests {
         ] {
             db.rows(sql, 0).unwrap();
         }
-        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, link: None };
+        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, link: None, source: None };
         let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
         assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
         assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });
