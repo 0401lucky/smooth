@@ -44,6 +44,14 @@ if ($terminal.Count -eq 0) {
         $env:SMOOTH_PROBE_ART = if ($dark) { $plain } else { $light }
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $env:SMOOTH_PROBE_ART).Hash
         $leaf = [IO.Path]::GetFileName($env:SMOOTH_PROBE_ART)
+        # A future publisher could replace this art with a white silhouette.
+        # Unknown generic pixels are not evidence that BOTH themes should use them.
+        if (!$dark -and $light -eq $plain -and $hash -ine 'fe0594fb68e2bb5d6bcd40e1e5f6548fc148b6a9de140de2db158fec649c868e') {
+            $message = "Registered Windows Terminal $($pkg.Version) / light NOT VERIFIED: new generic 32px artwork (SHA256 $hash) needs independent review."
+            Write-Warning $message
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message
+            continue
+        }
         Write-Host "Windows Terminal $($pkg.Version) / $theme / 32px, $leaf (SHA256 $hash)"
         & $exe $test --ignored --exact --nocapture
         if ($LASTEXITCODE -ne 0) { throw "Registered Windows Terminal $($pkg.Version) / ${theme}: publisher artwork differs." }

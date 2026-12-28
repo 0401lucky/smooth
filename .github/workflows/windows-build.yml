@@ -201,6 +201,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+      - name: Compare registered Terminal's final dock sprite in both themes
+        if: github.event_name == 'pull_request' && !inputs.release_build
+        shell: powershell
+        run: .github/tests/native_terminal_sprite.ps1 -Exe target/x86_64-pc-windows-msvc/release/smooth.exe
       - name: Check the full attention button in both themes at four display scales
         if: ${{ !cancelled() && steps.verify.outcome == 'success' && github.event_name == 'pull_request' && !inputs.release_build }}
         shell: powershell

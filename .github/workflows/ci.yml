@@ -59,13 +59,6 @@ jobs:
             throw "Downloaded executable differs from the tested Windows x64 artifact"
           }
           python .github/tests/native_trial.py trial-bin/smooth.exe --disposable-desktop --expect win11-arm64
-      - name: Confirm native flash and grouped button pixels on disposable client
-        if: github.repository == '0401lucky/smooth' && runner.environment == 'github-hosted'
-        timeout-minutes: 3
-        shell: pwsh
-        env:
-          SMOOTH_DISPOSABLE_ATTENTION: 'true'
-        run: python .github/tests/native_attention.py trial-bin/smooth.exe
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: system-package-probe-x64
@@ -73,6 +66,16 @@ jobs:
       - name: Compare a registered Microsoft package's taskbar art on the Windows 11 client
         shell: powershell
         run: .github/tests/native_package.ps1 -Harness package-probe/registered-package-probe.exe
+      - name: Compare the final Terminal dock sprite in both themes on the Windows 11 client
+        shell: powershell
+        run: .github/tests/native_terminal_sprite.ps1 -Exe trial-bin/smooth.exe
+      - name: Confirm native flash and grouped button pixels on disposable client
+        if: github.repository == '0401lucky/smooth' && runner.environment == 'github-hosted'
+        timeout-minutes: 3
+        shell: pwsh
+        env:
+          SMOOTH_DISPOSABLE_ATTENTION: 'true'
+        run: python .github/tests/native_attention.py trial-bin/smooth.exe
 
   published-update:
     name: Installed and portable upgrade through About

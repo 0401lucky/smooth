@@ -1,4 +1,5 @@
-//! End-to-end manifest-to-pixels controls. No package is registered; all artwork is synthetic.
+//! Native icon controls. Synthetic fixtures never register or install packages.
+//! Ignored probes use pre-existing registrations or hash-pinned public package samples.
 use super::from_package;
 use crate::image::{save_png, Pixels};
 use std::{
@@ -32,8 +33,7 @@ impl Drop for Cleanup {
     }
 }
 
-#[test]
-fn package_identity_theme_and_publisher_art_survive_native_roundtrip() {
+fn native_fixture() -> (Cleanup, String) {
     let root = std::env::temp_dir().join(format!("smooth-package-review-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
     fs::create_dir(&root).unwrap();
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
@@ -45,8 +45,15 @@ fn package_identity_theme_and_publisher_art_survive_native_roundtrip() {
         let s = SHCreateMemStream(Some(MANIFEST.as_bytes())).unwrap();
         crate::util::take(f.CreateManifestReader(&s).unwrap().GetPackageId().unwrap().GetPackageFamilyName().unwrap())
     };
+    fs::create_dir(root.join("Art")).unwrap();
+    (clean, family)
+}
+
+#[test]
+fn package_identity_theme_and_publisher_art_survive_native_roundtrip() {
+    let (clean, family) = native_fixture();
+    let root = &clean.0;
     let art = root.join("Art");
-    fs::create_dir(&art).unwrap();
     let square = |pixel: [u8; 4]| Pixels { w: 32, h: 32, bgra: pixel.repeat(32 * 32) };
     let mut cross = square([0, 0, 0, 0]);
     for i in 0..32 {
@@ -78,6 +85,74 @@ fn package_identity_theme_and_publisher_art_survive_native_roundtrip() {
     assert!(from_package(root, &first, 32, true).is_none(), "no sibling app, wrong logo or plated file may stand in");
 }
 
+// A publisher may supply only ordinary unplated artwork (as Terminal does), not
+// a separate light copy. Check the result, not a guessed colour to remove.
+#[test]
+fn normal_light_uses_visible_unplated_ink_without_repainting_or_trimming() {
+    let (clean, family) = native_fixture();
+    let root = &clean.0;
+    let first = format!("{family}!First");
+    let art = root.join("Art");
+    let generic = art.join("First.targetsize-32_altform-unplated.png");
+    let glyph = |bgra: [u8; 4]| {
+        let mut p = Pixels { w: 32, h: 32, bgra: vec![0; 32 * 32 * 4] };
+        for y in 6..25 {
+            for x in 2..29 {
+                let i = 4 * (y * 32 + x);
+                p.bgra[i..i + 4].copy_from_slice(&bgra);
+            }
+        }
+        p
+    };
+    let ink = glyph([78, 47, 13, 255]);
+    save_png(&generic, &ink).unwrap();
+    assert_eq!(from_package(root, &first, 32, false), Some(ink.clone()));
+    assert_eq!(from_package(root, &first, 32, true), Some(ink.clone()));
+
+    // Authored light wins even when a generic exact-size candidate exists; the
+    // publisher's explicitly light asset isn't subject to the fallback ink gate.
+    let explicit = art.join("First.altform-lightunplated_targetsize-48.png");
+    save_png(&explicit, &Pixels { w: 48, h: 48, bgra: [255u8; 4].repeat(48 * 48) }).unwrap();
+    assert_eq!(from_package(root, &first, 32, false), Some(Pixels { w: 32, h: 32, bgra: vec![255; 32 * 32 * 4] }));
+    assert_eq!(from_package(root, &first, 32, true), Some(ink));
+    fs::remove_file(explicit).unwrap();
+
+    // No alternate-contrast, plain tile or sibling application's file may be
+    // substituted, even if it would be perfectly visible against a light bar.
+    for decoy in ["First.targetsize-32_altform-unplated_contrast-black.png", "First.targetsize-32.png", "Second.targetsize-32_altform-lightunplated.png"] {
+        save_png(&art.join(decoy), &glyph([0, 0, 0, 255])).unwrap();
+    }
+    for weak in [glyph([255; 4]), glyph([0, 0, 0, 3])] {
+        fs::remove_file(&generic).unwrap();
+        save_png(&generic, &weak).unwrap();
+        assert!(from_package(root, &first, 32, false).is_none(), "invisible generic ink must defer to the shell");
+        assert_eq!(from_package(root, &first, 32, true), Some(weak), "the light-only fallback must not change dark selection");
+    }
+    fs::remove_file(generic).unwrap();
+    assert!(from_package(root, &first, 32, false).is_none());
+}
+
+// Reading cmd.exe's icon never launches a process. It is a Win32/Explorer
+// control, not a substitute for a positive test of registered Windows Terminal.
+#[test]
+fn ordinary_command_prompt_file_keeps_its_shell_pixels_in_both_themes() {
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buf = [0; 32768];
+    let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    assert!((1..buf.len()).contains(&n));
+    let exe = PathBuf::from(String::from_utf16(&buf[..n]).unwrap()).join("cmd.exe");
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    crate::util::thread("pictures", move || {
+        let id = exe.to_str().unwrap();
+        let icon = |theme| crate::apps::icon_with_theme(id, 32, theme);
+        tx.send((icon(None), icon(Some(false)), icon(Some(true)))).unwrap();
+    });
+    let (shell, light, dark) = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("cmd.exe icon worker failed to return");
+    assert!(shell.is_some(), "the unlaunched Windows command prompt control must have shell pixels");
+    assert_eq!(light, shell);
+    assert_eq!(dark, shell);
+}
+
 // The oracle is selected by a read-only probe of known Microsoft packages on a disposable
 // runner. Go through the same worker thread and registered-AUMID API the dock uses; the
 // synthetic fixture above deliberately exercises only the manifest-to-pixels portion.
@@ -99,4 +174,21 @@ fn hosted_registered_package_matches_its_publisher_art() {
     let (registered, dock, expected) = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("package worker failed to return");
     assert_eq!(registered.as_ref(), Some(&expected), "the OS registration must resolve the exact publisher artwork, not fall through to the Shell");
     assert_eq!(dock.as_ref(), Some(&expected), "the path used by the dock must retain all of its pixels");
+}
+
+// Opt-in: see .github/tests/terminal_release_art.py. These are *unregistered*
+// publisher packages; this probes the native manifest-to-pixels part, not WinRT registration.
+#[test]
+#[ignore = "requires the audited public Terminal manifest and app-list assets in an isolated temp directory"]
+fn pinned_terminal_release_matches_its_publisher_art_in_both_themes() {
+    let root = PathBuf::from(std::env::var_os("SMOOTH_TERMINAL_SAMPLE").expect("use terminal_release_art.py"));
+    let _runtime = super::Runtime::for_thread().expect("cannot initialize native image/manifest readers");
+    let id = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
+    for (requested, source) in [(32, 32), (44, 48), (64, 64)] {
+        let png = root.join(format!("Images/Square44x44Logo.targetsize-{source}_altform-unplated.png"));
+        let expected = crate::image::load(png.to_str().unwrap(), requested).expect("independent publisher PNG");
+        for dark in [true, false] {
+            assert_eq!(from_package(&root, id, requested, dark).as_ref(), Some(&expected), "native publisher pixels: request={requested}, source={source}, dark={dark}");
+        }
+    }
 }

@@ -41,9 +41,10 @@ Use only software permitted on that machine; a compatibility check does not need
    taskbar, Windows key and Alt+Tab. Click the Smooth bar's **Start** button to open its menu. On Windows 10, wallpaper glass rather than
    live window blur is expected; turning off system transparency should still give a solid background.
 2. Compare a desktop app and a packaged app on the bar with their native taskbar icons. Check pinned/closed, running and closed again;
-   don't assume a square background is a fault if it is part of the original artwork. The preview only prefers app-provided unplated
-   taskbar artwork for the selected light/dark theme; it leaves Windows icons alone when suitable artwork is missing or high contrast
-   is on, and does not recolour artwork to match the wallpaper. Repeat in light and dark themes and note the scale.
+   don't assume a square background is a fault if it is part of the original artwork. In a light theme, an exact app's light unplated
+   icon takes priority. If it has no usable light variant, its regular unplated icon can be used unchanged when legible on light.
+   Without suitable artwork, or in Windows high contrast, Smooth leaves the choice to Windows. It never removes a background by colour.
+   Compare the **same packaged app** in both themes, including switching themes while it stays pinned or open. Record the theme and display scale.
    If reporting a difference, a cropped pair of icons is enough.
 3. End the trial with `.\smooth.exe --quit`. The Windows taskbar should remain usable. Trial mode does **not** exercise taskbar takeover or
    its crash guard. Test normal launch, exit and forced termination separately, **only on a disposable desktop**; check that the original
