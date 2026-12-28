@@ -1,8 +1,9 @@
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
+use smooth_core::attention::Window;
 use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -10,6 +11,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -47,6 +49,7 @@ pub enum Ev {
     Active(isize, bool),
     /// The shell hook: code and window.
     Shell(u32, isize),
+    DialogGone(Window),
     Clipboard,
     Settings(u32),
     Display,
@@ -84,12 +87,81 @@ thread_local! {
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
 
+pub const FLASH: u32 = 0x8006;
+const MAX_QUEUED_FLASHES: usize = 128;
+
+struct DialogThread {
+    hook: HWINEVENTHOOK,
+    windows: HashSet<Window>,
+}
+impl Drop for DialogThread {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = UnhookWinEvent(self.hook);
+        }
+    }
+}
+thread_local! {
+    static FLASHES: Cell<usize> = const { Cell::new(0) };
+    static DIALOGS: RefCell<HashMap<(u32, u32), DialogThread>> = RefCell::new(HashMap::new());
+}
+
+/// A regular task gets HSHELL_WINDOWDESTROYED. An owned dialog need not; observe destruction
+/// only on the specific threads of currently pending dialog requests. No polling, injection,
+/// accessibility tree traversal, or window content. Drop the hook with the last interested dialog.
+pub fn watch_dialogs(dialogs: impl Iterator<Item = Window>) -> Vec<Window> {
+    unsafe extern "system" fn gone(hook: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, tid: u32, _: u32) {
+        if object != OBJID_WINDOW.0 || child != 0 {
+            return;
+        }
+        DIALOGS.with_borrow_mut(|tracked| {
+            let w = tracked.iter_mut().find_map(|(&(pid, thread), listen)| {
+                let w = Window { hwnd: id(h), pid, tid };
+                (thread == tid && hook == listen.hook && listen.windows.remove(&w)).then_some(w)
+            });
+            if let Some(w) = w {
+                push(Ev::DialogGone(w));
+            }
+        });
+    }
+    let mut missed = vec![];
+    let mut wanted = HashMap::<(u32, u32), HashSet<Window>>::new();
+    for w in dialogs {
+        wanted.entry((w.pid, w.tid)).or_default().insert(w);
+    }
+    DIALOGS.with_borrow_mut(|tracked| {
+        tracked.retain(|key, entry| match wanted.remove(key) {
+            Some(windows) => {
+                entry.windows = windows;
+                true
+            }
+            None => false,
+        });
+        for ((pid, tid), windows) in wanted {
+            let hook = unsafe { SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY, None, Some(gone), pid, tid, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+            if !hook.is_invalid() {
+                tracked.insert((pid, tid), DialogThread { hook, windows });
+            } else {
+                missed.extend(windows);
+            }
+        }
+    });
+    missed
+}
+
 pub const WAKE: u32 = WM_APP + 1;
 /// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
 
 pub fn push(e: Ev) {
     QUEUE.with_borrow_mut(|q| {
+        if matches!(e, Ev::Shell(FLASH, _)) {
+            // One flood cannot fill the UI queue or starve focus/destroy/quit events.
+            if q.back() == Some(&e) || FLASHES.get() >= MAX_QUEUED_FLASHES {
+                return;
+            }
+            FLASHES.set(FLASHES.get() + 1);
+        }
         if let (Ev::Move(a, ..), Some(Ev::Move(b, ..))) = (&e, q.back()) {
             if a == b {
                 q.pop_back();
@@ -107,6 +179,9 @@ pub fn push(e: Ev) {
 }
 pub fn next() -> Option<Ev> {
     let e = QUEUE.with_borrow_mut(|q| q.pop_front());
+    if matches!(e, Some(Ev::Shell(FLASH, _))) {
+        FLASHES.set(FLASHES.get() - 1);
+    }
     if e.is_none() {
         CALLED.set(false);
     }
@@ -243,6 +318,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
+            WM_SYSCOLORCHANGE | WM_THEMECHANGED => push(Ev::Settings(0)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
@@ -304,12 +380,17 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
+pub fn listen_shell(h: isize) {
+    unsafe {
+        let _ = RegisterShellHookWindow(hwnd(h));
+    }
+}
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
-        let _ = RegisterShellHookWindow(h);
+        listen_shell(id(h));
         let _ = RegisterPowerSettingNotification(h.into(), &windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
         // Another instance may run without our rights, or with more.
@@ -507,6 +588,29 @@ pub fn call(c: Call) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flash_flood_is_bounded_without_dropping_activation_destroy_or_quit() {
+        // This thread's queue is private. Avoid posting to the Windows queue in this unit test.
+        CALLED.set(true);
+        for h in 1..4096 {
+            push(Ev::Shell(FLASH, h));
+            push(Ev::Shell(FLASH, h));
+        }
+        push(Ev::Shell(4, 1));
+        push(Ev::Shell(2, 1));
+        push(Ev::Call(Call::Quit));
+        for h in 1..=MAX_QUEUED_FLASHES {
+            assert_eq!(next(), Some(Ev::Shell(FLASH, h as isize)));
+        }
+        assert_eq!(next(), Some(Ev::Shell(4, 1)));
+        assert_eq!(next(), Some(Ev::Shell(2, 1)));
+        assert_eq!(next(), Some(Ev::Call(Call::Quit)));
+        assert_eq!(next(), None);
+        CALLED.set(true);
+        push(Ev::Shell(FLASH, 5000));
+        assert_eq!(next(), Some(Ev::Shell(FLASH, 5000)));
+        assert_eq!(next(), None);
+    }
     #[test]
     fn utf16_cursor_handles_cjk_and_surrogates() {
         assert_eq!(utf16_to_char_offset("hai'hao", 3), 3);

@@ -170,6 +170,20 @@ jobs:
         if: github.event_name == 'pull_request' && !inputs.release_build
         timeout-minutes: 3
         run: python .github/tests/native_trial.py target/x86_64-pc-windows-msvc/release/smooth.exe --disposable-desktop
+      - name: Confirm native taskbar flash and grouped button pixels on disposable Server
+        # Smoke-test the same final EXE before the artifact is handed to the
+        # (separate) draft publisher. This read-only job never creates a release.
+        if: >-
+          github.repository == '0401lucky/smooth' && !github.event.repository.private && runner.environment == 'github-hosted' &&
+          ((github.event_name == 'pull_request' && !inputs.release_build) ||
+           (github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.release_build && !github.event.deleted) ||
+           (inputs.release_build && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+            (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created && !github.event.deleted))))
+        timeout-minutes: 3
+        env:
+          SMOOTH_DISPOSABLE_ATTENTION: 'true'
+          SMOOTH_RELEASE_BUILD: ${{ inputs.release_build }}
+        run: python .github/tests/native_attention.py target/x86_64-pc-windows-msvc/release/smooth.exe
       # Standard GitHub-hosted Windows jobs have a fresh VM each. Do not run
       # this test in parallel, on a personal machine, or on self-hosted runners.
       - name: Verify actual takeover and watch recovery on the dedicated hosted VM
@@ -187,6 +201,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+      - name: Check the full attention button in both themes at four display scales
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' && github.event_name == 'pull_request' && !inputs.release_build }}
+        shell: powershell
+        run: .github/tests/attention_pixels.ps1 -Exe target/x86_64-pc-windows-msvc/release/smooth.exe
       - name: Render native menus in both Chinese scripts, check language choices and DPI
         if: github.event_name == 'pull_request' && !inputs.release_build
         run: python .github/tests/native_menu.py target/x86_64-pc-windows-msvc/release/smooth.exe menu-previews

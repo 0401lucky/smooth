@@ -581,3 +581,4 @@ Bluetooth = Bluetooth
 {greeting}, {name} = {greeting}, {name}
 {} min = {} dk
 {} h = {} sa
+Requests your attention = İlginizi gerektiriyor

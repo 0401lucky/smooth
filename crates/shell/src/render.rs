@@ -52,6 +52,10 @@ pub fn run(args: &[String]) -> Result<()> {
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
                 let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
+                if val("attention") == Some("cleared") {
+                    // Acknowledge the synthetic Notes requester using the normal foreground path.
+                    st.attention.activated(61);
+                }
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -89,6 +93,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "apps" => What::Island(Island::Apps),
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -339,7 +344,13 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        // Inspect the exact app strip and its overflow on a narrow desktop without
+        // depending on the runner's monitor: e.g. --render layers out apps:5 widget-apps:5.
+        let slots = match name {
+            "apps" | "widget-apps" => value.parse::<usize>().unwrap_or(10).min(64),
+            _ => 10,
+        };
+        let mut ctx = Ctx { apps: slots, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -581,7 +592,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.active = 21;
-    st.attention.insert(61);
+    let note = smooth_core::attention::Window { hwnd: 61, pid: 1, tid: 1 };
+    st.attention.request(note, note, None, std::time::Instant::now());
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;
     let mut cover = vec![];

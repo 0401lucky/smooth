@@ -582,3 +582,4 @@ Bluetooth = 蓝牙
 {greeting}, {name} = {greeting}，{name}
 {} min = {} 分钟
 {} h = {} 小时
+Requests your attention = 需要你留意

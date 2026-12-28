@@ -5,6 +5,7 @@ use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
+use std::time::Instant;
 
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
@@ -130,8 +131,8 @@ pub struct Sprite {
     pub key: String,
     pub r: Rect,
     pub draw: Drawn,
-    /// Grows when the pointer comes near.
-    pub magnify: bool,
+    /// Maximum scale when the pointer comes near; `None` for decorations.
+    pub magnify: Option<f32>,
 }
 #[derive(Clone)]
 pub enum Drawn {
@@ -139,6 +140,9 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    /// A separate background, below the original app artwork and the keyboard focus ring.
+    Attention(AttentionPlate),
+    More(Color),
     /// The mark of Start.
     Mark,
 }
@@ -148,6 +152,8 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Attention(a), Drawn::Attention(b)) => a == b,
+            (Drawn::More(a), Drawn::More(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
             _ => false,
         }
@@ -400,11 +406,35 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct AttentionPlate {
+    pub since: Instant,
+    pub moving: bool,
+    fill: Color,
+    pub rim: Color,
+}
+impl AttentionPlate {
+    pub fn new(st: &State, since: Instant) -> Self {
+        let c = st.pal;
+        let (fill, rim) = st.attention_contrast.unwrap_or((c.bad.alpha(if c.dark { 0.40 } else { 0.24 }), c.bad));
+        Self { since, moving: st.look.animations && st.attention_contrast.is_none() && !st.quiet(), fill, rim }
+    }
+    pub fn draw(&self, p: &Painter, r: Rect) {
+        p.fill(r, 10.0, self.fill);
+        p.stroke(r.inset(0.75, 0.75), 9.25, 1.5, self.rim);
+    }
+    pub fn sprite(self, key: String, r: Rect) -> Sprite {
+        Sprite { key, r, draw: Drawn::Attention(self), magnify: None }
+    }
+}
+
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Attention(plate) => plate.draw(p, r),
+        Drawn::More(col) => p.icon(g::MORE, r, 16.0, *col),
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -427,4 +457,41 @@ pub fn bytes(n: u64) -> String {
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
     format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::color::rgb;
+
+    #[test]
+    fn attention_respects_theme_motion_and_system_contrast() {
+        let sys = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), sys);
+        let since = Instant::now();
+        for dark in [false, true] {
+            st.pal = Palette::new(dark, rgb(0x4488cc), 0.7);
+            let mark = AttentionPlate::new(&st, since);
+            assert!(mark.moving);
+            assert_eq!(mark.since, since);
+            assert!(mark.rim.contrast(st.pal.solid) >= 3.0);
+            assert!(mark.fill.r > mark.fill.g && mark.fill.a >= 0.2);
+        }
+        st.cfg.alerts.do_not_disturb = true;
+        assert!(!AttentionPlate::new(&st, since).moving);
+        st.cfg.alerts.do_not_disturb = false;
+        st.timer = Some(Timer { total: 60, ends: since + std::time::Duration::from_secs(60), paused: None, focus: true });
+        assert!(!AttentionPlate::new(&st, since).moving);
+        st.timer.as_mut().unwrap().paused = Some(std::time::Duration::from_secs(60));
+        assert!(AttentionPlate::new(&st, since).moving);
+        st.look.animations = false;
+        assert!(!AttentionPlate::new(&st, since).moving);
+        // A user's colours, even when they are not red. No pulse.
+        st.look.animations = true;
+        let custom = (rgb(0x00ffff), rgb(0x080808));
+        st.attention_contrast = Some(custom);
+        let mark = AttentionPlate::new(&st, since);
+        assert_eq!((mark.fill, mark.rim), custom);
+        assert!(!mark.moving);
+    }
 }

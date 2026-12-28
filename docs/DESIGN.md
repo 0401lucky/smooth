@@ -131,9 +131,12 @@ somebody else's business: a program that sets the volume by itself, or the brigh
 
 Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
 but takes that right back at the next key, and the release of Enter is one. A browser that is running already never had it. The new window would then
-lie on top without the keyboard. So whoever starts something says so (`App::expect`), and the first window that is new, or that flashes because it may
-not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
-goes back to where it was before Start.
+lie on top without the keyboard. A launch opens a short handover window. A newly appeared launch target can receive focus if the user has
+not already moved on; when the launched app is known, the target must match it. If no window comes, the keyboard goes back to where it was before Start.
+
+A background window asking Windows to flash its taskbar button (`HSHELL_FLASH`) asks only for attention, never for focus. The bar shows the
+request on the corresponding app button. Switching to or closing the requesting task clears its request; other windows in the group can still
+need attention. Nothing is inferred from a changed tray icon, a badge or a chat message.
 
 ### Checking a launch from the bar
 

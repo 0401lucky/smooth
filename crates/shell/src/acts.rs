@@ -159,12 +159,12 @@ impl App {
                     }
                 }
                 self.cancel(Tick::Second);
-                self.dirty |= topic::TIMER;
+                self.dirty |= topic::TIMER | topic::APPS;
             }
             Act::TimerStop => {
                 self.st.timer = None;
                 self.cancel(Tick::Second);
-                self.dirty |= topic::TIMER;
+                self.dirty |= topic::TIMER | topic::APPS;
             }
 
             Act::Tab(t) => {
@@ -471,7 +471,7 @@ impl App {
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
-        self.expect();
+        self.expect_app(&id);
         self.close(false);
         self.starts(&id);
         util::thread("launch", move || {
@@ -481,7 +481,7 @@ impl App {
     fn timer(&mut self, secs: i64, focus: bool) {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
-        self.dirty |= topic::TIMER;
+        self.dirty |= topic::TIMER | topic::APPS;
         if self.panel() == Some(&What::Start) {
             self.close(true);
         }

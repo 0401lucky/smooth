@@ -578,3 +578,4 @@ Bluetooth = Bluetooth
 {greeting}, {name} = {greeting}, {name}
 {} min = {} min
 {} h = {} godz.
+Requests your attention = Wymaga uwagi

@@ -14,6 +14,18 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+const APP_BUTTON_WIDTH: f32 = 38.0;
+const ICON_GROWTH: f32 = 1.4;
+
+/// Leave each side of a marked button at least 3 DIP wide, even beneath an
+/// opaque square icon. The artwork itself is never cropped or recoloured.
+fn icon_growth(size: f32, attention: bool) -> f32 {
+    if attention {
+        ((APP_BUTTON_WIDTH - 6.0) / size).clamp(1.0, ICON_GROWTH)
+    } else {
+        ICON_GROWTH
+    }
+}
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -466,11 +478,14 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
+    // The yellow running dot / More glyph stays distinct from the red plate.
+    // On a high-contrast plate use the user's corresponding foreground instead.
+    let warn_on_plate = st.attention_contrast.map_or(c.warn, |(_, ink)| ink);
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: Some(ICON_GROWTH) });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
@@ -482,19 +497,24 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
+            let plate = st.window_attention(t).map(|since| AttentionPlate::new(st, since));
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            let s = ui.spot(r.center(APP_BUTTON_WIDTH, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
+            if let Some(plate) = plate {
+                s.detail = tr("Requests your attention").into();
+                ui.out.sprites.push(plate.sprite(format!("attention:{}", t.id), r.center(APP_BUTTON_WIDTH, 34.0)));
+            }
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let key = st.app_icon_key(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: Some(icon_growth(icon.w, plate.is_some())) });
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0
@@ -503,22 +523,36 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     4.0
                 };
-                let col = if alert {
+                let col = if plate.is_some() {
+                    warn_on_plate
+                } else if alert {
                     c.warn
                 } else if on {
                     c.accent
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: None });
             }
         });
     }
     if n < tasks.len() {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
-            ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            let since = tasks[n..].iter().filter_map(|t| st.window_attention(t)).min();
+            let button = r.center(36.0, 32.0);
+            let s = ui.spot(button, tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            let ink = if let Some(since) = since {
+                s.detail = tr("Requests your attention").into();
+                let plate = AttentionPlate::new(st, since);
+                ui.out.sprites.push(plate.sprite("attention:overflow:".into(), button));
+                warn_on_plate
+            } else if alert {
+                c.warn
+            } else {
+                c.dim
+            };
+            ui.out.sprites.push(Sprite { key: "more:".into(), r: r.center(18.0, 18.0), draw: Drawn::More(ink), magnify: None });
         });
     }
     f.gap(5.0);
@@ -779,6 +813,18 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hovering_even_the_largest_opaque_icon_preserves_the_attention_rim() {
+        use super::*;
+        use smooth_core::config::Bar;
+        for size in Bar::ICON_SIZE_MIN as u8..=Bar::ICON_SIZE_MAX as u8 {
+            let size = f32::from(size);
+            let marked = icon_growth(size, true);
+            assert!(marked >= 1.0 && size * marked <= APP_BUTTON_WIDTH - 6.0 + 0.001);
+            assert_eq!(icon_growth(size, false), ICON_GROWTH);
+        }
+        assert_eq!(icon_growth(Bar::ICON_SIZE_MAX, true), 1.0);
+    }
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;

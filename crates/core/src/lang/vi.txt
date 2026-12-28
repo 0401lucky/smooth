@@ -582,3 +582,4 @@ Bluetooth = Bluetooth
 {greeting}, {name} = {greeting}, {name}
 {} min = {} phút
 {} h = {} giờ
+Requests your attention = Cần bạn chú ý

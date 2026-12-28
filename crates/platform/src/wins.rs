@@ -2,6 +2,7 @@
 use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
+use smooth_core::attention::{self, Window};
 use smooth_core::layout::land;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
@@ -44,7 +45,7 @@ struct Owner {
 /// Remembers who owns which window, so listing them is cheap.
 #[derive(Default)]
 pub struct Lister {
-    owners: RefCell<HashMap<isize, Owner>>,
+    owners: RefCell<HashMap<isize, (Window, Owner)>>,
 }
 
 fn class(h: HWND) -> String {
@@ -128,6 +129,10 @@ fn owner_of(h: HWND) -> Owner {
 }
 
 impl Lister {
+    /// A create/destroy boundary also distinguishes immediate same-thread HWND reuse.
+    pub fn forget(&self, h: isize) {
+        self.owners.borrow_mut().remove(&h);
+    }
     /// Front to back.
     pub fn list(&self) -> Vec<Win> {
         unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
@@ -147,7 +152,12 @@ impl Lister {
                 if t.is_empty() {
                     return None;
                 }
-                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
+                let stamp = identity(id(h))?;
+                let entry = owners.entry(id(h)).or_insert_with(|| (stamp, owner_of(h)));
+                if entry.0 != stamp {
+                    *entry = (stamp, owner_of(h));
+                }
+                let o = entry.1.clone();
                 let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };
                 Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor })
             })
@@ -192,6 +202,22 @@ pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
 /// The window itself, or the main one if it is a dialog of it.
 pub fn root_owner(h: isize) -> isize {
     unsafe { id(GetAncestor(hwnd(h), GA_ROOTOWNER)) }
+}
+/// The physical window's owner, not the application hosted inside a UWP frame.
+pub fn identity(h: isize) -> Option<Window> {
+    let mut pid = 0;
+    let tid = unsafe { GetWindowThreadProcessId(hwnd(h), Some(&mut pid)) };
+    (h != 0 && pid != 0 && tid != 0).then_some(Window { hwnd: h, pid, tid })
+}
+
+/// The nearest real taskbar button, including an independently listed owned window.
+/// A newly created task may ask before the coalesced window enumeration has run.
+pub fn task_for(h: isize, known: impl Fn(isize) -> bool) -> Option<isize> {
+    if h == 0 || !unsafe { IsWindowVisible(hwnd(h)) }.as_bool() {
+        return None;
+    }
+    let top = unsafe { id(GetAncestor(hwnd(h), GA_ROOT)) };
+    attention::task_owner(top, |w| known(w) || on_taskbar(hwnd(w)), |w| unsafe { GetWindow(hwnd(w), GW_OWNER).map_or(0, id) })
 }
 pub fn pid(h: HWND) -> u32 {
     let mut p = 0;
