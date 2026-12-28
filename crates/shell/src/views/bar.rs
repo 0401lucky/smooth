@@ -75,9 +75,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
-        // Without words on it, it says them when pointed at.
         s.tip = match i {
-            Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            // A number alone says neither which limit it is nor whether that much is used or left.
+            Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
@@ -97,9 +97,8 @@ fn detail(st: &State, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
-            let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
+            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))).collect();
+            all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         _ => String::new(),
@@ -172,11 +171,8 @@ pub fn load_track(c: &Palette, v: f32) -> Color {
 }
 /// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
-    let p = percent(ai.shown(used / 100.0));
-    match ai.count {
-        Count::Left => tr("{} left").replace("{}", &p),
-        Count::Used => p,
-    }
+    let words = if ai.count == Count::Left { tr("{} left") } else { tr("{} used") };
+    words.replace("{}", &percent(ai.shown(used / 100.0)))
 }
 pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
@@ -782,6 +778,12 @@ mod tests {
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
     }
 
+    #[test]
+    fn a_limit_says_whether_it_is_used_or_left() {
+        use super::*;
+        let says = |count| limit(&Ai { count, ..Default::default() }, 62.0);
+        assert_eq!((says(Count::Used), says(Count::Left)), ("62% used".into(), "38% left".into()));
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");
