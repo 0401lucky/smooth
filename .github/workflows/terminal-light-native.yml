@@ -1,5 +1,5 @@
-# Disposible QA branch only: no PR, tag, release, or scheduled triggers.
-# All three public publisher packages stay in temporary directories; never install or run them.
+# Disposable QA branch only: never triggered on PRs, tags, releases, or a schedule.
+# No Microsoft package or artwork is installed, executed, uploaded, or cached.
 name: One-time native Terminal icon QA
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: terminal-native-qa-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   server:

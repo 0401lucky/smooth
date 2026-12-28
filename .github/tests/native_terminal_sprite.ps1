@@ -69,7 +69,7 @@ try {
                         throw "Expected transparent corners, a clear margin and an opaque Terminal glyph on $theme, not a square tile."
                     }
                 }
-                Write-Host "Terminal $($term.Version) / $theme: full $($a.Width)x$($a.Height) application sprite equals the rendered publisher control ($visible visible pixels)."
+                Write-Host "Terminal $($term.Version) / ${theme}: full $($a.Width)x$($a.Height) application sprite equals the rendered publisher control ($visible visible pixels)."
             } finally { $b.Dispose() }
         } finally { $a.Dispose() }
     }
