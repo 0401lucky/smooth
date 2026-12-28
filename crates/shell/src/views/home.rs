@@ -10,7 +10,9 @@ use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
+/// The list under the tabs, with three notifications in it, and with six.
 const LIST: f32 = 186.0;
+const LIST_MOST: f32 = 406.0;
 /// Shorter than this a list is of no use.
 const SHORT: f32 = 120.0;
 /// A row in the list of the day, and how many of them are shown.
@@ -79,9 +81,16 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
     let weeks = weeks(st);
     let more = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;
     p.events = st.agenda(st.day).len().min(EVENTS).min(1 + more).max(1);
-    let left = room - p.height(st, weeks);
-    p.list = p.list.map(|l| (l + left).clamp(SHORT, LIST));
+    let most = SHORT + room - p.height(st, weeks);
+    // A longer list leaves the bar free, and a little air above the panel.
+    let roomy = needs(st).min(LIST_MOST).min(most - crate::layout::STRIP - 16.0);
+    p.list = p.list.map(|_| most.min(LIST).max(roomy).max(SHORT));
     p
+}
+/// How tall the list has to be for all that waits there. The same for every tab, so that they stay where they are when
+/// another one is chosen. What was copied is always a lot, and has a window of its own.
+fn needs(st: &State) -> f32 {
+    tabs(st).into_iter().map(|t| if t == Tab::Stash { 0.0 } else { rows(st, t) as f32 * row_height(t) + if t == Tab::Todo { 42.0 } else { 34.0 } }).fold(0.0, f32::max)
 }
 /// Whether the whole month leaves no room for the lists.
 pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
@@ -510,6 +519,21 @@ mod tests {
         let (list, total) = out.body.unwrap();
         assert!(clear(&out).unwrap().y >= list.bottom());
         assert!(clear(&easel.draw(&st, ctx, (list.w, total), body)).is_none(), "one is enough");
+    }
+    #[test]
+    fn the_list_grows_with_what_waits_in_it() {
+        let mut st = state();
+        let list = |st: &State, h: f32| parts(st, screen(h)).list.unwrap();
+        let few = size(&st, screen(1080.0)).1;
+        assert_eq!(list(&st, 1080.0), LIST);
+        st.notes = notes(5);
+        let five = 5.0 * row_height(Tab::Notes) + 34.0;
+        assert_eq!((list(&st, 1080.0), size(&st, screen(1080.0)).1), (five, few + five - LIST));
+        st.tab = Tab::Notes;
+        assert_eq!(list(&st, 1080.0), five, "the tabs stay where they are, whichever is chosen");
+        st.notes = notes(40);
+        assert_eq!(list(&st, 1080.0), LIST_MOST);
+        assert_eq!(list(&st, 700.0), LIST, "a low screen keeps it as it was");
     }
     #[test]
     fn a_new_event_can_be_typed_on_a_low_screen() {
