@@ -187,6 +187,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+      - name: Check the full attention button in both themes at four display scales
+        if: github.event_name == 'pull_request' && !inputs.release_build
+        shell: powershell
+        run: .github/tests/attention_pixels.ps1 -Exe target/x86_64-pc-windows-msvc/release/smooth.exe
       - name: Render native menus in both Chinese scripts, check language choices and DPI
         if: github.event_name == 'pull_request' && !inputs.release_build
         run: python .github/tests/native_menu.py target/x86_64-pc-windows-msvc/release/smooth.exe menu-previews
