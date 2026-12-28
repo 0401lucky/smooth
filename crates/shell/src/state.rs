@@ -78,6 +78,10 @@ pub enum Page {
     General,
     Look,
     Bar,
+    /// What the islands are and show.
+    Islands,
+    /// Their icons on the bar, their windows and the switching between them.
+    Apps,
     Home,
     Search,
     Alerts,
@@ -88,7 +92,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,6 +121,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The search in the settings.
+    Find,
 }
 
 #[derive(Clone, Debug, PartialEq)]

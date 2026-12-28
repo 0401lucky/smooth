@@ -138,6 +138,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "find" => {
+            st.drafts.insert(Field::Find, TextBox::new("wi"));
+            st.field = Some(Field::Find);
+            What::Settings(Page::General)
+        }
         "about" => {
             st.update = new_version(true);
             What::Settings(Page::About)
