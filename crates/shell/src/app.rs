@@ -618,9 +618,11 @@ impl App {
             }
         }
     }
-    /// Can the whole bar be seen on some screen? Next to a game it can, on another one.
-    fn on_show(&self) -> bool {
-        self.visible && self.screens.iter().any(|s| s.side == Side::Here)
+
+    /// Can one of these islands be seen on some screen? One that found no room there cannot. Next to a game it can, on
+    /// another screen.
+    fn shows(&self, which: impl Fn(Island) -> bool) -> bool {
+        self.visible && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|b| which(b.0)))
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
@@ -628,9 +630,8 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let on_bar = self.on_show() && self.st.cfg.bar.order.iter().any(measured);
-        if let Some(ms) = measure_every(on_bar, widget.is_some_and(|i| measured(&i)), self.game, self.looks) {
+        let measured = |i: Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        if let Some(ms) = measure_every(self.shows(measured), widget.is_some_and(measured), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -701,7 +702,7 @@ impl App {
                     Some(What::Widget(i)) => Some(*i),
                     _ => None,
                 };
-                let disk_bar = self.on_show() && self.st.cfg.bar.order.contains(&Island::Disk);
+                let disk_bar = self.shows(|i| i == Island::Disk);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
@@ -823,13 +824,13 @@ impl App {
                 if !self.st.cfg.feeds.github.is_empty() {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     // On the bar it is looked at all the time.
-                    let minutes = if self.st.cfg.bar.order.contains(&Island::Github) { 15 } else { 60 };
+                    let minutes = if self.st.cfg.bar.zone(Island::Github).is_some() { 15 } else { 60 };
                     self.after(Tick::Github, minutes * 60_000);
                 }
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1467,7 +1468,7 @@ impl App {
     pub fn wallpaper(&self) {
         let glass = self.wallpaper_glass();
         // The accent colour needs the main screen only.
-        let n = if glass || self.st.cfg.bar.order.contains(&Island::Wallpaper) { self.screens.len() } else { 1 };
+        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
         jobs::wallpaper(&self.link, v, glass);
     }
@@ -2527,13 +2528,13 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
+        if now.bar.zone(Island::Disk).is_some() && (was.bar.zone(Island::Disk).is_none() || was.bar.disk != now.bar.disk) {
             self.later(Tick::Stats, 0);
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
-        if now.bar.order.contains(&Island::Wallpaper) && !was.bar.order.contains(&Island::Wallpaper) {
+        if now.bar.zone(Island::Wallpaper).is_some() && was.bar.zone(Island::Wallpaper).is_none() {
             self.wallpaper();
         }
         self.dirty = topic::ALL;

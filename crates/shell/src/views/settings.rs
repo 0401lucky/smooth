@@ -355,14 +355,28 @@ fn islands(l: &mut List) {
     let cfg = &st.cfg;
     l.section(tr("On the bar"));
     l.note(tr("Drag islands along the bar to arrange them."));
+    for i in Island::ALL.iter().copied() {
+        let now = cfg.bar.zone(i);
+        let places = [(tr("Off"), None), (tr("Left"), Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (tr("Right"), Some(Zone::Right))];
+        // The tray is there as soon as something is pinned to it.
+        let places = places.iter().filter(|p| p.1.is_some() || !i.fixed() && i != Island::Tray);
+        let places: Vec<_> = places
+            .map(|(name, z)| {
+                (*name, now == *z, {
+                    let z = *z;
+                    Rc::new(move |c: &mut Config| c.bar.put(i, z)) as Change
+                })
+            })
+            .collect();
+        match i {
+            Island::Tray if cfg.bar.tray_pins.is_empty() => {}
+            _ => l.pick(island_name(i), "", &places),
+        }
+        if i == Island::Disk && now.is_some() {
+            l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+        }
+    }
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-    for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-        let on = cfg.bar.order.contains(&i);
-        l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
-    }
-    if cfg.bar.order.contains(&Island::Disk) {
-        l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
-    }
 }
 
 fn apps(l: &mut List) {
@@ -549,8 +563,8 @@ fn ai(l: &mut List) {
     );
     l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
     l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-    let on = cfg.bar.order.contains(&Island::Ai);
-    l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
+    let on = cfg.bar.zone(Island::Ai).is_some();
+    l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.put(Island::Ai, (!on).then_some(Zone::Middle)))));
     l.section(tr("Notifications"));
     l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
 }

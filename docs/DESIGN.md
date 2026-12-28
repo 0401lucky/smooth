@@ -201,8 +201,8 @@ What a screen shows of the bar is one of four things (`Side` in `shell/overlay.r
 of the screen, or nothing. A pure function decides, from whether the bar is unwanted there (a full-screen window, the setting, a window that
 reaches it), whether the pointer called it back, whether something of it is open, and whether the pill has something to say.
 
-- The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
-  if the rest of the bar follows.
+- A pill that comes out alone takes the middle of the screen itself, or the end of the bar it is at, and slides to its place in the row if the
+  rest of the bar follows.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away. At the top, the thread ends before the buttons of a window in the right corner.
@@ -215,6 +215,19 @@ reaches it), whether the pointer called it back, whether something of it is open
 - To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest,
   or every 30 seconds while the screen is off or locked.
+
+## Rows
+
+The bar has three rows of islands: one in the middle of the screen, and one at each end (`bar.order`, `bar.left`, `bar.right`; an island is in
+one of them at most). `core/layout.rs` places them.
+
+- The middle row is centred, whatever is at the ends. It steps aside only when one of them needs the room, and they never lie on each other.
+- When there is not enough room, the apps take fewer places first, down to four. Then islands go: those that are read before those that are clicked, and
+  of these the one furthest from the pill. The pill, the apps and the clock always stay.
+- A panel that grows out of an island at an end opens towards the middle, and moves only those it touches.
+- A dragged island goes to the place that would be closest to where it is held (`drop_at`). That is worked out from the pointer alone, not from what the
+  bar looks like in the meantime, or a wide island would jump to and fro.
+- Out in a corner of the screen a click means the island next to it.
 
 ## Moving windows
 

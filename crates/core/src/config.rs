@@ -22,6 +22,10 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
+    /// Where on the bar an island is: in the row in the middle of the screen, or in one of those at its ends.
+    Zone { Middle, Left, Right }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -184,7 +188,10 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,
+    pub left: Vec<Island>,
+    pub right: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -213,16 +220,77 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// The rows of the bar, in the order in which they are on the screen.
+    pub const ZONES: [Zone; 3] = [Zone::Left, Zone::Middle, Zone::Right];
+    pub fn row(&self, z: Zone) -> &Vec<Island> {
+        match z {
+            Zone::Left => &self.left,
+            Zone::Middle => &self.order,
+            Zone::Right => &self.right,
+        }
+    }
+    fn row_mut(&mut self, z: Zone) -> &mut Vec<Island> {
+        match z {
+            Zone::Left => &mut self.left,
+            Zone::Middle => &mut self.order,
+            Zone::Right => &mut self.right,
+        }
+    }
+    /// Every island that is switched on, from left to right.
+    pub fn islands(&self) -> impl Iterator<Item = Island> + '_ {
+        Self::ZONES.into_iter().flat_map(|z| self.row(z).iter().copied())
+    }
+    /// Which row an island is in, if it is on the bar at all.
+    pub fn zone(&self, i: Island) -> Option<Zone> {
+        Self::ZONES.into_iter().find(|z| self.row(*z).contains(&i))
+    }
+    /// Show an island in that row, or take it off the bar. A new one joins on the side of the middle, so that
+    /// whatever is in the corner stays there. Only the button for the desktop belongs into the corner itself.
+    pub fn put(&mut self, i: Island, to: Option<Zone>) {
+        if self.zone(i) == to {
+            return;
+        }
+        for z in Self::ZONES {
+            self.row_mut(z).retain(|x| *x != i);
+        }
+        let Some(z) = to else { return };
+        let row = self.row_mut(z);
+        row.insert(if z == Zone::Right && i != Island::ShowDesktop { 0 } else { row.len() }, i);
+    }
+    /// Move an island into a row, behind another one there, or to its beginning.
+    pub fn move_to(&mut self, i: Island, to: Zone, after: Option<Island>) {
+        for z in Self::ZONES {
+            self.row_mut(z).retain(|x| *x != i);
+        }
+        let row = self.row_mut(to);
+        let at = after.and_then(|a| row.iter().position(|x| *x == a)).map_or(0, |n| n + 1);
+        row.insert(at, i);
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
+            if self.zone(Island::Tray).is_none() {
+                // Next to the clock, wherever that is.
+                let row = self.row_mut(self.zone(Island::Status).unwrap_or_default());
+                let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
+                row.insert(at, Island::Tray);
             }
         }
+    }
+    fn repair(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        // Who puts an island at one end by hand need not take it out of the middle.
+        for z in [Zone::Left, Zone::Right, Zone::Middle] {
+            self.row_mut(z).retain(|i| seen.insert(*i));
+        }
+        for (must, at) in [(Island::Pill, self.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+            if !seen.contains(&must) {
+                self.order.insert(at.min(self.order.len()), must);
+            }
+        }
+        self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
     }
 }
 
@@ -347,6 +415,8 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            left: vec![],
+            right: vec![],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -454,6 +524,10 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
+        if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
+            c.bar.put(Island::ShowDesktop, Some(Zone::Right));
+        }
         c.repair();
         c
     }
@@ -466,15 +540,8 @@ impl Config {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
-        let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
-            if !self.bar.order.contains(&must) {
-                self.bar.order.insert(at.min(self.bar.order.len()), must);
-            }
-        }
+        self.bar.repair();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -571,6 +638,50 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn an_island_is_in_one_row_only() {
+        use Island::*;
+        let mut c = Config::parse("[bar]\nleft = ['disk', 'disk', 'tray']\nright = ['tray', 'status']\norder = ['disk', 'pill', 'status', 'apps', 'cpu']").bar;
+        assert_eq!((&c.left[..], &c.order[..], &c.right[..]), (&[Disk, Tray][..], &[Pill, Apps, Cpu][..], &[Status][..]));
+        assert_eq!(c.islands().collect::<Vec<_>>(), [Disk, Tray, Pill, Apps, Cpu, Status]);
+        c.put(Github, Some(Zone::Right));
+        c.put(ShowDesktop, Some(Zone::Right));
+        c.put(Memory, Some(Zone::Right));
+        assert_eq!(c.right, [Memory, Github, Status, ShowDesktop], "the corner keeps what is in it");
+        c.put(Disk, Some(Zone::Middle));
+        c.put(Disk, Some(Zone::Middle));
+        c.put(Cpu, None);
+        assert_eq!((&c.left[..], &c.order[..], c.zone(Cpu)), (&[Tray][..], &[Pill, Apps, Disk][..], None));
+        c.move_to(Pill, Zone::Left, None);
+        c.move_to(Apps, Zone::Left, Some(Tray));
+        assert_eq!((&c.left[..], &c.order[..]), (&[Pill, Tray, Apps][..], &[Disk][..]));
+        // What the bar cannot do without comes back into the middle.
+        c.left.clear();
+        c.repair();
+        assert_eq!(c.order, [Pill, Disk, Apps]);
+        let all = Config { bar: c, ..Default::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&all).unwrap()), all);
+    }
+    #[test]
+    fn the_button_for_the_desktop_keeps_its_corner() {
+        use Island::*;
+        let old = Config::parse("[bar]\norder = ['status', 'pill', 'apps', 'show-desktop']").bar;
+        assert_eq!((&old.order[..], &old.right[..]), (&[Status, Pill, Apps][..], &[ShowDesktop][..]));
+        // Elsewhere it was one of the row, and so it is wherever somebody has put it since.
+        let old = Config::parse("[bar]\norder = ['show-desktop', 'status', 'pill', 'apps']").bar;
+        assert_eq!((old.order[0], old.right.len()), (ShowDesktop, 0));
+        assert_eq!(Config::parse("[bar]\nright = []\norder = ['status', 'pill', 'apps', 'show-desktop']").bar.order[3], ShowDesktop);
+    }
+    #[test]
+    fn the_tray_starts_next_to_the_clock() {
+        use Island::*;
+        let mut b = Config::parse("[bar]\nright = ['cpu', 'status', 'show-desktop']").bar;
+        b.toggle_tray_pin("app:chat:1");
+        assert_eq!(b.right, [Cpu, Tray, Status, ShowDesktop]);
+        b.put(Tray, Some(Zone::Left));
+        b.toggle_tray_pin("app:mail:1");
+        assert_eq!(b.zone(Tray), Some(Zone::Left), "moved away later, it stays there");
     }
     #[test]
     fn languages_round_trip() {
