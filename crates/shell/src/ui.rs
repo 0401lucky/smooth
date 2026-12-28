@@ -131,8 +131,8 @@ pub struct Sprite {
     pub key: String,
     pub r: Rect,
     pub draw: Drawn,
-    /// Grows when the pointer comes near.
-    pub magnify: bool,
+    /// Maximum scale when the pointer comes near; `None` for decorations.
+    pub magnify: Option<f32>,
 }
 #[derive(Clone)]
 pub enum Drawn {
@@ -424,7 +424,7 @@ impl AttentionPlate {
         p.stroke(r.inset(0.75, 0.75), 9.25, 1.5, self.rim);
     }
     pub fn sprite(self, key: String, r: Rect) -> Sprite {
-        Sprite { key, r, draw: Drawn::Attention(self), magnify: false }
+        Sprite { key, r, draw: Drawn::Attention(self), magnify: None }
     }
 }
 

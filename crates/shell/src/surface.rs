@@ -40,8 +40,6 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
-/// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.4;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -486,7 +484,7 @@ impl Page {
                     let (holder, l) = live.pic.as_ref().unwrap();
                     if fresh || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
-                        let more = if s.magnify { 2.0 } else { 1.0 };
+                        let more = if s.magnify.is_some() { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
                             draw_sprite(p, &cx.st.pal, &s.draw, a)
@@ -500,11 +498,12 @@ impl Page {
                         let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
-                    if fresh && s.magnify {
+                    if fresh && s.magnify.is_some() {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
-                        if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
-                        }
+                    }
+                    if let Some(max) = s.magnify.filter(|_| (fresh || s.magnify != live.sprite.magnify) && cx.st.cfg.bar.magnify && !cx.motion.reduced) {
+                        // Replace the same Scale expression; acknowledging a flash restores normal zoom.
+                        cx.lens.attach(&holder.cast()?, 92.0 * k, max)?;
                     }
                     if self.held.as_deref() != Some(&s.key) {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
@@ -577,7 +576,7 @@ impl Page {
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
         let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
-        for l in self.sprites.values().filter(|l| l.sprite.magnify) {
+        for l in self.sprites.values().filter(|l| l.sprite.magnify.is_some()) {
             let Some((_, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
             let after = after + cx.motion.wave(far * 2.2);

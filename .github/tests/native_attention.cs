@@ -31,6 +31,7 @@ static class AttentionProbe {
     [StructLayout(LayoutKind.Sequential)] struct FlashInfo { public uint size; public IntPtr hwnd; public uint flags, count, timeout; }
     const string Name = "SmoothAttentionFixture";
     static Form first, second, dispatcher;
+    static Icon artwork;
     static IntPtr watched, sibling; static int flashes, siblingFlashes, redraws;
     static Exception testFailure;
     static int smoothPid;
@@ -58,7 +59,7 @@ static class AttentionProbe {
     }
     static Form Window(string title, int x, int y, bool inBar) {
         return new Form { Text = title, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(x, y, 156, 96),
-            ShowInTaskbar = inBar, Icon = SystemIcons.Application, BackColor = Color.SteelBlue };
+            ShowInTaskbar = inBar, Icon = artwork, BackColor = Color.SteelBlue };
     }
     static void Ui(Action action) { dispatcher.Invoke(action); }
     // Input only when the known fixture owns the hit. Refuse to click through to any
@@ -101,15 +102,35 @@ static class AttentionProbe {
     }
     // The previous release had a 3.4 DIP dot below the icon. Measure ONLY the sides
     // of the full button, outside both the icon and dot (in physical UIA coordinates).
+    static bool ArtworkAt(int x, int y) {
+        using(var b=new Bitmap(1,1)) {
+            using(var g=Graphics.FromImage(b))
+                g.CopyFromScreen(x,y,0,0,b.Size);
+            var c=b.GetPixel(0,0);
+            return Math.Abs(c.R-50)<16 && Math.Abs(c.G-165)<16 && Math.Abs(c.B-200)<16;
+        }
+    }
+    static int EdgeX(Rectangle r) { return Math.Max(1,(int)Math.Round(r.Width*2.0/38.0)); }
+    static bool ArtAtBothEdges(Rectangle r) {
+        return ArtworkAt(r.Left+EdgeX(r),r.Top+r.Height/2) && ArtworkAt(r.Right-1-EdgeX(r),r.Top+r.Height/2);
+    }
+    static void Hover(Rectangle r) {
+        Point p=new Point(r.Left+r.Width/2,r.Top+r.Height/2);
+        Need(SetCursorPos(p.X,p.Y),"could not hover own rendered button");
+        uint pid; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p),2),out pid);
+        Need(pid==smoothPid,"hover target is not the Smooth input window");
+    }
     static double Red(Rectangle rect) {
         long sum=0; int n=0;
         using (var b=new Bitmap(rect.Width,rect.Height)) {
             using (var g=Graphics.FromImage(b)) g.CopyFromScreen(rect.Location,Point.Empty,b.Size,CopyPixelOperation.SourceCopy);
+            // At 32-DIP icon size we have three DIP on either side of the
+            // 38-DIP target. Sample 2 DIP in; preserve the fully opaque icon.
+            int x=EdgeX(rect);
             for (int y=rect.Height*3/10; y<rect.Height*7/10; y++)
-                for (int x=rect.Width/14; x<rect.Width/6; x++)
-                    foreach (int k in new[]{x,rect.Width-1-x}) {
-                        var c=b.GetPixel(k,y); sum+=2*c.R-c.G-c.B; n++;
-                    }
+                foreach (int k in new[]{x,rect.Width-1-x}) {
+                    var c=b.GetPixel(k,y); sum+=2*c.R-c.G-c.B; n++;
+                }
         }
         return (double)sum/(2*n);
     }
@@ -164,7 +185,9 @@ static class AttentionProbe {
         Click(holder,(uint)anchor.Id);
         Rectangle rect=Button(2);
         Thread.Sleep(900);  // slot movements and initial icon load
-        rect=Button(2,false); double idle=Samples(rect,350).Average();
+        rect=Button(2,false);
+        Until(()=>ArtworkAt(rect.Left+rect.Width/2, rect.Top+rect.Height/2),7000,"actual synthetic app artwork was not visible in the selected Smooth button");
+        double idle=Samples(rect,350).Average();
         int old=Volatile.Read(ref flashes);
         // A notification-area icon change is real but isn't a taskbar flash.
         using (var tray=new NotifyIcon()) {
@@ -188,6 +211,8 @@ static class AttentionProbe {
         Need(SystemParametersInfo(0x1042,0,out animated,0) && !SystemInformation.HighContrast,"need ordinary desktop theme for red pixels");
         // On an animation-enabled desktop we must see modulation; with reduced
         // motion we require a real steady full-button mark, not a moving dot.
+        Console.WriteLine("Two edges after real OS request: baseline={0:F1} wave={1:F1}..{2:F1} hold={3:F1}..{4:F1}",
+            idle,wave.Min(),wave.Max(),still.Min(),still.Max());
         Need(still.Min()>Math.Max(14,idle+16),"no persistent, full-button red highlight after flash");
         Need(still.Max()-still.Min()<9,"continuous animation after settling");
         double pulse=PulseDepth(wave);
@@ -202,19 +227,24 @@ static class AttentionProbe {
         Need(repeat.Max()-repeat.Min()<9 && repeat.Min()>idle+16,"repeated request restarted/cleared a settled full button");
         Console.WriteLine("Repeated FlashWindowEx on held mark: {0} additional OS flash event(s), remained steady",
             Volatile.Read(ref flashes)-old);
-        Point hover=new Point(rect.Left+rect.Width/5,rect.Top+rect.Height/2);
-        Need(SetCursorPos(hover.X,hover.Y),"could not hover own rendered button");
-        uint overPid; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(hover),2),out overPid);
-        Need(overPid==smoothPid,"hover target is not the Smooth input window");
+        Hover(rect);
         Thread.Sleep(250); // allow the real hover visual to settle, without a click
         Need(Samples(rect,250).Min()>idle+16 && GetForegroundWindow()==holder,
              "hover erased the full-button visual or activated the app");
-        Console.WriteLine("Composited badge remained visible on actual hover without activation");
+        Console.WriteLine("Both edges of the held plate remained visible on centred hover of a fully opaque 32-DIP icon");
         Click(b,(uint)myPid); Thread.Sleep(240);
         Need(Red(Button(2,true))>idle+16,"activating a sibling cleared its group's attention");
         Click(a,(uint)myPid);
         Until(()=>Red(rect)<idle+10,3000,"activation of the actual requesting window did not clear the highlight");
-        Button(2,false);
+        rect=Button(2,false);
+        Need(!ArtAtBothEdges(rect),"unhovered artwork unexpectedly covers both button edges");
+        Hover(rect);
+        if (animated!=0) {
+            Until(()=>ArtAtBothEdges(rect),2500,"ordinary hover did not restore magnification once its mark was cleared");
+            Console.WriteLine("Cleared button restored ordinary hover magnification of the same 32-DIP icon");
+        } else {
+            Thread.Sleep(250); Need(!ArtAtBothEdges(rect),"ordinary hover magnified despite reduced motion");
+        }
         Click(holder,(uint)anchor.Id);
         old=Volatile.Read(ref flashes); int otherOld=Volatile.Read(ref siblingFlashes);
         Flash(a); Flash(b);
@@ -238,6 +268,8 @@ static class AttentionProbe {
                 Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted","hosted test-only");
             SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
+            artwork=Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+            Need(artwork!=null,"missing synthetic artwork");
             if(args.Length==2 && args[0]=="anchor") {
                 // The child cannot outlive its fixture after timeout, even on failure.
                 var parent=Process.GetProcessById(int.Parse(args[1]));

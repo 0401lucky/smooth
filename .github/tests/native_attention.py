@@ -6,6 +6,7 @@ samples only that button. No desktop screenshot is saved, uploaded, or logged.
 import json
 import os
 import re
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -25,13 +26,22 @@ edge = "top"
 hide = "never"
 order = ["apps", "pill", "status"]
 pins = []
-magnify = false''')
+magnify = true
+icon_size = 32''')
 
 
 def compile_fixture(root):
     framework = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319'
     fixture = root / 'SmoothAttentionFixture.exe'
-    subprocess.run([str(framework / 'csc.exe'), '/nologo', '/warnaserror+', '/platform:x64', '/target:exe', '/out:' + str(fixture),
+    # Fully opaque 32-DIP test artwork, both the EXE's own resource and its
+    # windows' HICON. A small transparent glyph could mask hover overgrowth.
+    ico = root / 'synthetic.ico'
+    side = 32
+    bgra = bytes((200, 165, 50, 255)) * (side * side)
+    dib = struct.pack('<IiiHHIIiiII', 40, side, 2 * side, 1, 32, 0, len(bgra), 0, 0, 0, 0)
+    image = dib + bgra + bytes(4 * side)
+    ico.write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, side, side, 0, 0, 1, 32, len(image), 22) + image)
+    subprocess.run([str(framework / 'csc.exe'), '/win32icon:' + str(ico), '/nologo', '/warnaserror+', '/platform:x64', '/target:exe', '/out:' + str(fixture),
                     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
                     *['/reference:' + str(framework / 'WPF' / (s + '.dll'))
                       for s in ('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')],
