@@ -120,14 +120,43 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
             i += 1;
         }
     }
-    // In front of a mere number "am" is an ordinary word: "Arzt am 3 Mai", "I am 5 minutes late".
-    let before = before.filter(|_| t.sure || low[at] != "am");
+    // In front of a mere number these are ordinary words: "Arzt am 3 Mai", "I am 5 minutes late", "In the evening 3 friends
+    // come". Not so "in the evening at 7".
+    let before = before.filter(|(_, n)| t.sure || !["am", "in"].contains(&low[at].as_str()) || ends_with(say, |w| &w.at, &low[..at + n]) > 0);
     let after = half(i).filter(|_| before.is_none() && t.pm.is_none());
     i += after.map_or(0, |h| h.1);
     t.pm = t.pm.or(before.or(after).map(|h| h.0));
     t.dotted &= t.pm.is_none();
     (t.sure || t.pm.is_some()).then_some(())?;
     Some((t.minutes()?, i - at, t.dotted))
+}
+
+/// An hour that nothing but its place makes one: "tomorrow at 5", "tonight at 8", "at noon". Minutes, and how many words it takes.
+fn plain_hour(say: Say, low: &[String], at: usize, beside_day: bool, today: Date) -> Option<(i64, usize)> {
+    let said = has(say, |w| &w.plain, &low[at]);
+    let i = at + said as usize;
+    let end = i + 1;
+    let word = low.get(i)?;
+    let next = end + phrase(say, |w| &w.joiners, low, end).unwrap_or(0);
+    let before_day = next < low.len() && day_at(say, low, next, today).is_some();
+    if has(say, |w| &w.midday, word) {
+        return (said || beside_day || before_day).then_some((12 * 60, end - at));
+    }
+    // "at 5 pm" says it all.
+    let half = phrase(say, |w| &w.am, low, end).or_else(|| phrase(say, |w| &w.pm, low, end)).is_some();
+    if !said || !(beside_day || before_day || end == low.len()) || half {
+        return None;
+    }
+    let digits = word.trim_end_matches('.');
+    let h: i64 = digits.parse().ok().filter(|_| digits.len() <= 2)?;
+    let evening = |i: usize| has(say, |w| &w.tonight, &low[i]);
+    let h = match h {
+        5..=11 if beside_day && evening(at - 1) || before_day && evening(end) => h + 12,
+        // Nobody means the middle of the night without saying so.
+        1..=6 if !word.starts_with('0') => h + 12,
+        _ => h,
+    };
+    (h < 24).then_some((h * 60, end - at))
 }
 
 /// A short form is a day after a joiner ("on sat", "w pt"), or when it is not the first word and nothing but a time follows
@@ -198,7 +227,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         text = narrow(&text).split_whitespace().map(|p| apart(w, p) + " ").collect();
     }
     let toks: Vec<&str> = text.split_whitespace().collect();
-    let low: Vec<String> = toks.iter().map(|t| t.trim_matches([',', ';']).to_lowercase()).collect();
+    let low: Vec<String> = toks.iter().map(|t| bare(t).to_lowercase()).collect();
     let mut day = None;
     let mut minutes = None;
     // The places of the words that make the title.
@@ -227,6 +256,11 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
                 continue;
             }
         }
+        if let Some((m, n)) = plain_hour(say, &low, i, beside_day, today).filter(|_| minutes.is_none()) {
+            minutes = Some(m);
+            i += n;
+            continue;
+        }
         if day.is_none() {
             if let Some((d, n)) = day_at(say, &low, i, today) {
                 day = Some(d);
@@ -247,6 +281,17 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), minutes })
 }
 
+/// A word without the signs around it: `tomorrow.`, `3pm!`, `@3pm`. The points of `p.m.` and of `3.` belong to them.
+fn bare(word: &str) -> &str {
+    let word = word.trim_matches([',', ';']);
+    let word = word.strip_prefix('@').filter(|w| w.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(word);
+    let end = word.trim_end_matches(['.', '!', '?']);
+    if word.ends_with('.') && (end.contains('.') || end.bytes().all(|b| b.is_ascii_digit())) {
+        word
+    } else {
+        end
+    }
+}
 /// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones.
 fn narrow(text: &str) -> String {
     let one = |c: char| match c {
@@ -471,6 +516,82 @@ mod tests {
             (got != (*title, *ahead, *time)).then(|| format!("{code}: {text} -> {got:?}"))
         });
         assert_eq!(wrong.collect::<Vec<_>>(), Vec::<String>::new());
+    }
+    #[test]
+    fn signs_around_a_day_and_a_time() {
+        let t = Date::new(2026, 12, 26); // Saturday
+        let p = |s: &str| read(&some(), s, t, t).map(|e| (e.title, e.day.days() - t.days(), e.minutes)).unwrap();
+        for s in ["Dentist 3 p.m.", "Dentist 3p.m.", "Dentist 3 p.m., please", "Dentist @3pm", "Dentist @ 3pm", "Dentist 3pm.", "Dentist 3pm!"] {
+            assert_eq!((p(s).1, p(s).2), (0, Some(900)), "{s}");
+        }
+        assert_eq!(p("Dentist 3 p.m."), ("Dentist".into(), 0, Some(900)));
+        assert_eq!(p("Dentist @3pm"), ("Dentist".into(), 0, Some(900)));
+        assert_eq!(p("Dentist 9 a.m. tomorrow"), ("Dentist".into(), 1, Some(540)));
+        assert_eq!(p("Dentist tomorrow."), ("Dentist".into(), 1, None));
+        assert_eq!(p("Dentist day after tomorrow"), ("Dentist".into(), 2, None));
+        assert_eq!(p("Dentist the day after tomorrow at 3 p.m."), ("Dentist".into(), 2, Some(900)));
+        assert_eq!(p("The day after tomorrow exam"), ("exam".into(), 2, None));
+        assert_eq!(p("Dentist tomorrow! Bring the card."), ("Dentist Bring the card.".into(), 1, None));
+        assert_eq!(p("Write to sam@3pm.com"), ("Write to sam@3pm.com".into(), 0, None));
+        assert_eq!(p("Pay 12.50."), ("Pay 12.50.".into(), 0, None));
+        assert_eq!(p("Read chapter 3."), ("Read chapter 3.".into(), 0, None));
+    }
+    #[test]
+    fn an_hour_beside_a_day() {
+        let t = Date::new(2026, 12, 26); // Saturday
+        let p = |s: &str| read(&some(), s, t, t).map(|e| (e.title, e.day.days() - t.days(), e.minutes)).unwrap();
+        for (text, title, ahead, time) in [
+            ("Dentist tomorrow at 5", "Dentist", 1, Some(1020)),
+            ("Dentist tomorrow @ 5", "Dentist", 1, Some(1020)),
+            ("Dentist at 5 tomorrow", "Dentist", 1, Some(1020)),
+            ("Dentist at 5 on Monday", "Dentist", 2, Some(1020)),
+            ("Tomorrow at 9 dentist", "dentist", 1, Some(540)),
+            ("Dentist on Monday at 10.", "Dentist", 2, Some(600)),
+            ("Call Sam at 3", "Call Sam", 0, Some(900)),
+            ("Dentist tomorrow at 5 pm", "Dentist", 1, Some(1020)),
+            ("Dentist tomorrow at 5:30pm", "Dentist", 1, Some(1050)),
+            ("Movie tonight at 8", "Movie", 0, Some(1200)),
+            ("Tonight at 8 movie", "movie", 0, Some(1200)),
+            ("Movie at 8 tonight", "Movie", 0, Some(1200)),
+            ("Movie tonight 8pm", "Movie", 0, Some(1200)),
+            ("Run tomorrow morning at 6", "Run", 1, Some(360)),
+            ("Run at 6 in the morning", "Run", 0, Some(360)),
+            ("Dinner tomorrow evening at 7", "Dinner", 1, Some(1140)),
+            ("Dinner 7 in the evening", "Dinner", 0, Some(1140)),
+            ("Lunch at noon", "Lunch", 0, Some(720)),
+            ("Lunch tomorrow at noon", "Lunch", 1, Some(720)),
+            ("Lunch at noon on Friday", "Lunch", 6, Some(720)),
+            ("Dinner in the evening at 7", "Dinner", 0, Some(1140)),
+            ("In the evening 3 friends come", "In the evening 3 friends come", 0, None),
+            ("Buy 2 evening dresses", "Buy 2 evening dresses", 0, None),
+            ("Look at 5 houses", "Look at 5 houses", 0, None),
+            ("Look at 5 houses tomorrow", "Look at 5 houses", 1, None),
+            ("Buy 2 tickets tomorrow", "Buy 2 tickets", 1, None),
+            ("Read about noon", "Read about noon", 0, None),
+            ("Meet at 221 tomorrow", "Meet at 221", 1, None),
+        ] {
+            assert_eq!(p(text), (title.into(), ahead, time), "{text}");
+        }
+    }
+    #[test]
+    fn this_day() {
+        let t = Date::new(2026, 12, 23); // Wednesday
+        let p = |s: &str| read(&some(), s, t, t).map(|e| (e.title, e.day.days() - t.days(), e.minutes)).unwrap();
+        assert_eq!(p("Exam this Friday"), ("Exam".into(), 2, None));
+        assert_eq!(p("This Friday exam"), ("exam".into(), 2, None));
+        assert_eq!(p("Exam this Friday 3pm"), ("Exam".into(), 2, Some(900)));
+        // Whether "next" skips one depends on who says it, so it is the nearest one too.
+        assert_eq!(p("Exam next Friday"), ("Exam".into(), 2, None));
+        assert_eq!(p("Exam on next Friday."), ("Exam".into(), 2, None));
+        assert_eq!(p("Exam next fri 3pm"), ("Exam".into(), 2, Some(900)));
+        assert_eq!(p("Exam next Thursday"), ("Exam".into(), 1, None));
+        assert_eq!(p("Exam next Wednesday"), ("Exam".into(), 7, None));
+        assert_eq!(p("Egzamin w ten piątek"), ("Egzamin".into(), 2, None));
+        assert_eq!(p("Kino w tę sobotę"), ("Kino".into(), 3, None));
+        assert_eq!(p("Read this tomorrow"), ("Read this".into(), 1, None));
+        assert_eq!(p("Watch this sun rise"), ("Watch this sun rise".into(), 0, None));
+        assert_eq!(p("Finish this report"), ("Finish this report".into(), 0, None));
+        assert_eq!(p("Read next chapter tomorrow"), ("Read next chapter".into(), 1, None));
     }
     #[test]
     fn a_page_of_another_day() {
