@@ -2,7 +2,7 @@
 //! No package enumeration, external paths, colour-keying, or custom app-name rules.
 use crate::image::{self, Pixels};
 use crate::util::take;
-use smooth_core::app_icon::{packaged_id, unplated_names};
+use smooth_core::app_icon::{packaged_id, TaskbarArt};
 use std::fs::File;
 use std::io::Read;
 use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
@@ -145,21 +145,25 @@ fn from_package(root: &Path, id: &str, px: u32, dark: bool) -> Option<Pixels> {
             return None;
         }
     }
-    let mut names = unplated_names(base.file_stem()?.to_str()?, px, dark);
-    let candidate = names.find_map(|name| {
-        let path = dir.join(name);
-        path.symlink_metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()).then_some(path)
-    })?;
-    let bytes = read_bounded(&root, &candidate)?;
+    let stem = base.file_stem()?.to_str()?;
+    // At most one existing file per form and two forms (light only), even for corrupt assets.
+    // Try a readable standard if light art is missing or unusable; leave the rest to Explorer.
+    TaskbarArt::for_theme(dark).iter().find_map(|&form| {
+        let file = form.names(stem, px).map(|name| dir.join(name)).find(|p| p.symlink_metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()))?;
+        let bytes = read_bounded(&root, &file)?;
+        let p = decode_png(&bytes, px)?;
+        form.accepts(p.bgra.as_chunks::<4>().0).then_some(p)
+    })
+}
+
+fn decode_png(bytes: &[u8], px: u32) -> Option<Pixels> {
     // An icon needs very little. Reject oversized image dimensions before invoking a decoder.
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
         || ![16, 20].into_iter().all(|i| bytes.get(i..i + 4).and_then(|s| s.try_into().ok()).is_some_and(|n| (1..=1024).contains(&u32::from_be_bytes(n))))
     {
         return None;
     }
-    // Preserve authored spacing and even fully opaque brand backgrounds. An empty asset is no icon.
-    let p = image::decode(&bytes, px).ok()?;
-    p.bgra.as_chunks::<4>().0.iter().any(|p| p[3] != 0).then_some(p)
+    image::decode(bytes, px).ok()
 }
 
 #[cfg(test)]
