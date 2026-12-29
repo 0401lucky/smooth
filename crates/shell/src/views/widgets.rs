@@ -240,15 +240,22 @@ fn top(ui: &mut Ui, mut a: Rect, by: By) {
     a.cut_top(6.0);
     for p in st.top.iter().take(TOP.min((a.h / 38.0) as usize)) {
         let mut r = a.cut_top(38.0);
+        let name = st.app_name(&p.exe);
+        let act = super::menu::program(p);
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
+        let all = rect(a.x - 8.0, r.y, a.w + 16.0, r.h);
         r.cut_left(10.0);
         let says = match by {
             By::Memory => bytes(p.memory),
             By::Cpu => share(p.cpu),
             By::Gpu => share(p.gpu),
         };
+        if let Some(act) = act {
+            let s = ui.spot(all, &name, 11.0, act.clone());
+            (s.alt, s.detail) = (act, says.clone());
+        }
         ui.right(&says, r.cut_right(74.0), 12.5, 600, c.text);
-        ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
+        ui.text(&name, r, 13.0, 400, c.text);
     }
 }
 

@@ -106,6 +106,9 @@ pub enum Menu {
     Tray(Option<u32>, String),
     /// The virtual desktops.
     Desktops,
+    /// One from the list of those that take the most, and the question before it is ended. The list may look different by then.
+    Program(os::stats::Process),
+    End(os::stats::Process),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +259,7 @@ pub enum Act {
     CloseApp(String),
     EndTask(String),
     EndProcess(u32),
+    EndProgram(os::stats::Process),
     Window(isize),
     ShowDesktop,
     /// Go to that virtual desktop, or look at the windows of all of them when it is on show already.

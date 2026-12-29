@@ -203,6 +203,36 @@ impl Sampler {
     }
 }
 
+/// See [`smooth_core::stats::may_end`].
+pub fn may_end(p: &Process) -> bool {
+    let (windows, own) = (crate::util::explorer(), std::env::current_exe().unwrap_or_default());
+    smooth_core::stats::may_end(p, windows.trim_end_matches("explorer.exe"), &own.to_string_lossy())
+}
+/// End a program and all that works for it. The list it comes from may be old by now. `false` if something is left.
+pub fn end(p: &Process) -> bool {
+    may_end(p) && p.all.iter().filter(|i| !end_one(i)).count() == 0
+}
+fn end_one(i: &Instance) -> bool {
+    if crate::wins::is_shell(i.pid) || i.pid == std::process::id() {
+        return false;
+    }
+    unsafe {
+        let p = match OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, false, i.pid) {
+            Ok(p) => p,
+            // Helpers often leave with their app.
+            Err(e) => return e.code() == ERROR_INVALID_PARAMETER.to_hresult(),
+        };
+        let (mut started, mut b, mut c, mut d) = Default::default();
+        // Windows stops without one of those, whoever they belong to.
+        let mut critical = BOOL(1);
+        let known = GetProcessTimes(p, &mut started, &mut b, &mut c, &mut d).is_ok() && IsProcessCritical(p, &mut critical).is_ok();
+        let gone = known && ft(started) != i.started;
+        let done = gone || known && !critical.as_bool() && TerminateProcess(p, 1).is_ok();
+        let _ = CloseHandle(p);
+        done
+    }
+}
+
 fn traffic() -> Option<Count> {
     unsafe {
         // Only the interface that leads to the internet; virtual ones would count twice.
@@ -286,6 +316,20 @@ mod tests {
         assert!(all.iter().map(|p| p.cpu).sum::<f32>() < 1.5);
         s.clear_top();
         assert!(s.per_process.is_empty() && s.answer.is_empty() && s.process_total == 0 && s.top_at.is_none());
+    }
+    #[test]
+    fn only_the_very_same_process_is_ended() {
+        use std::os::windows::io::AsRawHandle;
+        let mut child = std::process::Command::new(crate::util::system("ping.exe")).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let (mut a, mut b, mut c, mut d) = Default::default();
+        unsafe { GetProcessTimes(HANDLE(child.as_raw_handle()), &mut a, &mut b, &mut c, &mut d) }.unwrap();
+        let i = Instance { pid: child.id(), started: ft(a) };
+        assert!(end_one(&Instance { started: i.started + 1, ..i }), "one that is gone counts as ended");
+        assert!(child.try_wait().unwrap().is_none(), "but nobody else is");
+        assert!(end_one(&i));
+        assert!(!child.wait().unwrap().success());
+        let me = Process { exe: std::env::current_exe().unwrap().to_string_lossy().into(), window: true, all: vec![i], ..Default::default() };
+        assert!(!may_end(&me) && !end(&me));
     }
     #[test]
     #[ignore = "measures this computer"]

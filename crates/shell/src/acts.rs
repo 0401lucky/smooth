@@ -14,7 +14,7 @@ use smooth_core::start::{StartPins, Tile};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{feeds, quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, stats, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
@@ -53,6 +53,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::CloseApp(_)
             | Act::EndTask(_)
             | Act::EndProcess(_)
+            | Act::EndProgram(_)
             | Act::Set(_)
             | Act::Only(_)
             | Act::RestartExplorer
@@ -262,6 +263,12 @@ impl App {
                 if !wins::end_task(pid) {
                     self.say(tr("Windows did not allow it"), "");
                 }
+            }
+            Act::EndProgram(p) => {
+                if !stats::end(&p) {
+                    self.say(tr("Windows did not allow it"), &self.st.app_name(&p.exe));
+                }
+                self.later(Tick::Stats, 200);
             }
             Act::Window(h) => {
                 self.close(false);

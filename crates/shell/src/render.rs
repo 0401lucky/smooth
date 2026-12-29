@@ -450,6 +450,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-desktops" => What::Menu(Menu::Desktops),
+        "menu-program" => What::Menu(Menu::Program(st.top.get(1)?.clone())),
+        "menu-end" => What::Menu(Menu::End(st.top.get(1)?.clone())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "note-over" => {
             st.toast = Some(over(st));

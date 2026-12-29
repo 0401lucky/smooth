@@ -10,6 +10,7 @@ use smooth_core::removal::{self, Remove};
 use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
+use smooth_platform::stats::{may_end, Process};
 use smooth_platform::util;
 
 struct Item {
@@ -22,6 +23,9 @@ const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
+/// And one below it that says more.
+const NOTE: char = '\u{1}';
+const NOTE_H: f32 = 22.0;
 /// Leaves the place of the icon empty.
 const NONE: char = '\0';
 
@@ -32,6 +36,13 @@ pub fn question(st: &State, id: &str) -> String {
         _ => st.app_name(id),
     };
     tr("Uninstall {}?").replace("{}", &name)
+}
+pub fn ending(st: &State, p: &Process) -> String {
+    tr("End {}?").replace("{}", &st.app_name(&p.exe))
+}
+/// What can be done with a program from a list of the hungriest: nothing with most of what belongs to Windows.
+pub fn program(p: &Process) -> Option<Act> {
+    p.exe.contains('\\').then(|| Act::Open(What::Menu(Menu::Program(p.clone()))))
 }
 fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
@@ -124,6 +135,18 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             // The question comes first, right under the pointer, so a second click hits nothing.
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
+        Menu::Program(p) => {
+            let mut v = vec![i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.exe.clone()))];
+            if may_end(p) {
+                v.extend([None, bad(g::STOP, tr("End task"), Act::Open(What::Menu(Menu::End(p.clone()))))]);
+            }
+            v
+        }
+        Menu::End(p) => {
+            let says = |glyph, label| Some(Item { glyph, label, act: Act::None, bad: false });
+            let lost = says(NOTE, tr("What is not saved in it is lost").into());
+            vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
@@ -308,8 +331,15 @@ const SEEN: f32 = 10.5 * ROW;
 fn scrolls(m: &Menu) -> bool {
     *m == Menu::Fonts
 }
+fn tall(i: &Option<Item>, row: f32) -> f32 {
+    match i {
+        None => GAP,
+        Some(i) if i.glyph == NOTE => NOTE_H,
+        Some(_) => row,
+    }
+}
 fn height(items: &[Option<Item>], row: f32) -> f32 {
-    items.iter().map(|i| if i.is_some() { row } else { GAP }).sum()
+    items.iter().map(|i| tall(i, row)).sum()
 }
 /// Less where a long menu would not fit above the bar otherwise.
 fn row_height(ctx: Ctx, items: &[Option<Item>]) -> f32 {
@@ -324,7 +354,11 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
         return (n.min(LETTERS) as f32 * LETTER + 14.0, n.div_ceil(LETTERS) as f32 * LETTER + 14.0);
     }
     let v = items(st, ctx, m);
-    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
+    let w = v.iter().flatten().map(|i| match i.glyph {
+        QUESTION => sh.measure(&i.label, 13.0, 600, None).0 - 28.0,
+        NOTE => sh.measure(&i.label, 12.0, 400, None).0 - 28.0,
+        _ => sh.measure(&i.label, 13.0, 400, None).0,
+    });
     let w = w.fold(120.0, f32::max).min(if matches!(m, Menu::App(_)) { 400.0 } else { 320.0 });
     let h = if scrolls(m) { height(&v, ROW).min(SEEN) } else { height(&v, row_height(ctx, &v)) };
     (w.ceil() + 68.0, h + 14.0)
@@ -350,12 +384,15 @@ pub fn body(ui: &mut Ui, m: &Menu) {
 fn rows(ui: &mut Ui, mut a: Rect, items: Vec<Option<Item>>, row: f32) {
     let c = ui.c;
     for i in items {
+        let r = a.cut_top(tall(&i, row));
         let Some(i) = i else {
-            let r = a.cut_top(GAP);
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
             continue;
         };
-        let r = a.cut_top(row);
+        if i.glyph == NOTE {
+            ui.text(&i.label, rect(r.x + 11.0, r.y - 5.0, r.w - 22.0, 18.0), 12.0, 400, c.dim);
+            continue;
+        }
         if i.glyph == QUESTION {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;

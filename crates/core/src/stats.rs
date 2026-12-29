@@ -144,6 +144,15 @@ pub fn top(samples: &[Sample], windows: &HashSet<u32>, n: usize, by: By, gpu: im
     out
 }
 
+/// Whether one of these lists may offer to end it: neither the bar nor the desktop, and of what belongs to Windows only
+/// what somebody opened. `windows`: its folder; `own`: our own program.
+pub fn may_end(p: &Process, windows: &str, own: &str) -> bool {
+    let (exe, windows) = (p.exe.to_lowercase(), windows.to_lowercase());
+    let desktop = ["explorer.exe", "applicationframehost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe"].contains(&name(&exe));
+    // One without a path cannot be opened, let alone ended.
+    exe.contains('\\') && !desktop && !name(&exe).eq_ignore_ascii_case(name(own)) && (p.window || !exe.starts_with(&windows))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +211,17 @@ mod tests {
         assert_eq!(names(By::Gpu), [("c.exe".into(), false), ("a.exe".into(), false)], "only those that use it");
         let a = &top(&all, &HashSet::new(), 1, By::Cpu, |_| 0.0)[0];
         assert_eq!(a.all.iter().map(|i| i.pid).collect::<Vec<_>>(), [10, 20]);
+    }
+    #[test]
+    fn nothing_windows_or_the_bar_need_can_be_ended() {
+        let may = |exe: &str, window| may_end(&Process { exe: exe.into(), window, ..Default::default() }, r"C:\Windows", r"D:\Smooth\smooth.exe");
+        assert!(may(r"C:\Programs\Editor.exe", false) && may(r"c:\windows\System32\mspaint.exe", true));
+        for no in [r"C:\WINDOWS\System32\audiodg.exe", "MsMpEng.exe", "System"] {
+            assert!(!may(no, false), "{no}");
+        }
+        for never in [r"C:\Windows\explorer.exe", r"C:\Windows\System32\ApplicationFrameHost.exe", r"C:\Old\Smooth.exe"] {
+            assert!(!may(never, true), "{never}");
+        }
     }
     #[test]
     fn the_list_of_windows_is_read() {

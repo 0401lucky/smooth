@@ -453,6 +453,10 @@ The list of programs in a panel comes from one answer of Windows about all proce
 `core/stats.rs` counts each to the app it works for, going from parent to parent. A window of its own makes it an app, and so does being started by the
 desktop, by a service or by Smooth. The number of a process that ended is given to a new one, so a parent has to be older than its child.
 
+A click on one of them offers to end it, after a question. By then the list may be old, so a process is ended only if its number still belongs to the one
+that was started at that moment, and never if Windows cannot go on without it. Neither the desktop nor Smooth can be ended there, nor what belongs to
+Windows, unless it has a window.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
