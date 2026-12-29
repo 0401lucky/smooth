@@ -411,6 +411,10 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.dirty |= topic::SOUND;
             }
+            // Shown only once it is true: somebody relies on not being heard.
+            Act::Quiet(on) => {
+                let _ = self.to.audio.send(audio::Cmd::MuteMicrophones(on));
+            }
             Act::MuteApp(exe, on) => {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
                     s.muted = on;

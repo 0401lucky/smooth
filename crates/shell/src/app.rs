@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme, Tile};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -213,6 +213,8 @@ pub struct App {
     pub dirty: u32,
     /// How many times something of the network was switched on or off.
     pub switched: u32,
+    /// Whether the audio thread keeps an eye on the microphones.
+    microphones: bool,
     timers: Vec<(Tick, Instant)>,
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
@@ -380,6 +382,7 @@ impl App {
             shown: Shown::default(),
             dirty: topic::ALL,
             switched: 0,
+            microphones: false,
             timers: vec![],
             next_track: None,
             unsaved: Unsaved::default(),
@@ -2029,8 +2032,18 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// Say which of the tiles are being looked at. Nobody reads anything for the others.
+    fn watch(&mut self, panel: Option<&What>) {
+        let main = matches!(panel, Some(What::Quick(Quick::Main)));
+        let has = |t| main && self.st.cfg.quick.tiles.contains(&t);
+        let microphones = has(Tile::Microphones);
+        if std::mem::replace(&mut self.microphones, microphones) != microphones {
+            let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
+        }
+    }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        self.watch(Some(w));
         self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
@@ -2114,6 +2127,7 @@ impl App {
             self.set(|c| c.general.welcomed = true);
         }
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
+        self.watch(None);
         self.show_focus(None);
         self.soft = false;
         self.switch_cursor = None;

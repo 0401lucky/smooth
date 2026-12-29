@@ -145,6 +145,7 @@ pub enum Tile {
     ColourPicker,
     NightLight,
     DarkMode,
+    Microphones,
     Cast,
     Accessibility,
 }
@@ -162,6 +163,7 @@ impl Tile {
         Tile::ColourPicker,
         Tile::NightLight,
         Tile::DarkMode,
+        Tile::Microphones,
         Tile::Cast,
         Tile::Accessibility,
     ];

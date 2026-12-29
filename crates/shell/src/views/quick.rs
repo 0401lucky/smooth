@@ -95,6 +95,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::ColourPicker => (g::PICKER, tr("Colour picker")),
         Tile::NightLight => (g::NIGHT, tr("Night light")),
         Tile::DarkMode => (g::CONTRAST, tr("Dark mode")),
+        Tile::Microphones => (g::MIC_OFF, tr("Mute microphones")),
         Tile::Cast => (g::CAST, tr("Cast")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
     }
@@ -104,7 +105,7 @@ fn page(t: Tile) -> Act {
     let page = match t {
         Tile::Network => "ms-settings:network",
         Tile::Bluetooth => DEVICES,
-        Tile::Sound => "ms-settings:sound",
+        Tile::Sound | Tile::Microphones => "ms-settings:sound",
         Tile::Power => "ms-settings:powersleep",
         Tile::NightLight => "ms-settings:nightlight",
         Tile::DarkMode => "ms-settings:personalization-colors",
@@ -291,7 +292,7 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
 
 fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
     let (st, dark) = (ui.st, ui.c.dark);
-    let (glyph, mut name) = tile(t);
+    let (mut glyph, mut name) = tile(t);
     let (on, act) = match t {
         Tile::Quiet => (Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
         Tile::Focus => {
@@ -306,6 +307,11 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::ColourPicker => (None, Act::ColorPicker),
         Tile::NightLight => (st.night, st.night.map_or(page(t), |on| Act::Night(!on))),
         Tile::DarkMode => (Some(st.all_dark), Act::AllDark(!st.all_dark)),
+        Tile::Microphones => {
+            let quiet = st.sound.quiet == Some(true);
+            (glyph, name) = if quiet { (g::MIC_OFF, tr("Muted")) } else { (g::MIC, tr("Microphone")) };
+            (st.sound.quiet, st.sound.quiet.map_or(page(t), |on| Act::Quiet(!on)))
+        }
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
         Tile::Accessibility => (None, page(t)),
         _ => return,

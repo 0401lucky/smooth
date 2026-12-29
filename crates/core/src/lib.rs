@@ -9,6 +9,7 @@ pub mod edit;
 pub mod feeds;
 pub mod flow;
 pub mod habits;
+pub mod hush;
 pub mod i18n;
 pub mod ics;
 pub mod layout;

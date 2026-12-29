@@ -242,6 +242,8 @@ pub enum Act {
     Mixer,
     Mute,
     MuteApp(String, bool),
+    /// Mute all microphones, or none.
+    Quiet(bool),
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
