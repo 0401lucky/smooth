@@ -385,7 +385,7 @@ macro_rules! languages {
 // English first, then by name. A new language is added here and gets its file in `lang/`.
 languages!(
     "en" "id" "ca" "cs" "da" "de" "et" "es" "fr" "hr" "it" "lv" "lt" "hu" "nl" "nb" "pl" "pt" "ro" "sk" "sl" "sr" "fi" "sv" "vi" "tr"
-    "el" "bg" "kk" "ru" "uk" "ar" "hi" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
+    "el" "bg" "kk" "ru" "uk" "ar" "fa" "hi" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
 );
 
 pub fn locales() -> &'static [Locale] {
@@ -626,6 +626,11 @@ mod tests {
         assert_eq!([100, 102, 103, 111, 1000].map(f), ["100 نافذة", "102 نافذة", "103 نوافذ", "111 نافذة", "1000 نافذة"].map(String::from));
         assert_eq!((long_date(d), month_year(d)), ("الخميس، 24 ديسمبر".into(), "ديسمبر 2026".into()));
         assert_eq!(crate::date::clock(13 * 60 + 5, false), "1:05 م");
+        set_language("fa");
+        assert_eq!((rtl(), zero()), (true, '۰'));
+        assert_eq!((f(1), f(5)), ("1 پنجره".into(), "5 پنجره".into()));
+        assert_eq!((long_date(d), month_year(d)), ("پنجشنبه، 24 دسامبر".into(), "دسامبر 2026".into()));
+        assert_eq!(crate::date::clock(0, false), "12:00 ق.ظ");
         assert_eq!(comma(), "، ");
         assert_eq!(together("4 × 3".into()), "\u{200e}4 × 3\u{200e}\u{200f}");
         set_language("en");
@@ -678,6 +683,7 @@ mod tests {
             ("ca-ES", "ca"),
             ("ar-SA", "ar"),
             ("ar-EG", "ar"),
+            ("fa-IR", "fa"),
             ("sw-KE", "en"),
         ];
         for (name, code) in some {
