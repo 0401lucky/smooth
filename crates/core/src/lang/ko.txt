@@ -458,6 +458,7 @@ Peek at windows = 창 미리 보기
 What apps offer in their menu = 앱이 메뉴에 제공하는 항목
 Recent folders and the like, on a right click = 마우스 오른쪽 단추로 최근 폴더 등을 표시
 Shows a window whole while pointing at its preview = 축소판에 포인터를 올리면 창 전체를 보여 줍니다
+At the bar = 바 옆
 Only windows of this screen = 이 화면의 창만
 The one the pointer is on = 포인터가 있는 화면
 Choose only by click = 클릭으로만 선택

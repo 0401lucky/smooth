@@ -456,6 +456,7 @@ Peek at windows = Fenster kurz ansehen
 What apps offer in their menu = Was Apps in ihrem Menü anbieten
 Recent folders and the like, on a right click = Letzte Ordner und Ähnliches, per Rechtsklick
 Shows a window whole while pointing at its preview = Zeigt ein Fenster ganz, solange man auf seine Vorschau zeigt
+At the bar = An der Leiste
 Only windows of this screen = Nur Fenster dieses Bildschirms
 The one the pointer is on = Der, auf dem der Zeiger ist
 Choose only by click = Nur mit Klick auswählen

@@ -455,6 +455,7 @@ Peek at windows = Sbircia le finestre
 What apps offer in their menu = Cosa offrono le app nel loro menu
 Recent folders and the like, on a right click = Cartelle recenti e simili, con il clic destro
 Shows a window whole while pointing at its preview = Mostra la finestra intera al passaggio sulla sua anteprima
+At the bar = Vicino alla barra
 Only windows of this screen = Solo le finestre di questo schermo
 The one the pointer is on = Quello su cui si trova il puntatore
 Choose only by click = Scegli solo con un clic

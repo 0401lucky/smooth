@@ -36,6 +36,10 @@ choice!(
     Backing { Off, Filled, Always }
 );
 choice!(
+    /// Where Alt+Tab opens.
+    SwitcherAt { Middle, Bar }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -357,6 +361,7 @@ pub struct General {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Switcher {
+    pub place: SwitcherAt,
     /// Pointing at a window does not choose it.
     pub by_click: bool,
     /// Leave out the windows on other screens.

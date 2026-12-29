@@ -458,6 +458,7 @@ Peek at windows = Betekintés az ablakokba
 What apps offer in their menu = Az appok saját menüpontjai
 Recent folders and the like, on a right click = Legutóbbi mappák és hasonlók, jobb kattintásra
 Shows a window whole while pointing at its preview = A teljes ablakot mutatja, amíg az előnézetére mutat
+At the bar = A sávnál
 Only windows of this screen = Csak ennek a képernyőnek az ablakai
 The one the pointer is on = Azé, amelyiken a mutató van
 Choose only by click = Választás csak kattintással

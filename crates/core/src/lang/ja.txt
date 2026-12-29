@@ -459,6 +459,7 @@ Peek at windows = ウィンドウのプレビュー
 What apps offer in their menu = アプリが用意した項目をメニューに表示
 Recent folders and the like, on a right click = 右クリックで最近使ったフォルダーなどを表示
 Shows a window whole while pointing at its preview = 縮小表示をポイントしている間、ウィンドウ全体を表示します
+At the bar = バーのそば
 Only windows of this screen = この画面のウィンドウのみ
 The one the pointer is on = ポインターがある画面
 Choose only by click = クリックでのみ選択

@@ -461,6 +461,7 @@ Peek at windows = Xem nhanh cửa sổ
 What apps offer in their menu = Mục do ứng dụng đưa vào menu
 Recent folders and the like, on a right click = Thư mục gần đây và tương tự, khi nhấp chuột phải
 Shows a window whole while pointing at its preview = Hiện toàn bộ cửa sổ khi trỏ vào hình xem trước của nó
+At the bar = Cạnh thanh
 Only windows of this screen = Chỉ cửa sổ của màn hình này
 The one the pointer is on = Màn hình có con trỏ
 Choose only by click = Chỉ chọn bằng cách nhấp

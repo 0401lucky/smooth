@@ -461,6 +461,7 @@ Peek at windows = Pencerelere göz at
 What apps offer in their menu = Uygulamaların menüde sundukları
 Recent folders and the like, on a right click = Son klasörler ve benzerleri, sağ tıklayınca
 Shows a window whole while pointing at its preview = Önizlemesinin üzerine gelince pencerenin tamamını gösterir
+At the bar = Çubuğun yanında
 Only windows of this screen = Yalnızca bu ekranın pencereleri
 The one the pointer is on = İşaretçinin bulunduğu ekran
 Choose only by click = Yalnızca tıklayarak seç

@@ -463,6 +463,7 @@ Peek at windows = Echar un vistazo a las ventanas
 What apps offer in their menu = Lo que ofrecen las apps en su menú
 Recent folders and the like, on a right click = Carpetas recientes y similares, con clic derecho
 Shows a window whole while pointing at its preview = Muestra la ventana entera al pasar el puntero por su vista previa
+At the bar = Junto a la barra
 Only windows of this screen = Solo las ventanas de esta pantalla
 The one the pointer is on = La pantalla en la que está el puntero
 Choose only by click = Elegir solo con un clic
