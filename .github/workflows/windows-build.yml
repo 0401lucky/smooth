@@ -192,6 +192,12 @@ jobs:
         env:
           SMOOTH_PUBLIC_DISPOSABLE_JOB: 'true'
         run: python .github/tests/hosted_taskbar.py
+      - name: Reconcile already-registered tray icons on the disposable desktop
+        if: github.event_name == 'pull_request' && !github.event.repository.private && github.repository == '0401lucky/smooth' && !inputs.release_build && runner.environment == 'github-hosted'
+        timeout-minutes: 3
+        env:
+          SMOOTH_PUBLIC_TRAY_BOOT: 'true'
+        run: python .github/tests/hosted_tray_boot.py
       - name: Upload the tested EXE
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
