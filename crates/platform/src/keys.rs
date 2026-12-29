@@ -16,6 +16,8 @@ pub enum Key {
     /// Win+1…9, counted from 0; with Shift: a new window.
     App(usize, bool),
     Quick,
+    /// Win+X: the tools of the system.
+    System,
     /// Win+N: the notifications in the home panel.
     Notifications,
     Tray,
@@ -309,6 +311,7 @@ impl Machine {
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
                     0x42 if !self.shift => Some(Key::Tray),
+                    0x58 if !self.shift => Some(Key::System),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
                     // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
@@ -649,6 +652,13 @@ mod tests {
         assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::App(2, false)) });
         assert_eq!(v[2], Verdict { swallow: true, ..Default::default() }, "holding the key does not repeat");
         assert_eq!(v[4], Verdict { swallow: false, mask: true, key: None }, "start must not open afterwards");
+    }
+    #[test]
+    fn win_x_opens_one_menu_and_no_start() {
+        let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (VK_X.0, true), (VK_X.0, true), (VK_X.0, false), (LWIN, false)]);
+        assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::System) });
+        assert!(v[2].swallow && v[3].swallow && v[2..].iter().all(|v| v.key.is_none()));
+        assert_eq!(run(&mut Machine::default(), &On { win: false, ..ALL }, &[(LWIN, true), (VK_X.0, true)])[1], Verdict::default());
     }
     #[test]
     fn win_n_opens_notifications() {

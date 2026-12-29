@@ -15,7 +15,7 @@ use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_at, drop_index, move_item, Item};
 use smooth_core::start::{Drag, Target, Tile};
 use smooth_core::{rect, Rect};
-use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
+use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -1148,6 +1148,8 @@ impl App {
             if letters && crate::views::start::letters(&self.st).iter().any(|x| x.0 == l) {
                 self.close_menu();
                 self.go_to_letter(monitor, l, true);
+            } else if !letters {
+                self.menu_letter(l);
             }
             return;
         }
@@ -1378,6 +1380,17 @@ impl App {
             self.focus_on(n, slot, p);
         }
     }
+    /// To the next entry of the menu that begins with a letter.
+    fn menu_letter(&mut self, l: char) {
+        let Some((n, Slot::Menu)) = self.front() else { return };
+        let Some(s) = self.screens[n].surface(Slot::Menu) else { return };
+        let order = s.page.order();
+        let from = self.focus.filter(|f| f.1 == Slot::Menu).and_then(|f| order.iter().position(|p| *p == f.2)).map_or(0, |i| i + 1);
+        let begins = |p: &&Place| s.page.spot(**p).is_some_and(|s| s.label.chars().next().is_some_and(|c| c.to_uppercase().next() == Some(l)));
+        if let Some(p) = order[from..].iter().chain(&order[..from]).find(begins).copied() {
+            self.focus_on(n, Slot::Menu, p);
+        }
+    }
     fn focus_on(&mut self, n: usize, slot: Slot, p: Place) {
         let act = self.screens[n].spot(slot, p).map(|s| s.0.act.clone());
         if let Some(Act::Field(f)) = act {
@@ -1502,6 +1515,24 @@ impl App {
         match k {
             Key::Language => self.look_at_keyboard(),
             Key::Win => toggle(self, What::Start, true),
+            Key::System => {
+                let here = self.here();
+                if self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::System) && m.monitor == here) {
+                    return self.leave_menu();
+                }
+                // The keyboard goes back to the same window as before.
+                let before = self.before;
+                self.close(false);
+                self.before = before;
+                let from = self.screen(here).and_then(|s| {
+                    let bar = s.surface(Slot::Bar(Island::Apps)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
+                    let button = bar.page.out.spots.iter().find(|b| matches!(b.act, Act::Toggle(What::Start)));
+                    Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
+                });
+                if let Some(r) = from {
+                    self.open_menu(What::Menu(Menu::System), here, r.cx(), r.cy());
+                }
+            }
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
@@ -1573,12 +1604,7 @@ impl App {
             VK_I => "ms-settings:".into(),
             VK_P => util::system("DisplaySwitch.exe"),
             VK_E => util::files(),
-            VK_R => {
-                self.close(false);
-                return util::thread("run", || {
-                    taskbar::run_dialog();
-                });
-            }
+            VK_R => return self.run_dialog(),
             VK_D | VK_M => return self.show_desktop(),
             _ => return,
         };

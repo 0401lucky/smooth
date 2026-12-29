@@ -45,6 +45,7 @@ const PAGES: &[(&str, &str, &str, char)] = &[
     ("Taskbar", "", "ms-settings:taskbar", g::APPS),
     ("About this PC", "computer name, Windows version, system information", "ms-settings:about", g::INFO),
     ("Device Manager", "drivers", "devmgmt.msc", g::CPU),
+    ("Computer Management", "", "compmgmt.msc", g::SCREEN),
     ("Disk Management", "partitions, drive letters", "diskmgmt.msc", g::DISK),
     ("Windows features", "turn Windows features on or off", "OptionalFeatures.exe", g::ADD),
     ("Event Viewer", "", "eventvwr.msc", g::TODO),
@@ -56,6 +57,13 @@ const PAGES: &[(&str, &str, &str, char)] = &[
     ("Power options", "power plan", "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}", g::BOLT),
     ("Credential Manager", "saved passwords", "shell:::{1206F5F1-0569-412C-8FEC-3204630DFB70}", g::KEY),
 ];
+
+/// One of them by its name, if this Windows has it.
+pub fn tool(name: &str) -> Option<(char, &'static str, Act)> {
+    let (name, _, to, glyph) = PAGES.iter().find(|p| p.0 == name)?;
+    let to = if to.contains(':') { to.to_string() } else { Some(smooth_platform::util::system(to)).filter(|p| std::path::Path::new(p).exists())? };
+    Some((*glyph, tr(name), Act::Url(to)))
+}
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
     Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }

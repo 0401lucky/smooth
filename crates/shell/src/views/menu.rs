@@ -9,6 +9,7 @@ use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
+use smooth_platform::util;
 
 struct Item {
     glyph: char,
@@ -134,6 +135,24 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::System => {
+            let tools = ["Installed apps", "Power options", "Event Viewer", "About this PC", "Device Manager", "Network connections", "Disk Management", "Computer Management"];
+            let mut v: Vec<_> = tools.into_iter().filter_map(search::tool).map(|(glyph, label, act)| i(glyph, label, act)).collect();
+            v.extend([
+                i(g::CODE, tr("Terminal"), Act::Terminal(false)),
+                i(g::SHIELD, tr("Terminal (Admin)"), Act::Terminal(true)),
+                None,
+                i(g::SPEED, tr("Task Manager"), Act::Url(util::system("taskmgr.exe"))),
+                i(g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
+                i(g::FOLDER, tr("File Explorer"), Act::Url(util::files())),
+                i(g::SEARCH, tr("Search"), Act::Open(What::Start)),
+                i(g::WINDOW, tr("Run"), Act::RunDialog),
+                None,
+                i(g::POWER, tr("Shut down or sign out"), Act::Open(What::Menu(Menu::Power))),
+                i(g::HIDE, tr("Show desktop"), Act::ShowDesktop),
+            ]);
+            v
+        }
         Menu::Screens => {
             let now = st.only().map(|d| &d.key);
             let line = |key: Option<&String>, label: &str| i(if now == key { g::CHECK } else { NONE }, label, Act::Only(key.cloned()));
@@ -225,6 +244,13 @@ fn letters(ui: &mut Ui) {
     }
 }
 
+/// Less where a long menu would not fit above the bar otherwise.
+fn row_height(ctx: Ctx, items: &[Option<Item>]) -> f32 {
+    let rows = items.iter().flatten().count().max(1);
+    let room = ctx.h - 90.0 - (items.len() - rows) as f32 * GAP;
+    (room / rows as f32).floor().clamp(20.0, ROW)
+}
+
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     if *m == Menu::Letters {
         let n = crate::views::start::letters(st).len().max(1);
@@ -233,7 +259,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
-    (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
+    let row = row_height(ctx, &v);
+    (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { row } else { GAP }).sum::<f32>() + 14.0)
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
@@ -242,13 +269,15 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
     }
     let c = ui.c;
     let mut a = ui.p.area().inset(7.0, 7.0);
-    for i in items(ui.st, ui.ctx.monitor, m) {
+    let items = items(ui.st, ui.ctx.monitor, m);
+    let row = row_height(ui.ctx, &items);
+    for i in items {
         let Some(i) = i else {
             let r = a.cut_top(GAP);
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
             continue;
         };
-        let r = a.cut_top(ROW);
+        let r = a.cut_top(row);
         if i.glyph == QUESTION {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
