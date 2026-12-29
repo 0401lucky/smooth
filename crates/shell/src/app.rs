@@ -890,7 +890,8 @@ impl App {
                         Some(Island::Cpu) => Some(stats::By::Cpu),
                         Some(Island::Gpu) => Some(stats::By::Gpu),
                         _ => None,
-                    },
+                    }
+                    .map(|by| (by, self.st.wins.iter().map(|w| w.pid).collect())),
                 };
                 let _ = self.to.stats.send(Some(ask));
             }

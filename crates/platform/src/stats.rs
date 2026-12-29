@@ -2,17 +2,18 @@
 use crate::counters::Counters;
 use crate::gpu::Cards;
 pub use crate::gpu::Gpu;
+use crate::util::process_path;
 use smooth_core::flow::{Count, Flow};
-use std::collections::HashMap;
+use smooth_core::stats::{entries, Entry, Sample};
+pub use smooth_core::stats::{By, Instance, Process};
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Ioctl::*;
-use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::DeviceIoControl;
@@ -39,28 +40,15 @@ pub struct Stats {
     /// The one that stands for all comes first.
     pub gpus: Vec<Gpu>,
 }
-#[derive(Clone, Debug, PartialEq)]
-pub struct Process {
-    pub exe: String,
-    pub cpu: f32,
-    pub memory: u64,
-    pub gpu: f32,
-}
-/// What programs can take a lot of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum By {
-    Memory,
-    Cpu,
-    Gpu,
-}
 /// What is wanted besides the load of the processor, the memory and the traffic.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Ask {
     pub disks: bool,
     pub disk_activity: bool,
     pub gpu: bool,
     pub celsius: bool,
-    pub top: Option<By>,
+    /// The programs that take the most of something, and which processes have a window.
+    pub top: Option<(By, HashSet<u32>)>,
 }
 
 #[derive(Default)]
@@ -70,8 +58,9 @@ pub struct Sampler {
     net_at: Option<Instant>,
     /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
-    /// `(creation_time, kernel + user)` per PID for `top()`.
-    per_process: HashMap<u32, (u64, u64)>,
+    /// How long each process worked, and its path, for `top()`.
+    per_process: HashMap<Instance, (u64, String)>,
+    answer: Vec<u64>,
     process_total: u64,
     top_at: Option<Instant>,
     cards: Option<Cards>,
@@ -113,7 +102,7 @@ impl Utility {
 }
 
 impl Sampler {
-    pub fn sample(&mut self, ask: Ask) -> Stats {
+    pub fn sample(&mut self, ask: &Ask) -> Stats {
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
@@ -163,78 +152,54 @@ impl Sampler {
 
     /// Drop cached per-process timings so reopening the widget starts fresh.
     pub fn clear_top(&mut self) {
-        self.per_process.clear();
+        (self.per_process, self.answer) = Default::default();
         self.process_total = 0;
         self.top_at = None;
     }
 
-    /// The hungriest programs, processes of one program added together.
-    pub fn top(&mut self, n: usize, by: By) -> Vec<Process> {
+    /// The hungriest programs, with the processes that work for them. `windows`: which have a window.
+    pub fn top(&mut self, n: usize, by: By, windows: &HashSet<u32>) -> Vec<Process> {
         let now = Instant::now();
         // When the widget was closed (e.g. with no stats island on the bar), old deltas are stale.
         if self.top_at.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(5)) {
             self.clear_top();
         }
-        let mut by_exe: HashMap<String, (f32, u64, Vec<u32>)> = HashMap::new();
-        let mut seen = HashMap::with_capacity(self.per_process.len());
         let (_, total) = cpu_times();
         let dt = total.saturating_sub(self.process_total).max(1);
-        let mut buf = [0u16; 1024];
-        unsafe {
-            let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![] };
-            let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-            let mut more = Process32FirstW(s, &mut e).is_ok();
-            while more {
-                let pid = e.th32ProcessID;
-                if let Some(p) = (pid > 4).then(|| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()).flatten() {
-                    // The number Task Manager shows. Older builds do not know it and refuse the larger structure.
-                    let mut c = PROCESS_MEMORY_COUNTERS_EX2::default();
-                    if GetProcessMemoryInfo(p, &mut c as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32).is_err() {
-                        let _ = GetProcessMemoryInfo(p, &mut c as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32);
-                        c.PrivateWorkingSetSize = c.PrivateUsage;
-                    }
-                    let (mut a, mut b, mut k, mut u) = Default::default();
-                    let _ = GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u);
-                    let mut len = buf.len() as u32;
-                    let exe = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).map(|_| String::from_utf16_lossy(&buf[..len as usize])).unwrap_or_default();
-                    let _ = CloseHandle(p);
-                    let (created, used) = (ft(a), ft(k) + ft(u));
-                    let cpu = process_cpu(self.per_process.get(&pid).copied(), created, used, dt);
-                    seen.insert(pid, (created, used));
-                    if !exe.is_empty() {
-                        let entry = by_exe.entry(exe).or_default();
-                        entry.0 += cpu;
-                        entry.1 += c.PrivateWorkingSetSize as u64;
-                        entry.2.push(pid);
-                    }
-                }
-                more = Process32NextW(s, &mut e).is_ok();
-            }
-            let _ = CloseHandle(s);
+        let mut seen = HashMap::with_capacity(self.per_process.len());
+        let mut samples = vec![];
+        // The first one is nobody: what the processor does while it does nothing.
+        for e in self.processes().into_iter().filter(|e| e.id.pid != 0) {
+            let old = self.per_process.remove(&e.id);
+            let cpu = old.as_ref().map_or(0.0, |o| e.used.saturating_sub(o.0) as f32 / dt as f32);
+            // The path stays the same. Those of Windows itself keep it to themselves.
+            let exe = old.map(|o| o.1).or_else(|| process_path(e.id.pid)).filter(|p| !p.is_empty()).unwrap_or(e.name);
+            seen.insert(e.id, (e.used, exe.clone()));
+            samples.push(Sample { id: e.id, parent: e.parent, exe, cpu, memory: e.memory });
         }
         self.per_process = seen;
         self.process_total = total;
         self.top_at = Some(now);
-        let gpu = |pids: &[u32]| self.cards.as_ref().map_or(0.0, |c| c.program(pids));
-        let mut out: Vec<Process> = by_exe.into_iter().map(|(exe, (cpu, memory, pids))| Process { exe, cpu, memory, gpu: gpu(&pids) }).collect();
-        match by {
-            By::Memory => out.sort_by_key(|p| std::cmp::Reverse(p.memory)),
-            By::Cpu => out.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory))),
-            By::Gpu => {
-                out.retain(|p| p.gpu > 0.0);
-                out.sort_by(|a, b| b.gpu.total_cmp(&a.gpu));
+        let gpu = |all: &[Instance]| self.cards.as_ref().map_or(0.0, |c| c.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>()));
+        smooth_core::stats::top(&samples, windows, n, by, gpu)
+    }
+    /// All of them at once, also those that cannot be opened: a third of them on a normal computer.
+    fn processes(&mut self) -> Vec<Entry> {
+        const PROCESSES: i32 = 5;
+        windows_core::link!("ntdll.dll" "system" fn NtQuerySystemInformation(what: i32, out: *mut u64, len: u32, needed: *mut u32) -> NTSTATUS);
+        for _ in 0..4 {
+            let (mut n, len) = (0, self.answer.len() * 8);
+            match unsafe { NtQuerySystemInformation(PROCESSES, self.answer.as_mut_ptr(), len as u32, &mut n) } {
+                STATUS_SUCCESS if n as usize <= len => {
+                    let b = unsafe { std::slice::from_raw_parts(self.answer.as_ptr() as *const u8, n as usize) };
+                    return entries(b, b.as_ptr() as usize);
+                }
+                // Some more may have started until the next try.
+                STATUS_INFO_LENGTH_MISMATCH => self.answer.resize(n as usize / 8 + 8192, 0),
+                _ => break,
             }
         }
-        out.truncate(n);
-        out
-    }
-}
-
-fn process_cpu(old: Option<(u64, u64)>, created: u64, used: u64, dt: u64) -> f32 {
-    match old {
-        // Ignore a reused PID so a new process does not inherit an old one's CPU delta.
-        Some((old_created, old_used)) if old_created == created && dt > 0 => used.saturating_sub(old_used) as f32 / dt as f32,
-        _ => 0.0,
+        vec![]
     }
 }
 
@@ -311,16 +276,27 @@ mod tests {
         assert_eq!(busy((500, 900), (1, 2)), 0.0);
     }
     #[test]
-    fn process_cpu_ignores_reused_pids_and_clears_state() {
-        assert_eq!(process_cpu(None, 10, 50, 100), 0.0);
-        assert_eq!(process_cpu(Some((10, 20)), 10, 45, 100), 0.25);
-        assert_eq!(process_cpu(Some((10, 20)), 99, 45, 100), 0.0);
-        let mut s = Sampler { process_total: 123, top_at: Some(Instant::now()), ..Default::default() };
-        s.per_process.insert(42, (10, 20));
+    fn this_process_is_found_with_what_it_uses() {
+        let mut s = Sampler::default();
+        s.top(1, By::Cpu, &HashSet::new());
+        let me = std::process::id();
+        let all = s.top(usize::MAX, By::Memory, &[me].into());
+        let own = all.iter().find(|p| p.all.iter().any(|i| i.pid == me)).unwrap();
+        assert!(own.window && own.memory > 100_000 && own.exe.starts_with(&std::env::current_exe().unwrap().to_string_lossy()[..3]), "{own:?}");
+        assert!(all.iter().map(|p| p.cpu).sum::<f32>() < 1.5);
         s.clear_top();
-        assert!(s.per_process.is_empty());
-        assert_eq!(s.process_total, 0);
-        assert!(s.top_at.is_none());
+        assert!(s.per_process.is_empty() && s.answer.is_empty() && s.process_total == 0 && s.top_at.is_none());
+    }
+    #[test]
+    #[ignore = "measures this computer"]
+    fn what_a_list_costs() {
+        let mut s = Sampler::default();
+        for _ in 0..5 {
+            let t = Instant::now();
+            let v = s.top(8, By::Memory, &HashSet::new());
+            println!("{:?} for {} processes: {:?}", t.elapsed(), s.per_process.len(), v.iter().map(|p| (p.memory >> 20, p.all.len())).collect::<Vec<_>>());
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
     #[test]
     #[ignore = "measures this computer"]
@@ -329,7 +305,7 @@ mod tests {
         for _ in 0..6 {
             let was = s.cpu;
             let t = Instant::now();
-            let v = s.sample(Ask::default()).cpu;
+            let v = s.sample(&Ask::default()).cpu;
             println!("{v} of {}, {:?}", 1.0 - (s.cpu.0 - was.0) as f32 / (s.cpu.1 - was.1) as f32, t.elapsed());
             std::thread::sleep(Duration::from_millis(700));
         }
@@ -338,7 +314,7 @@ mod tests {
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
         let mut s = Sampler::default();
         s.drives.insert(0, (10, 20));
-        let out = s.sample(Ask::default());
+        let out = s.sample(&Ask::default());
         assert!(out.disks.is_empty());
         assert!(s.drives.is_empty());
     }

@@ -271,9 +271,9 @@ pub fn stats(link: &Link) -> Sender<Option<os::stats::Ask>> {
                 s.rest();
                 continue;
             };
-            let now = s.sample(ask);
-            let list = match ask.top {
-                Some(by) => Some(s.top(6, by)),
+            let now = s.sample(&ask);
+            let list = match &ask.top {
+                Some((by, windows)) => Some(s.top(6, *by, windows)),
                 None => {
                     s.clear_top();
                     None
