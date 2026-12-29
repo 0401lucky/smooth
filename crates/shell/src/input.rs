@@ -1386,7 +1386,7 @@ impl App {
             VK_G => "ms-gamebar:".into(),
             VK_I => "ms-settings:".into(),
             VK_P => util::system("DisplaySwitch.exe"),
-            VK_E => util::explorer(),
+            VK_E => util::files(),
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {

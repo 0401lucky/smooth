@@ -365,6 +365,16 @@ pub fn explorer() -> String {
     unsafe { GetSystemWindowsDirectoryW(Some(&mut b)) };
     format!("{}\\explorer.exe", text(&b))
 }
+/// What Win+E opens: Explorer, or the folder of the user where another program has put itself in charge of folders.
+pub fn files() -> String {
+    let taken = |class: &str| reg_text(HKEY_CLASSES_ROOT, &format!(r"{class}\shell\open\command"), "").is_some_and(|c| !by_explorer(&c));
+    let home = std::env::var("USERPROFILE").ok().filter(|p| Path::new(p).is_dir());
+    home.filter(|_| taken("Folder") || taken("Directory")).unwrap_or_else(explorer)
+}
+fn by_explorer(command: &str) -> bool {
+    let program = smooth_core::removal::split(command, |p| Path::new(p).is_file()).0.to_lowercase();
+    program.is_empty() || program.rsplit(['\\', '/']).next() == Some("explorer.exe")
+}
 /// The full path of a program the user has installed, if it is in one of the folders for that.
 pub fn on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
@@ -556,6 +566,15 @@ mod tests {
         }
         assert_eq!(super::on_path("cmd.exe").and_then(|p| p.file_name().map(|n| n.to_os_string())), Some("cmd.exe".into()));
         assert_eq!(super::on_path("no-such-program.exe"), None);
+    }
+    #[test]
+    fn folders_may_belong_to_another_program() {
+        for ours in [r"%SystemRoot%\Explorer.exe", r#""C:\Windows\explorer.exe" /root,"%1""#, "explorer.exe", ""] {
+            assert!(super::by_explorer(ours), "{ours}");
+        }
+        for other in [r#""C:\Program Files\Arke\arke.exe" "%1""#, r#"D:\Apps\arke.exe "%1""#] {
+            assert!(!super::by_explorer(other), "{other}");
+        }
     }
     #[test]
     fn sums() {
