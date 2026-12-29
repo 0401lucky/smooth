@@ -12,18 +12,18 @@ using System.Windows.Automation;
 using System.Windows.Forms;
 
 class NativeTrayBoot {
-    const string Prefix = "Smooth QA tray startup ", Early = Prefix + "ready", Late = Prefix + "deferred", After = Prefix + "new", Silent = Prefix + "passive";
+    const string Prefix = "Smooth QA tray startup ", Early = Prefix + "ready", Late = Prefix + "deferred", After = Prefix + "new", Silent = Prefix + "passive", Targeted = Prefix + "direct";
     const uint Add = 0, Modify = 1, Delete = 2, SetVersion = 4;
     const uint Message = 1, Icon = 2, Tip = 4, State = 8, ByGuid = 0x20, ShowTip = 0x80;
     static readonly Guid lateGuid = Guid.NewGuid(); // fresh in this disposable shell
     static readonly uint recreated = RegisterWindowMessage("TaskbarCreated");
-    static readonly Dictionary<uint, string> labels = new Dictionary<uint,string> { {1,Early},{2,Late},{3,After},{4,Silent} };
+    static readonly Dictionary<uint, string> labels = new Dictionary<uint,string> { {1,Early},{2,Late},{3,After},{4,Silent},{5,Targeted} };
     static readonly HashSet<uint> alive = new HashSet<uint>();
     static readonly HashSet<uint> hidden = new HashSet<uint>();
     static Control dispatch;
-    static Listener owner, readyReceiver, delayedReceiver;
+    static Listener owner, readyReceiver, delayedReceiver, targetedReceiver;
     static IntPtr startingBar;
-    static int bootReplay, delayedReplays, firstPhaseReplays;
+    static int bootReplay, delayedReplays, firstPhaseReplays, directReplays;
     static Exception uiError;
     static System.Windows.Forms.Timer armDelayed;
     static int finalCode;
@@ -66,7 +66,7 @@ class NativeTrayBoot {
     }
     static void Need(bool ok, string message) { if (!ok) throw new Exception(message); }
     static Data Packet(uint id, uint flags) {
-        return new Data { size=(uint)Marshal.SizeOf(typeof(Data)), window=owner.Handle,
+        return new Data { size=(uint)Marshal.SizeOf(typeof(Data)), window=id==5?targetedReceiver.Handle:owner.Handle,
             id=id, flags=flags | (id==2 ? ByGuid : 0), callback=0x8000+11,
             icon=SystemIcons.Information.Handle, tip=labels[id], state=hidden.Contains(id)?1u:0u,
             mask=1, info="", title="", infoFlags=0, balloon=IntPtr.Zero, guid=id==2?lateGuid:Guid.Empty };
@@ -181,6 +181,22 @@ class NativeTrayBoot {
         int replies=OnUI(()=>delayedReplays);
         Need(replies > (cold ? 0 : firstPhaseReplays),"no new replay reached this component on this host");
         if(cold) firstPhaseReplays=replies;
+
+        // A separate message-only owner cannot hear TaskbarCreated broadcasts
+        // or be reached by enumerating top-level windows. Explorer still has
+        // its real registration. One ordinary tooltip-only MODIFY is the
+        // sole stimulus and must request a complete ADD from that live owner.
+        // Contrast with the passive icon further below.
+        Count(pid,Targeted,0,1800);
+        int beforeRepair=OnUI(()=>directReplays);
+        Need(beforeRepair==(cold?0:1), "unexpected TaskbarCreated before the direct owner requested repair");
+        OnUI(delegate {
+            Data partial=Packet(5,Tip);
+            Need(Notify(Modify,ref partial),"Explorer did not accept the direct owner's original registration update");
+        });
+        Count(pid,Targeted,1,7000);
+        Need(OnUI(()=>directReplays)==beforeRepair+1,"exactly one direct owner repair was expected");
+        Console.Error.WriteLine((cold?"COLD":"WARM")+": single direct TaskbarCreated recovered the message-only owner's visible icon");
         if(cold) {
             // This icon remains in Explorer but does not participate in replay.
             // A tip-only update has no callback, picture or visibility evidence.
@@ -225,7 +241,11 @@ class NativeTrayBoot {
             startingBar=Tray(); Need(startingBar!=IntPtr.Zero,"no preexisting Explorer receiver");
             dispatch=new Control(); Need(dispatch.Handle!=IntPtr.Zero,"failed to create dispatcher");
             owner=new Listener(true,null); readyReceiver=new Listener(false,EarlyReplay);
-            Put(1); Put(2); Put(4); // independent icons already accepted before Smooth starts
+            targetedReceiver=new Listener(true,delegate {
+                directReplays++;
+                if (alive.Contains(5)) Put(5);
+            });
+            Put(1); Put(2); Put(4); Put(5); // independent icons already accepted before Smooth starts
             var commands=new Thread(Commands); commands.SetApartmentState(ApartmentState.MTA); commands.IsBackground=true;
             commands.Start(); Application.Run();
         } catch(Exception e) { Console.Error.WriteLine(e.GetBaseException().Message); finalCode=2; }
@@ -234,6 +254,7 @@ class NativeTrayBoot {
             if(delayedReceiver!=null) delayedReceiver.Dispose();
             if(readyReceiver!=null) readyReceiver.Dispose();
             foreach(uint id in new List<uint>(alive)) { var d=Packet(id,0); Notify(Delete,ref d); }
+            if(targetedReceiver!=null) targetedReceiver.Dispose();
             if(owner!=null) owner.Dispose();
             if(dispatch!=null) dispatch.Dispose();
         }
