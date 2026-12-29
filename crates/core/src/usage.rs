@@ -3,8 +3,10 @@ use crate::config::{Ai, Number, Seat};
 use crate::date::{Date, DAY};
 use serde_json::Value;
 
+mod asked;
 mod money;
 mod saved;
+pub use asked::{claude_report, codex_report, Report};
 pub use money::Money;
 
 #[derive(Clone, Debug, Default, PartialEq)]

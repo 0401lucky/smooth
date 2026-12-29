@@ -219,13 +219,14 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
-| AI plan limits | the `https://` addresses you add, if any |
+| AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
 leaves out what password managers mark as private, and text that looks like an access key. AI plan limits come from files T3 Code, the Claude app and Codex keep on
-your computer and from the status line of Claude Code, which you can connect and disconnect in the settings; Smooth never
-signs in anywhere for them. The pictures of people in notifications come from the list of notifications Windows keeps, which
+your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
+also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in anywhere,
+and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
 ## Several accounts of Claude Code

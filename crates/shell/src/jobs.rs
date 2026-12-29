@@ -1,7 +1,8 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::ask::{self, Audience, Outcome, Who};
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
-use smooth_core::config::{Config, Tool};
+use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
@@ -103,6 +104,8 @@ pub enum Msg {
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// One of the programs has answered.
+    Asked,
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -512,6 +515,8 @@ pub struct Found {
     pub claude: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
+    /// What came of asking Claude Code and Codex.
+    pub asked: [Outcome; 2],
 }
 
 pub fn agents(link: &Link) {
@@ -521,48 +526,70 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
-/// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+/// Tells the limits, and asks the programs themselves if what they left is old and somebody would see the answer.
+pub fn limits(link: &Link, cfg: &Ai, by: Audience) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let app = claude_app_file();
-        let claude = app.is_some();
-        let mut all = vec![];
-        if cfg.claude {
-            // An account nobody has used for a month is probably gone.
-            let recent = os::util::now() - 30 * 86400;
-            let told = smooth_core::store::claude_files(&data_dir()).into_iter().filter_map(|(account, f)| usage::claude_of(&account, &os::util::read(&f)?, age(&f)?));
-            all.extend(told.filter(|p| p.id == "claude" || p.seen > recent));
-            all.extend(app.and_then(claude_app));
+        let Some((all, found)) = read_limits(&cfg) else { return };
+        let seen = |id: &str| all.iter().find(|p| p.id == id).map(|p| p.seen);
+        let asks = [(Who::Claude, cfg.claude && cfg.ask_claude, seen("claude")), (Who::Codex, cfg.codex && cfg.ask_codex, seen("codex"))];
+        // Nobody waits for the answers.
+        link.send(Msg::Limits(all, found));
+        let mut new = false;
+        for (who, wanted, seen) in asks {
+            if wanted {
+                new |= ask::ask(who, seen, by);
+            } else {
+                ask::forget(who);
+            }
         }
-        let home = cfg.codex.then(codex_home).flatten();
-        let codex_since = home.as_ref().and_then(|p| age(&p.join("auth.json")));
-        if let Some(home) = &home {
-            all.extend(codex(home.join("sessions"), codex_since));
-        }
-        let files = os::agents::limits(cfg.t3);
-        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|t| usage::t3(t)).collect();
-        // It reads all accounts together, so one that stayed behind was removed there.
-        let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
-        t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
-        if cfg.t3 {
-            all.extend(t3);
-        }
-        for s in &cfg.sources {
-            let own = match s.starts_with("https://") {
-                true => usage::own(&fetched(s), s, os::util::now()),
-                false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
-            };
-            found.own.push(own.len());
-            all.extend(own);
-        }
-        all = usage::in_order(usage::merge(all));
-        // A slow custom source may have kept this worker alive across an account switch.
-        if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
-            link.send(Msg::Limits(all, found));
+        if new {
+            link.send(Msg::Asked);
         }
     });
+}
+/// Reads the limits the tools left on this computer, and whatever else the settings name. `None` if somebody signed in meanwhile.
+fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
+    let app = claude_app_file();
+    let claude = app.is_some();
+    let mut all = vec![];
+    if cfg.claude {
+        // An account nobody has used for a month is probably gone.
+        let recent = os::util::now() - 30 * 86400;
+        let told = smooth_core::store::claude_files(&data_dir()).into_iter().filter_map(|(account, f)| usage::claude_of(&account, &os::util::read(&f)?, age(&f)?));
+        all.extend(told.filter(|p| p.id == "claude" || p.seen > recent));
+        all.extend(app.and_then(claude_app));
+        all.extend(ask::known(Who::Claude).0.filter(|_| cfg.ask_claude));
+    }
+    let home = cfg.codex.then(codex_home).flatten();
+    let since = || age(&home.as_ref()?.join("auth.json"));
+    let codex_since = since();
+    if let Some(home) = &home {
+        all.extend(codex(home.join("sessions"), codex_since));
+        let (asked, _) = ask::known(Who::Codex);
+        if asked.as_ref().is_some_and(|p| codex_since.is_some_and(|t| p.seen < t)) {
+            ask::forget(Who::Codex);
+        } else {
+            all.extend(asked.filter(|_| cfg.ask_codex));
+        }
+    }
+    let files = os::agents::limits(cfg.t3);
+    let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|t| usage::t3(t)).collect();
+    // It reads all accounts together, so one that stayed behind was removed there.
+    let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
+    t3.retain(|p| p.seen > newest - 86400);
+    let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![], asked: [Who::Claude, Who::Codex].map(|w| ask::known(w).1) };
+    all.extend(t3);
+    for s in &cfg.sources {
+        let own = match s.starts_with("https://") {
+            true => usage::own(&fetched(s), s, os::util::now()),
+            false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
+        };
+        found.own.push(own.len());
+        all.extend(own);
+    }
+    // A slow custom source may have kept this worker alive across an account switch.
+    (since() == codex_since).then(|| (usage::in_order(usage::merge(all)), found))
 }
 /// A page that was asked for before.
 struct Page {

@@ -1,6 +1,7 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
+use crate::ask::{Outcome, Who};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
@@ -1113,13 +1114,26 @@ fn keys(l: &mut List) {
     l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
 }
 
+/// How it went when a program was asked for its limits.
+fn asked(o: Outcome, who: Who) -> String {
+    match o {
+        Outcome::None | Outcome::Limits => tr("Starts it for a moment now and then. That costs nothing from the limit"),
+        Outcome::Missing if who == Who::Claude => tr("Claude Code was not found on this computer"),
+        Outcome::Missing => tr("Codex was not found on this computer"),
+        Outcome::Old => tr("Your Claude Code is too old for this. Please update it"),
+        Outcome::Silent => return tr("{} did not answer. Smooth will try again").replace("{}", if who == Who::Claude { "Claude Code" } else { "Codex" }),
+        Outcome::Nothing => tr("It named no limits. Is it up to date and signed in with a plan?"),
+        Outcome::Spent => tr("Stopped until Smooth restarts, as asking was not free"),
+    }
+    .into()
+}
 fn ai(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Where the numbers come from"));
     match st.found.t3 {
         Some(n) => {
-            let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits"));
+            let sub = if cfg.ai.t3 { format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits")) } else { tr("Nothing is read").into() };
             l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
         }
         None => {
@@ -1130,12 +1144,25 @@ fn ai(l: &mut List) {
         (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
         (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
         (false, _, true) => (Claude::Off, tr("Nothing is read")),
+        // It is asked instead of connected.
+        (true, ..) if cfg.ai.ask_claude => (Claude::Code, tr("Reads your limits from Claude Code, never your account")),
         _ => (Claude::Off, tr("Reads your limits from Claude Code, never your account")),
     };
     let mut ways = vec![(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
     ways.retain(|w| w.1 != Claude::App || st.found.claude);
     l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
-    l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
+    l.toggle(tr("Ask Claude Code for its limits"), &asked(st.found.asked[Who::Claude as usize], Who::Claude), cfg.ai.claude && cfg.ai.ask_claude, |c| {
+        c.ai.ask_claude = !(c.ai.claude && c.ai.ask_claude);
+        c.ai.claude |= c.ai.ask_claude;
+    });
+    l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| {
+        c.ai.codex ^= true;
+        c.ai.ask_codex &= c.ai.codex;
+    });
+    l.toggle(tr("Ask Codex for its limits"), &asked(st.found.asked[Who::Codex as usize], Who::Codex), cfg.ai.codex && cfg.ai.ask_codex, |c| {
+        c.ai.ask_codex = !(c.ai.codex && c.ai.ask_codex);
+        c.ai.codex |= c.ai.ask_codex;
+    });
     for (i, s) in cfg.ai.sources.iter().enumerate() {
         let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
         let sub = match st.found.own.get(i) {
