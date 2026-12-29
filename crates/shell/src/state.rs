@@ -378,6 +378,8 @@ pub enum Act {
     Unlist(String),
     Copy(String),
     Town(Town),
+    /// The weather is to be that of where the computer is.
+    Here,
     Set(Change),
     Autostart(bool),
     /// Copy this program to the user's programs and go on from there.

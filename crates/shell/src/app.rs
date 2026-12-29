@@ -1842,7 +1842,7 @@ impl App {
             }
             Msg::Words(found) => self.words(found),
             Msg::Weather(turn, _) if !jobs::WEATHER.counts(turn) => {}
-            Msg::Towns(turn, _) if !jobs::TOWNS.counts(turn) => {}
+            Msg::Towns(turn, _) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
             Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
             Msg::Weather(_, w) => match w {
@@ -1853,6 +1853,11 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
+            Msg::Here(_, Some((lat, lon))) => {
+                let town = smooth_core::feeds::Town { name: tr("Where I am").into(), region: String::new(), lat, lon };
+                self.set(|c| c.weather.town = Some(town));
+            }
+            Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Allow location access for desktop apps")),
             Msg::Towns(_, v) => {
                 st.towns = v;
                 self.dirty |= topic::VIEW;

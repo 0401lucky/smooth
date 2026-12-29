@@ -1276,6 +1276,9 @@ fn feeds(l: &mut List) {
             for t in st.towns.iter().take(6) {
                 l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
             }
+            if st.towns.is_empty() {
+                l.button(tr("Where I am"), tr("Asks Windows once, to about a kilometre"), tr("Choose"), Act::Here);
+            }
         }
     }
     l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));

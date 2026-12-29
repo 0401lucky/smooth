@@ -452,6 +452,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.jumps = vec![smooth_core::jumps::Group { title: tr("Recent").into(), jumps: smooth_core::jumps::documents(files) }];
             What::Menu(Menu::App("Notes".into()))
         }
+        "settings-town" => {
+            st.cfg.weather.town = None;
+            What::Settings(Page::Feeds)
+        }
         "menu-sender" => What::Menu(Menu::Sender("Notes".into(), true)),
         "menu-tray" => {
             (st.in_tray, st.cfg.bar.by_tray) = (true, vec!["Notes".into()]);
