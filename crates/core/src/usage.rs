@@ -576,6 +576,18 @@ mod tests {
         assert!(own(r#"{"data":{"total_credits":100.5}}"#, "f", 5).is_empty());
     }
     #[test]
+    fn reads_what_antigravity_prints() {
+        let p = own(
+            r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.25,"reset_time":"1970-01-02T00:00:00Z"},{"window":"5h","remaining_fraction":0.75}]},
+            {"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":1},{"window":"5h"}]},{"name":"none","buckets":[]}]}}}"#,
+            "f",
+            7,
+        );
+        assert_eq!(p.iter().map(|p| (p.id.as_str(), p.maker.as_str(), p.seen)).collect::<Vec<_>>(), [("f#Gemini Models", "Antigravity", 7), ("f#Claude and GPT models", "Antigravity", 7)]);
+        assert_eq!((&p[0].windows[..], &p[1].windows[..]), (&[win(25.0, 0, 18000), win(75.0, DAY, 7 * DAY)][..], &[win(0.0, 0, 7 * DAY)][..]));
+    }
+    #[test]
     fn knows_moments() {
         let m = |s: &str| moment(&Value::String(s.into()));
         assert_eq!(m("1970-01-01T02:00:00+02:00"), Some(0));
