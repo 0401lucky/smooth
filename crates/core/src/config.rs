@@ -484,6 +484,8 @@ pub struct QuickCfg {
     pub percent: bool,
     /// The brightness slider sets every screen, and not only the one it is on.
     pub all_screens: bool,
+    /// Play the sound of Windows when the volume slider is let go.
+    pub chime: bool,
 }
 
 impl QuickCfg {
@@ -658,7 +660,7 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false }
+        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false, chime: false }
     }
 }
 impl Default for Home {

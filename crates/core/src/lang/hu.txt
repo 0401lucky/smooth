@@ -45,6 +45,7 @@ Small tiles = Kis csempék
 Sliders = Csúszkák
 Show percentages = Százalékok megjelenítése
 One brightness slider for all screens = Egy fényerő-csúszka minden képernyőhöz
+Sound after changing the volume = Hang a hangerő módosítása után
 Move up = Mozgatás felfelé
 Move down = Mozgatás lefelé
 Only addresses that start with https:// work = Csak https:// kezdetű címek működnek

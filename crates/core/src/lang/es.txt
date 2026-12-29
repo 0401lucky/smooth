@@ -50,6 +50,7 @@ Small tiles = Iconos pequeños
 Sliders = Controles deslizantes
 Show percentages = Mostrar porcentajes
 One brightness slider for all screens = Un control de brillo para todas las pantallas
+Sound after changing the volume = Sonido al cambiar el volumen
 Move up = Subir
 Move down = Bajar
 Only addresses that start with https:// work = Solo funcionan las direcciones que empiezan por https://

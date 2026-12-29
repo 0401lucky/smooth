@@ -723,6 +723,7 @@ impl App {
             }
             // And so are the windows that end above the bar.
             (Slide::Distance | Slide::Size, _) => self.later(Tick::Settled, 300),
+            (Slide::Volume, _) if self.st.cfg.quick.chime => audio::chime(),
             _ => {}
         }
     }
