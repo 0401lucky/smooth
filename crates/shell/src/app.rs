@@ -2643,8 +2643,12 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
+    /// Do others see the screen? Asked when there is something to tell, so nobody has to watch for it.
+    fn shared(&self) -> bool {
+        self.st.cfg.alerts.quiet_shared && os::privacy::shared()
+    }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2669,6 +2673,9 @@ impl App {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
+                if self.shared() {
+                    return;
+                }
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
                 self.st.told_on = self.teller();
                 self.dirty |= topic::PILL;

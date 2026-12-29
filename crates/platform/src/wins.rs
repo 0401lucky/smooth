@@ -563,6 +563,10 @@ pub fn shell_overlay(h: isize) -> bool {
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }
 }
+/// Did somebody tell Windows that this is a presentation?
+pub fn presenting() -> bool {
+    unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_PRESENTATION_MODE) }
+}
 /// Says whether Windows is in Xbox mode, the full screen experience for games: now, and whenever that changes.
 /// Says nothing on a Windows that does not have it.
 pub fn watch_xbox(post: Post<bool>) {

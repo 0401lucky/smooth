@@ -732,6 +732,8 @@ pub struct SearchCfg {
 #[serde(default)]
 pub struct Alerts {
     pub do_not_disturb: bool,
+    /// Quiet while others can see the screen.
+    pub quiet_shared: bool,
     /// New ones show by themselves.
     pub in_pill: bool,
     /// Where, while the bar is on every screen.
@@ -911,7 +913,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, screen: TellOn::All, codes: true, seconds: 6, agents: Agents::Off, shots: true, downloads: false, muted: vec![] }
+        Self { do_not_disturb: false, quiet_shared: true, in_pill: true, screen: TellOn::All, codes: true, seconds: 6, agents: Agents::Off, shots: true, downloads: false, muted: vec![] }
     }
 }
 impl Default for Games {
