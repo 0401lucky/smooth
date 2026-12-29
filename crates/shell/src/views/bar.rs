@@ -650,8 +650,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            if alert {
+                ui.p.fill(r.center(36.0, 34.0), 11.0, c.warn.alpha(0.22));
+            }
             if !t.windows.is_empty() {
-                let w = if on {
+                let w = if on || alert {
                     16.0
                 } else if t.windows.len() > 1 {
                     9.0

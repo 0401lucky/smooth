@@ -1199,6 +1199,7 @@ impl App {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
                     self.poke(&id, Poke::Hop(LEAP));
+                    self.flashes(id);
                 }
             }
             return;
@@ -2725,6 +2726,15 @@ impl App {
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
             self.st.told_on = self.teller();
             self.dirty |= topic::NOTES;
+        }
+    }
+    /// Whoever only flashes says nothing, but can be named.
+    fn flashes(&mut self, id: String) {
+        let told = self.st.toast.as_ref().is_some_and(|t| self.st.sender(&t.note) == id);
+        if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.contains(&id) {
+            let app = self.st.app_name(&id);
+            let body = tr("Wants your attention").into();
+            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, link: None, source: None, tray: None, asks: false });
         }
     }
     /// The screen that tells about what has just come; none if all of them do.
