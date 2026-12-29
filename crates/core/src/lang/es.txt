@@ -418,6 +418,7 @@ Clearer = Más marcado
 Typeface = Tipografía
 Name of an installed font; empty for the system one = Nombre de una fuente instalada; vacío para la del sistema
 Motion = Movimiento
+Animations = Animaciones
 Character = Carácter
 Springy = Elástico
 Calm = Tranquilo

@@ -3,7 +3,7 @@ use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Several, Tool, TrayDrop};
+use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Several, Tool, TrayDrop};
 use smooth_core::date::{Date, countdown, minutes};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -900,6 +900,14 @@ impl State {
             autostart: false,
             installed: false,
             settings_at: (0.0, 0.0),
+        }
+    }
+    /// Whether things move, or are where they belong at once.
+    pub fn moves(&self) -> bool {
+        match self.cfg.look.animations {
+            Animations::Windows => self.look.animations,
+            Animations::On => true,
+            Animations::Off => false,
         }
     }
     /// The colours for everything.

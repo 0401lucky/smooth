@@ -412,6 +412,7 @@ Clearer = Заметнее
 Typeface = Шрифт
 Name of an installed font; empty for the system one = Название установленного шрифта, пустое поле для системного
 Motion = Анимация
+Animations = Эффекты анимации
 Character = Характер
 Springy = Упругая
 Calm = Спокойная

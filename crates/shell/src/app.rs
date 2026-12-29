@@ -1845,7 +1845,7 @@ impl App {
                 MotionSpeed::Normal => Speed::Normal,
                 MotionSpeed::Snappy => Speed::Snappy,
             },
-            reduced: !sys.animations,
+            reduced: !self.st.moves(),
         };
         self.st.colour(dark, accent);
         if (crate::icons::LIGHT.swap(!dark, Relaxed) == dark) | (crate::icons::ROUND.swap(cfg.bar.round_icons, Relaxed) != cfg.bar.round_icons) {

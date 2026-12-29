@@ -413,6 +413,7 @@ Clearer = 뚜렷하게
 Typeface = 글꼴
 Name of an installed font; empty for the system one = 설치된 글꼴 이름. 비우면 시스템 글꼴 사용
 Motion = 애니메이션
+Animations = 애니메이션
 Character = 스타일
 Springy = 통통 튀는 효과
 Calm = 차분한 효과

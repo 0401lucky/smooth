@@ -414,6 +414,7 @@ Clearer = 更明顯
 Typeface = 字型
 Name of an installed font; empty for the system one = 已安裝字型的名稱；留空則使用系統字型
 Motion = 動態效果
+Animations = 動畫
 Character = 風格
 Springy = 彈性
 Calm = 沉穩

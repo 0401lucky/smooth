@@ -126,6 +126,10 @@ choice!(
     Border { Normal, Clear, Off }
 );
 choice!(Theme { Dark, Light, Auto });
+choice!(
+    /// Whether things move: as Windows is told to, in any case, or not at all.
+    Animations { Windows, On, Off }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -415,6 +419,7 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
+    pub animations: Animations,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
@@ -999,6 +1004,7 @@ impl Default for Look {
             border: Border::Normal,
             accent: String::new(),
             font: String::new(),
+            animations: Animations::Windows,
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,

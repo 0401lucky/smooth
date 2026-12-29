@@ -411,6 +411,7 @@ Clearer = Výraznější
 Typeface = Písmo
 Name of an installed font; empty for the system one = Název nainstalovaného písma; prázdné pole znamená systémové
 Motion = Pohyb
+Animations = Animace
 Character = Styl
 Springy = Pružný
 Calm = Klidný

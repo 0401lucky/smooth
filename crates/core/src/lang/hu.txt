@@ -413,6 +413,7 @@ Clearer = Erősebb
 Typeface = Betűtípus
 Name of an installed font; empty for the system one = Egy telepített betűtípus neve; üresen hagyva a rendszeré
 Motion = Mozgás
+Animations = Animációk
 Character = Jelleg
 Springy = Ruganyos
 Calm = Nyugodt

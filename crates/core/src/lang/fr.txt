@@ -412,6 +412,7 @@ Clearer = Plus visible
 Typeface = Police
 Name of an installed font; empty for the system one = Nom d'une police installée ; vide pour la police système
 Motion = Animations
+Animations = Effets d'animation
 Character = Style
 Springy = Dynamique
 Calm = Calme

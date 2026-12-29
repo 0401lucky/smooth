@@ -414,6 +414,7 @@ Clearer = はっきり
 Typeface = フォント
 Name of an installed font; empty for the system one = インストール済みのフォント名。空欄ならシステムのフォント
 Motion = 動き
+Animations = アニメーション
 Character = 動き方
 Springy = 弾む
 Calm = 穏やか

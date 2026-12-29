@@ -416,6 +416,7 @@ Clearer = Daha belirgin
 Typeface = Yazı tipi
 Name of an installed font; empty for the system one = Yüklü bir yazı tipi girin. Sistem yazı tipi için boş bırakın
 Motion = Hareket
+Animations = Animasyonlar
 Character = Tarz
 Springy = Esnek
 Calm = Sakin

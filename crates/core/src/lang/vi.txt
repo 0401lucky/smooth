@@ -416,6 +416,7 @@ Clearer = Rõ hơn
 Typeface = Kiểu chữ
 Name of an installed font; empty for the system one = Nhập tên phông chữ đã cài. Để trống để dùng phông hệ thống.
 Motion = Hiệu ứng chuyển động
+Animations = Hiệu ứng động
 Character = Kiểu chuyển động
 Springy = Nảy nhẹ
 Calm = Êm dịu
