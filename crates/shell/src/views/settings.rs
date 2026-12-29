@@ -1185,7 +1185,7 @@ fn ai(l: &mut List) {
     if !st.accounts.is_empty() {
         l.section(tr("Accounts"));
         for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
-            let used = p.main(cfg.ai.number, utc(st)).map_or(String::new(), |w| limit(&cfg.ai, w.used));
+            let used = p.shown(&cfg.ai, utc(st)).iter().map(|w| limit(&cfg.ai, w.used)).collect::<Vec<_>>().join(" · ");
             let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
             let to = |s: Seat| -> Change {
                 let id = p.id.clone();
@@ -1203,7 +1203,10 @@ fn ai(l: &mut List) {
         picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
     );
     l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
-    l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
+    l.toggle(tr("Session and week together"), tr("Each account has a ring of its own, the session around the week"), cfg.ai.both, |c| c.ai.both ^= true);
+    if !cfg.ai.both {
+        l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
+    }
     let on = cfg.bar.zone(Island::Ai).is_some();
     let sub = l.room(Island::Ai);
     l.switch(tr("Show this island"), sub, on, Act::Set(Rc::new(move |c| c.bar.put(Island::Ai, (!on).then_some(Zone::Middle)))));

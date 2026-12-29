@@ -99,6 +99,13 @@ impl Plan {
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
         }
     }
+    /// What the bar shows of it: that number, or the session and the week. Nothing if there is only a balance.
+    pub fn shown(&self, cfg: &Ai, now: i64) -> Vec<Window> {
+        let which: &[Number] = if cfg.both { &[Number::Session, Number::Week] } else { &[cfg.number] };
+        let mut all: Vec<_> = which.iter().filter_map(|n| self.main(*n, now)).collect();
+        all.dedup();
+        all
+    }
 }
 
 /// Where each account is shown. Unless told otherwise, the first account of each of the first three
@@ -574,6 +581,14 @@ mod tests {
         assert_eq!(purses.iter().map(|p| (p.id.as_str(), &p.balance)).collect::<Vec<_>>(), [("f#DeepSeek CNY", &Money::new(11.2, "CNY")), ("f#DeepSeek USD", &Money::new(0.5, "USD"))]);
         assert_eq!(own(r#"{"data":{"total_credits":100.5,"total_usage":25.75}}"#, "f", 5)[0].balance, Money::new(74.75, "USD"));
         assert!(own(r#"{"data":{"total_credits":100.5}}"#, "f", 5).is_empty());
+    }
+    #[test]
+    fn session_and_week_go_together_if_there_are_both() {
+        let model = Window { label: "Opus".into(), ..win(99.0, 0, 7 * DAY) };
+        let lengths = |windows: Vec<Window>, both| Plan { windows, ..Default::default() }.shown(&Ai { both, ..Default::default() }, 0).iter().map(|w| (w.used, w.length)).collect::<Vec<_>>();
+        let all = vec![win(30.0, 0, 7 * DAY), win(20.0, 0, 18000), model];
+        assert_eq!((lengths(all.clone(), true), lengths(all, false)), (vec![(20.0, 18000), (30.0, 7 * DAY)], vec![(30.0, 7 * DAY)]));
+        assert_eq!((lengths(vec![win(5.0, 0, 30 * DAY)], true), lengths(vec![], true)), (vec![(5.0, 30 * DAY)], vec![]));
     }
     #[test]
     fn reads_what_antigravity_prints() {

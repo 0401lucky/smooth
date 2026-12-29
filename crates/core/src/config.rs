@@ -1003,6 +1003,8 @@ pub struct Ai {
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
     pub number: Number,
+    /// The session and the week next to each other, whatever `number` says.
+    pub both: bool,
     pub count: Count,
     pub detail: Detail,
     pub warn: bool,
@@ -1226,6 +1228,7 @@ impl Default for Ai {
             orca: false,
             sources: vec![],
             number: Number::Fullest,
+            both: false,
             count: Count::Left,
             detail: Detail::Rings,
             warn: true,

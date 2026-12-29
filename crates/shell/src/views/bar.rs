@@ -168,9 +168,9 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(&st.cfg.bar, s.down), tr("Upload"), speed(&st.cfg.bar, s.up)),
         Island::Ai => {
             let all: Vec<_> = on_bar(st)
-                .map(|(p, w)| match (w, &p.balance) {
-                    (Some(w), _) => format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used)),
-                    (None, b) => format!("{}: {}", p.name, tr("{} left").replace("{}", &b.as_ref().map_or(String::new(), |b| b.text()))),
+                .flat_map(|(p, all)| {
+                    let b = p.balance.as_ref().filter(|_| all.is_empty()).map(|b| format!("{}: {}", p.name, tr("{} left").replace("{}", &b.text())));
+                    all.into_iter().map(|w| format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))).chain(b)
                 })
                 .collect();
             all.join(", ")
@@ -214,9 +214,17 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     }
 }
 
-/// The AI accounts on the bar, each with the limit that stands for it. One that has none has a balance.
-fn on_bar(st: &State) -> impl Iterator<Item = (&Plan, Option<Window>)> {
-    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 == Seat::Bar).map(|(p, _)| (p, p.main(st.cfg.ai.number, utc(st))))
+/// The AI accounts on the bar, each with the limits that stand for it. One that has none has a balance.
+fn on_bar(st: &State) -> impl Iterator<Item = (&Plan, Vec<Window>)> {
+    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 == Seat::Bar).map(|(p, _)| (p, p.shown(&st.cfg.ai, utc(st))))
+}
+/// Limits around each other, the first one outside, in this colour until one is nearly used up.
+fn limit_rings(ui: &Ui, r: Rect, all: &[Window], radius: f32, width: f32, quiet: Color) {
+    for (i, w) in all.iter().enumerate() {
+        let (c, v) = (&ui.c, w.used / 100.0);
+        let col = if v > 0.8 { load_color(c, v) } else { quiet };
+        ui.p.ring(r.cx(), r.cy(), radius - (width + 1.4) * i as f32, width, ui.st.cfg.ai.shown(v), col, load_track(c, v));
+    }
 }
 
 /// 0–1, also of nothing.
@@ -712,46 +720,51 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Ai => {
-            let mut any = false;
             let cfg = &st.cfg.ai;
-            let rings = cfg.detail == Detail::Rings;
-            if rings && on_bar(st).any(|x| x.1.is_some()) {
-                // One small thing, quiet until a limit is nearly used up. The rest is a click away.
-                f.x = (f.h - 24.0) / 2.0;
-                f.add(24.0, |ui, r| {
-                    for (i, w) in on_bar(st).filter_map(|x| x.1).take(3).enumerate() {
-                        let v = w.used / 100.0;
-                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
-                    }
-                });
-                any = true;
-            }
-            for (p, w) in on_bar(st).filter(|x| !rings || x.1.is_none()) {
-                f.gap(if any { 12.0 } else { 0.0 });
-                any = true;
-                if let Some(w) = &w {
-                    let v = w.used / 100.0;
-                    f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, cfg.shown(v), load_color(&c, v), load_track(&c, v)));
-                    f.gap(7.0);
+            // Small things, quiet until a limit is nearly used up. The rest is a click away.
+            let quiet = cfg.detail == Detail::Rings;
+            let (size, width) = if quiet || cfg.both { (23.5, 2.3) } else { (20.0, 3.0) };
+            let mut all: Vec<_> = on_bar(st).filter(|(p, w)| !w.is_empty() || p.balance.is_some()).map(|(p, w)| (Some(p), w)).collect();
+            if cfg.detail == Detail::Rings && !cfg.both {
+                let first: Vec<_> = all.iter().filter_map(|x| x.1.first().cloned()).take(3).collect();
+                all.retain(|x| x.1.is_empty());
+                if !first.is_empty() {
+                    all.insert(0, (None, first));
                 }
+            }
+            if all.is_empty() {
+                f.icon(g::BOLT, 14.0, c.dim);
+                f.gap(7.0);
+                f.text(tr("AI limits"), 12.5, 400, c.dim);
+            }
+            let edge = (f.h - size) / 2.0;
+            for (i, (p, windows)) in all.iter().enumerate() {
+                let ringed = !windows.is_empty();
+                match i {
+                    0 if quiet && ringed => f.x = edge,
+                    0 => {}
+                    _ => f.gap(if quiet && ringed { 8.0 } else { 12.0 }),
+                }
+                if ringed {
+                    f.add(size, |ui, r| limit_rings(ui, r, windows, (size - width) / 2.0, width, if quiet { c.dim } else { c.accent }));
+                }
+                let Some(p) = p.filter(|_| !(quiet && ringed)) else { continue };
+                f.gap(if ringed { 7.0 } else { 0.0 });
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                match (w, &p.balance) {
-                    (Some(w), _) => f.sized(&percent(cfg.shown(w.used / 100.0)), &percent(1.0), 13.0, 600, c.text),
-                    (None, Some(b)) => f.text(&b.text(), 13.0, 600, if b.amount > 0.0 { c.text } else { c.bad }),
-                    _ => {}
+                for (i, w) in windows.iter().enumerate() {
+                    f.gap(if i > 0 { 6.0 } else { 0.0 });
+                    f.sized(&percent(cfg.shown(w.used / 100.0)), &percent(1.0), 13.0, 600, if i > 0 { c.dim } else { c.text });
+                }
+                if let Some(b) = p.balance.as_ref().filter(|_| !ringed) {
+                    f.text(&b.text(), 13.0, 600, if b.amount > 0.0 { c.text } else { c.bad });
                 }
             }
-            if rings && any && on_bar(st).all(|x| x.1.is_some()) {
-                f.x += (f.h - 24.0) / 2.0;
+            if quiet && all.last().is_some_and(|x| !x.1.is_empty()) {
+                f.x += edge;
                 return;
-            }
-            if !any {
-                f.icon(g::BOLT, 14.0, c.dim);
-                f.gap(7.0);
-                f.text(tr("AI limits"), 12.5, 400, c.dim);
             }
         }
         Island::Github => {
