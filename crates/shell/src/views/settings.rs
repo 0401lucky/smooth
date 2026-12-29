@@ -905,6 +905,9 @@ fn feeds(l: &mut List) {
         }
     }
     l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
+    if cfg.weather.town.is_some() {
+        l.toggle(tr("Air quality"), tr("With °C by the European index, with °F by the American one"), cfg.weather.air, |c| c.weather.air ^= true);
+    }
     l.section(tr("Calendars"));
     for (i, u) in cfg.feeds.calendars.iter().enumerate() {
         l.button(

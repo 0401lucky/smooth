@@ -275,6 +275,7 @@ pub enum Act {
     NotesClear,
     CopyCode,
     Day(Date),
+    Forecast(usize),
     Month,
     EventDelete(usize),
     Field(Field),
@@ -600,6 +601,8 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
+    /// The day whose hours the weather shows.
+    pub forecast: usize,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
@@ -774,6 +777,7 @@ impl State {
             bright: None,
             tray: vec![],
             weather: None,
+            forecast: 0,
             towns: vec![],
             events: vec![],
             own: vec![],

@@ -8,9 +8,9 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, StartButton, StartSize};
-use smooth_core::date::Date;
+use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
@@ -392,7 +392,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "power" => What::Quick(Quick::Power),
-        "weather" => What::Weather,
+        "weather" | "weather-day" => {
+            st.forecast = if name == "weather" { 0 } else { 2 };
+            What::Weather
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {
@@ -1003,8 +1006,21 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         humidity: 62.0,
         sky: Sky::Partly,
         day: true,
-        hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
-        days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
+        at: (day, minutes(st.now)),
+        air: Some([44.0, 63.0]),
+        hours: (0..7 * 24)
+            .map(|i| {
+                let hour = (i % 24) as u8;
+                let warm = 12.0 + i as f32 / 24.0 - 5.0 * ((hour as f32 - 3.0) / 24.0 * std::f32::consts::TAU).cos();
+                Hour { date: day.add(i / 24), hour, temp: warm, sky: if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, rain: i as f32 * 7.0 % 60.0, light: (5..21).contains(&hour) }
+            })
+            .collect(),
+        days: (0..7)
+            .map(|i| {
+                let sky = [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3];
+                Day { date: day.add(i), low: 6.0 + i as f32, high: 15.0 + (i % 3) as f32 * 2.0, sky, rain: [20.0, 85.0, 0.0][i as usize % 3], uv: Some(5.6), sun: Some((312, 1228)) }
+            })
+            .collect(),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
     let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };
