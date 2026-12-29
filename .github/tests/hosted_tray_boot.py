@@ -6,20 +6,25 @@ broadcast, not at a guessed wall-clock boot time. Check the user's actual
 Quick settings panel, then restart only this test's Smooth, not Explorer/the
 machine. This widens a startup ordering, not proof of Win10 or WeChat behavior.
 """
+from contextlib import contextmanager
+import ctypes as C
+from ctypes import wintypes as W
 import hashlib
 import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 
 from hosted_taskbar import flags, ps, until
 from native_attention import fixture_settings, synthetic_environment
-from native_trial import Desktop, host_platform
+from native_trial import Desktop, host_platform, winapi
 
 
 def compile_fixture(root):
@@ -64,6 +69,62 @@ def fetch_frozen(root):
         raise RuntimeError('Pinned old-release size/hash mismatch; no code executed')
     print(f'Verified frozen public v0.6.2 executable SHA256={FROZEN_SHA256}', flush=True)
     return path
+
+
+@contextmanager
+def temporary_probe_dir(prefix):
+    # A released EXE can remain locked momentarily by Windows after its
+    # process exits. Retry only our exclusively-created path and never
+    # suppress a persistent cleanup failure.
+    root = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
+    try:
+        yield root
+    finally:
+        deadline = time.monotonic() + 8
+        while True:
+            try:
+                shutil.rmtree(root)
+                break
+            except PermissionError as exc:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Isolated probe directory could not be released') from exc
+            time.sleep(.2)
+
+
+def watch_handle(exe, pid, env, open_process):
+    # Use the same wait-only identity check as the pre-existing normal/crash
+    # taskbar regression. Never stop a process found with WMI.
+    observer = ps(r"""
+$cut = (Get-Date).AddSeconds(5)
+do {
+    $w = @(Get-CimInstance Win32_Process -Filter "Name='smooth.exe'" | Where-Object {
+        $_.ExecutablePath -eq $env:QA_EXE -and $_.CommandLine -match ('\s--watch\s+' + $env:QA_PID + '\s*$')
+    })
+    if ($w.Count -eq 1) { $w[0].ProcessId; exit 0 }
+    Start-Sleep -Milliseconds 200
+} while ((Get-Date) -lt $cut)
+throw 'Missing unique watch process for this test'
+""", dict(env, QA_EXE=str(exe), QA_PID=str(pid)))
+    handle = open_process(0x00100000, False, int(observer))  # SYNCHRONIZE only
+    if not handle:
+        raise C.WinError(C.get_last_error())
+    return handle
+
+
+def wait_exe_quiet(exe, env):
+    # Includes the guard or any process for this exact binary even if setup
+    # failed before its handle could be pinned. No process-name-wide kill.
+    ps(r"""
+$cut = (Get-Date).AddSeconds(8)
+do {
+    $w = @(Get-CimInstance Win32_Process -Filter "Name='smooth.exe'" | Where-Object {
+        $_.ExecutablePath -eq $env:QA_EXE
+    })
+    if ($w.Count -eq 0) { exit 0 }
+    Start-Sleep -Milliseconds 200
+} while ((Get-Date) -lt $cut)
+throw 'Probe executable still has a live exact-path process'
+""", dict(env, QA_EXE=str(exe)))
 
 
 def run(exe, root, frozen_red=False):
@@ -119,12 +180,18 @@ def run(exe, root, frozen_red=False):
         app.stdin.write(command + '\n')
         app.stdin.flush()
 
-    threading.Thread(target=read_lines, daemon=True).start()
+    reader = threading.Thread(target=read_lines, daemon=True)
+    reader.start()
+    kernel = C.WinDLL('kernel32', use_last_error=True)
+    open_process = winapi(kernel, 'OpenProcess', W.HANDLE, W.DWORD, W.BOOL, W.DWORD)
+    wait = winapi(kernel, 'WaitForSingleObject', W.DWORD, W.HANDLE, W.DWORD)
+    close = winapi(kernel, 'CloseHandle', W.BOOL, W.HANDLE)
     try:
         expect('READY', 12)
         baseline_reproduced = False
         for phase in ('COLD', 'WARM'):
             proc = subprocess.Popen([str(exe)], env=env)
+            watcher = None
             try:
                 def taken():
                     if proc.poll() is not None:
@@ -136,6 +203,7 @@ def run(exe, root, frozen_red=False):
                 until(taken, 16, 'actual shell takeover for ' + phase)
                 if int(journal.read_text(encoding='utf-8').strip()) != original:
                     raise RuntimeError('Appbar recovery journal does not match initial state')
+                watcher = watch_handle(exe, proc.pid, env, open_process)
                 send(phase + ' ' + str(proc.pid))
                 if frozen_red:
                     expect(FROZEN_RED, 55)
@@ -145,17 +213,25 @@ def run(exe, root, frozen_red=False):
             finally:
                 # On an assertion failure, still take the ordinary quit path so
                 # the hosted desktop is restored. Never terminate Explorer.
-                if proc.poll() is None:
-                    try:
-                        subprocess.run([str(exe), '--quit'], env=env, check=True, timeout=12)
-                        proc.wait(timeout=12)
-                    finally:
-                        if proc.poll() is None:
-                            proc.kill()  # only our Popen-owned exact process
-                            proc.wait(timeout=8)
-                until(lambda: desk.taskbar() == before and not journal.exists(), 18, 'Explorer restoration')
-                if proc.returncode != 0 or flags() != original or (profile / 'crash.txt').exists():
-                    raise RuntimeError('Normal quit or Explorer recovery failed')
+                try:
+                    if proc.poll() is None:
+                        try:
+                            subprocess.run([str(exe), '--quit'], env=env, check=True, timeout=12)
+                            proc.wait(timeout=12)
+                        finally:
+                            if proc.poll() is None:
+                                proc.kill()  # only our Popen-owned exact process
+                                proc.wait(timeout=8)
+                    if watcher and wait(watcher, 16000) != 0:
+                        raise RuntimeError('Own watch process did not exit after Smooth')
+                    wait_exe_quiet(exe, env)
+                    until(lambda: desk.taskbar() == before and not journal.exists(), 18, 'Explorer restoration')
+                    if proc.returncode != 0 or flags() != original or (profile / 'crash.txt').exists():
+                        raise RuntimeError('Normal quit or Explorer recovery failed')
+                    print(phase + ': own watcher exited; original Explorer taskbar and work area restored', flush=True)
+                finally:
+                    if watcher:
+                        close(watcher)
             if frozen_red:
                 if not baseline_reproduced or phase != 'COLD':
                     raise RuntimeError('Pinned baseline did not reproduce the expected omission')
@@ -178,6 +254,11 @@ def run(exe, root, frozen_red=False):
             except subprocess.TimeoutExpired:
                 app.kill()
                 app.wait(timeout=6)
+        reader.join(timeout=2)
+        if reader.is_alive():
+            raise RuntimeError('Own fixture stdout did not close after process exit')
+        app.stdin.close()
+        app.stdout.close()
 
 
 if __name__ == '__main__':
@@ -185,22 +266,27 @@ if __name__ == '__main__':
              'GITHUB_REPOSITORY':'0401lucky/smooth',
              'RUNNER_ENVIRONMENT':'github-hosted', 'RUNNER_OS':'Windows', 'RUNNER_ARCH':'X64',
              'SMOOTH_PUBLIC_TRAY_BOOT':'true'}
+    event = os.environ.get('GITHUB_EVENT_NAME')
+    wanted_branch = 'fix/tray-registration-at-signin'
+    document = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+    own_pr = (event == 'pull_request' and os.environ.get('GITHUB_HEAD_REF') == wanted_branch and
+              document['pull_request']['head']['repo']['full_name'] == guard['GITHUB_REPOSITORY'] and
+              document['pull_request']['base']['repo']['full_name'] == guard['GITHUB_REPOSITORY'])
     dispatch = (sys.argv[1:] == ['--compare-frozen-v0.6.2'] and
-                os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and
                 os.environ.get('GITHUB_WORKFLOW') == 'ci' and
-                os.environ.get('GITHUB_REF') == 'refs/heads/fix/tray-registration-at-signin' and
-                os.environ.get('SMOOTH_TRAY_COMPARE') == 'true')
+                os.environ.get('SMOOTH_TRAY_COMPARE') == 'true' and
+                (own_pr or (event == 'workflow_dispatch' and
+                            os.environ.get('GITHUB_REF') == 'refs/heads/' + wanted_branch)))
     event_allowed = dispatch or (len(sys.argv) == 1 and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request')
     if sys.platform != 'win32' or not event_allowed or any(os.environ.get(k) != v for k,v in guard.items()):
         raise SystemExit('Requires the dedicated public fork PR job or exact diagnostic dispatch on a disposable GitHub-hosted Windows Server')
-    repo = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['repository']
+    repo = document['repository']
     if repo['private'] or repo['full_name'] != guard['GITHUB_REPOSITORY'] or sys.getwindowsversion().product_type != 3:
         raise SystemExit('Expected public fork and Windows Server; this is not a work-PC diagnostic')
     host_platform()
     exe = (Path(os.environ['GITHUB_WORKSPACE']) / 'target/x86_64-pc-windows-msvc/release/smooth.exe').resolve(strict=True)
     if dispatch:
-        with tempfile.TemporaryDirectory(prefix='Smooth-Tray-Frozen-') as tmp:
-            root = Path(tmp).resolve()
+        with temporary_probe_dir('Smooth-Tray-Frozen-') as root:
             run(fetch_frozen(root), root, frozen_red=True)
-    with tempfile.TemporaryDirectory(prefix='Smooth-Tray-Boot-') as tmp:
-        run(exe, Path(tmp).resolve())
+    with temporary_probe_dir('Smooth-Tray-Boot-') as root:
+        run(exe, root)

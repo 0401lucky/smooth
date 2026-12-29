@@ -41,6 +41,7 @@ class NativeTrayBoot {
     [DllImport("shell32.dll", CharSet=CharSet.Unicode, EntryPoint="Shell_NotifyIconW")]
     static extern bool Notify(uint operation, ref Data data);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string message);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -88,7 +89,7 @@ class NativeTrayBoot {
         Data d=Packet(id,State);
         Need(Notify(Modify,ref d),"shell refused hidden-state change");
     }
-    static IntPtr Tray() { return FindWindowEx(IntPtr.Zero,IntPtr.Zero,"Shell_TrayWnd",null); }
+    static IntPtr Tray() { return FindWindow("Shell_TrayWnd",null); }
     static void EarlyReplay() {
         // Do not confuse unrelated idle-shell broadcasts before startup with
         // the first takeover contact. Background fixture never adjusts Z-order.
@@ -191,8 +192,18 @@ class NativeTrayBoot {
         throw new TimeoutException("Visible synthetic tray button count did not reach 1 for "+Late);
     }
     static void Phase(int pid,bool cold) {
-        uint primary; GetWindowThreadProcessId(Tray(),out primary);
-        Need(primary==pid,"the launched Smooth process is not the primary tray receiver");
+        // The taskbar can briefly give Z order back to Explorer while the
+        // replacement's 2-second maintenance timer is about to raise its
+        // receiver. Observe actual shell ownership, never set Z order or
+        // synthesize a second TaskbarCreated to make this assertion pass.
+        int primarySamples=0;
+        Until(delegate {
+            uint primary;
+            GetWindowThreadProcessId(Tray(),out primary);
+            primarySamples=primary==pid?primarySamples+1:0;
+            return primarySamples>=2;
+        },6500,"the launched Smooth process did not become the stable primary tray receiver");
+        Console.Error.WriteLine((cold?"COLD":"WARM")+": primary notification receiver belongs to the launched Smooth");
         Until(()=>OnUI(()=>delayedReceiver!=null),7000,"did not witness the first takeover broadcast");
         OneQuick(pid);
         Count(pid,Early,1,7000); // control: ordinary early registrant

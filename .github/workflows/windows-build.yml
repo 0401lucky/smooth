@@ -171,11 +171,27 @@ jobs:
         timeout-minutes: 3
         run: python .github/tests/native_trial.py target/x86_64-pc-windows-msvc/release/smooth.exe --disposable-desktop
       - name: Reconcile already-registered tray icons on the disposable desktop
-        if: github.event_name == 'pull_request' && !github.event.repository.private && github.repository == '0401lucky/smooth' && !inputs.release_build && runner.environment == 'github-hosted'
+        if: github.event_name == 'pull_request' && github.head_ref != 'fix/tray-registration-at-signin' && !github.event.repository.private && github.repository == '0401lucky/smooth' && !inputs.release_build && runner.environment == 'github-hosted'
         timeout-minutes: 3
         env:
           SMOOTH_PUBLIC_TRAY_BOOT: 'true'
         run: python .github/tests/hosted_tray_boot.py
+      # Temporary hash-pinned red/green comparison for this draft only.
+      # The existing ci.yml entry point is read-only and cannot publish.
+      - name: Compare pinned v0.6.2 and candidate on the same disposable Windows desktop
+        if: >-
+          github.workflow == 'ci' &&
+          ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/tray-registration-at-signin') ||
+           (github.event_name == 'pull_request' && github.head_ref == 'fix/tray-registration-at-signin' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.base.repo.full_name == github.repository)) &&
+          github.repository == '0401lucky/smooth' && !github.event.repository.private &&
+          !inputs.release_build && runner.environment == 'github-hosted'
+        timeout-minutes: 6
+        env:
+          SMOOTH_PUBLIC_TRAY_BOOT: 'true'
+          SMOOTH_TRAY_COMPARE: 'true'
+        run: python .github/tests/hosted_tray_boot.py --compare-frozen-v0.6.2
       - name: Confirm native taskbar flash and grouped button pixels on disposable Server
         # Smoke-test the same final EXE before the artifact is handed to the
         # (separate) draft publisher. This read-only job never creates a release.
@@ -198,19 +214,6 @@ jobs:
         env:
           SMOOTH_PUBLIC_DISPOSABLE_JOB: 'true'
         run: python .github/tests/hosted_taskbar.py
-      # Temporary, explicitly dispatched red/green comparison for this draft.
-      # The existing ci.yml entry point is read-only and cannot publish.
-      - name: Compare pinned v0.6.2 and candidate on the same disposable Windows desktop
-        if: >-
-          github.event_name == 'workflow_dispatch' && github.workflow == 'ci' &&
-          github.ref == 'refs/heads/fix/tray-registration-at-signin' &&
-          github.repository == '0401lucky/smooth' && !github.event.repository.private &&
-          !inputs.release_build && runner.environment == 'github-hosted'
-        timeout-minutes: 6
-        env:
-          SMOOTH_PUBLIC_TRAY_BOOT: 'true'
-          SMOOTH_TRAY_COMPARE: 'true'
-        run: python .github/tests/hosted_tray_boot.py --compare-frozen-v0.6.2
       - name: Upload the tested EXE
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
