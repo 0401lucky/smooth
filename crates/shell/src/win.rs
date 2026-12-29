@@ -4,18 +4,22 @@ use smooth_core::attention::Window;
 use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
-use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_CONSOLE_DISPLAY_STATE};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS};
+use windows::Win32::System::Threading::{GetCurrentThreadId, GetCurrentThreadStackLimits};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMDT_TOUCHPAD, INPUT_MESSAGE_SOURCE};
+use windows::Win32::UI::Shell::{FrameworkInputPane, IFrameworkInputPane, IFrameworkInputPaneHandler, IFrameworkInputPaneHandler_Impl};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +27,15 @@ pub enum Button {
     Left,
     Right,
     Middle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Down,
+    Move,
+    Up,
+    /// Windows took the finger away, for a gesture of its own or because of the palm next to it.
+    Lost,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +58,10 @@ pub enum Ev {
     /// The mouse was taken away in the middle of a drag.
     Lost,
     Wheel(isize, Wheel, i32, i32),
+    /// The first finger on a touch screen.
+    Touch(isize, Touch, i32, i32),
+    /// The keyboard on the screen came up over this part of the desktop (`left, top, right, bottom`), or went away.
+    Keyboard(isize, Option<(i32, i32, i32, i32)>),
     Key(u16),
     Char(char),
     Ime(Ime),
@@ -62,6 +79,11 @@ pub enum Ev {
     Power,
     /// Another power plan is in use.
     Plan,
+    /// Windows began or stopped to save energy. Also once at the beginning. The number stands for which of its two
+    /// signals this is: newer versions have one of their own.
+    Saver(u8, bool),
+    /// How bright the panel of a laptop is now, in percent. Also once at the beginning.
+    Brightness(u8),
     Explorer,
     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
     Strip,
@@ -69,9 +91,10 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
-    /// Files or text dragged over a window; `None` when it leaves.
-    Drag(isize, Option<(i32, i32)>),
-    Drop(isize, Vec<String>, Option<String>),
+    /// Something dragged over a window, at a point of the desktop; `None` when it leaves.
+    Drag(isize, crate::drop::Load, Option<(i32, i32)>),
+    /// Let go there: files, or else text.
+    Drop(isize, crate::drop::Load, (i32, i32), Vec<String>, Option<String>),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
 }
@@ -123,6 +146,8 @@ thread_local! {
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
+    /// Tells us about the keyboard on the screen while we want it there.
+    static PANE: RefCell<Option<(IFrameworkInputPane, u32)>> = const { RefCell::new(None) };
 }
 
 pub const FLASH: u32 = 0x8006;
@@ -200,7 +225,7 @@ fn queue(q: &mut VecDeque<Ev>, e: Ev) {
         FLASHES.set(FLASHES.get() + 1);
     }
     match (&e, q.back_mut()) {
-        (Ev::Move(a, ..), Some(Ev::Move(b, ..))) if a == b => {
+        (Ev::Move(a, ..), Some(Ev::Move(b, ..))) | (Ev::Touch(a, Touch::Move, ..), Some(Ev::Touch(b, Touch::Move, ..))) if a == b => {
             q.pop_back();
         }
         // Painted once for all the small steps that have come together, but turning back is a step of its own.
@@ -231,6 +256,11 @@ pub fn next() -> Option<Ev> {
         CALLED.set(false);
     }
     e
+}
+/// Is this message about a finger? Pens and mice arrive as the mouse.
+fn finger(w: WPARAM) -> bool {
+    let mut t = POINTER_INPUT_TYPE::default();
+    unsafe { GetPointerType((w.0 & 0xffff) as u32, &mut t).is_ok() && t == PT_TOUCH }
 }
 /// The pointer over text: a text cursor.
 pub fn text_cursor(on: bool) {
@@ -306,6 +336,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 return LRESULT(1);
             }
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            // Answered here, a finger does not come back as a mouse that stays where it was lifted.
+            WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP if finger(w) => {
+                let flags = (w.0 >> 16) as u32;
+                // Any other finger only rests there.
+                if flags & POINTER_MESSAGE_FLAG_PRIMARY != 0 {
+                    let what = match m {
+                        _ if flags & POINTER_MESSAGE_FLAG_CANCELED != 0 => Touch::Lost,
+                        WM_POINTERDOWN => Touch::Down,
+                        WM_POINTERUP => Touch::Up,
+                        _ => Touch::Move,
+                    };
+                    // These are pixels of the desktop already.
+                    push(Ev::Touch(me, what, x, y));
+                }
+            }
+            WM_POINTERCAPTURECHANGED if finger(w) => push(Ev::Touch(me, Touch::Lost, 0, 0)),
+            WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 // Keys consumed by an input method arrive as VK_PROCESSKEY; do not fire shell shortcuts for them.
                 if w.0 as u16 != VK_PROCESSKEY.0 {
@@ -376,6 +423,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         push(Ev::Visible(s.Data[0] != 0));
                     } else if s.PowerSetting == GUID_ACTIVE_POWERSCHEME {
                         push(Ev::Plan);
+                    } else if s.PowerSetting == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS {
+                        push(Ev::Brightness(s.Data[0]));
+                    } else if s.PowerSetting == GUID_POWER_SAVING_STATUS {
+                        push(Ev::Saver(1, s.Data[0] != 0));
+                    } else if s.PowerSetting == ENERGY_SAVER {
+                        push(Ev::Saver(2, s.Data[0] != 0));
                     }
                 }
                 _ => push(Ev::Power),
@@ -411,6 +464,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 
 pub const CLASS: PCWSTR = w!("SmoothShell");
 const HOST: PCWSTR = w!("SmoothShellHost");
+/// GUID_ENERGY_SAVER_STATUS of winnt.h: off, on, or on and strict.
+const ENERGY_SAVER: GUID = GUID::from_u128(0x550e8400_e29b_41d4_a716_446655440000);
 
 pub fn register() -> Result<()> {
     unsafe {
@@ -430,18 +485,107 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
-pub fn listen_shell(h: isize) {
+/// Where windows go when they are minimised: each one, and the place of its icon in pixels of the desktop.
+static ICONS: Mutex<Vec<(isize, [i16; 4])>> = Mutex::new(vec![]);
+/// Let Windows aim its own animation at the icons on the bar.
+pub fn aim(at: Vec<(isize, [i16; 4])>) {
+    *ICONS.lock().unwrap_or_else(|e| e.into_inner()) = at;
+}
+/// What Windows hands over when it asks. The numbers are short ones, whatever the documentation of `SHELLHOOKINFO` says: a
+/// `RECT` would write over what lies behind it.
+#[repr(C)]
+struct MinRect {
+    window: isize,
+    rect: [i16; 4],
+}
+fn answer(q: &mut MinRect) -> bool {
+    let all = ICONS.lock().unwrap_or_else(|e| e.into_inner());
+    let icon = all.iter().find(|i| i.0 == q.window);
+    icon.map(|i| q.rect = i.1).is_some()
+}
+
+/// The window that `listener` posts to.
+static HEARS: AtomicIsize = AtomicIsize::new(0);
+static HOOK_WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+/// Re-register the existing listener after Explorer restarts. Do not start another thread
+/// or deliver every shell event twice by also registering the main UI window.
+pub fn listen_shell(host: isize) {
+    let listener = HOOK_WINDOW.load(Ordering::Acquire);
+    let target = if listener != 0 { listener } else { host };
     unsafe {
-        let _ = RegisterShellHookWindow(hwnd(h));
+        let _ = RegisterShellHookWindow(hwnd(target));
     }
 }
+/// Windows asks where a window goes and waits for the answer, but not for long, and our own thread may be waiting for the next
+/// frame just then. So the shell hook has a thread of its own, which answers that and passes everything else on.
+unsafe extern "system" fn listener(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if m == WM_CLOSE {
+            if HEARS.load(Ordering::Acquire) == 0 {
+                PostQuitMessage(0);
+            }
+            return LRESULT(0);
+        }
+        if m != IDS.get()[0] || m == 0 {
+            return DefWindowProcW(h, m, w, l);
+        }
+        let asks = w.0 == HSHELL_GETMINRECT as usize;
+        // What it points to is only there during the call.
+        let host = HEARS.load(Ordering::Acquire);
+        if host == 0 {
+            return LRESULT(0);
+        }
+        let _ = PostMessageW(Some(hwnd(host)), m, w, if asks { LPARAM(0) } else { l });
+        if !asks || InSendMessageEx(None) != ISMEX_SEND {
+            return LRESULT(0);
+        }
+        // Anybody can send a number. The one of Windows points to a place on our own stack, above everything of this call.
+        let (mut low, mut high) = (0, 0);
+        GetCurrentThreadStackLimits(&mut low, &mut high);
+        let (q, here) = (l.0 as *mut MinRect, std::ptr::addr_of!(l) as usize);
+        let ours = q.is_aligned() && q.addr() > here.max(low) && q.addr() <= high - size_of::<MinRect>();
+        LRESULT((ours && answer(&mut *q)) as isize)
+    }
+}
+/// Hear about windows on a thread of its own. Says whether that works.
+fn listen(host: isize) -> bool {
+    HEARS.store(host, Ordering::Relaxed);
+    let ids = IDS.get();
+    let (ready, wait) = std::sync::mpsc::sync_channel(0);
+    smooth_platform::util::thread("shell hook", move || unsafe {
+        IDS.set(ids);
+        let Ok(hi) = GetModuleHandleW(None) else { return };
+        let name = w!("SmoothShellHook");
+        let wc = WNDCLASSW { lpfnWndProc: Some(listener), hInstance: hi.into(), lpszClassName: name, ..Default::default() };
+        RegisterClassW(&wc);
+        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, name, None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
+        // See `host`.
+        let _ = ChangeWindowMessageFilterEx(h, ids[0], MSGFLT_ALLOW, None);
+        if RegisterShellHookWindow(h).as_bool() {
+            HOOK_WINDOW.store(id(h), Ordering::Release);
+            if ready.send(()).is_ok() {
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                    DispatchMessageW(&msg);
+                }
+            }
+            HOOK_WINDOW.store(0, Ordering::Release);
+        }
+        let _ = DestroyWindow(h);
+    });
+    wait.recv_timeout(std::time::Duration::from_secs(2)).is_ok()
+}
+
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
-        listen_shell(id(h));
-        for what in [GUID_CONSOLE_DISPLAY_STATE, GUID_ACTIVE_POWERSCHEME] {
+        if !listen(id(h)) {
+            let _ = RegisterShellHookWindow(h);
+        }
+        for what in [GUID_CONSOLE_DISPLAY_STATE, GUID_ACTIVE_POWERSCHEME, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS, ENERGY_SAVER] {
             let _ = RegisterPowerSettingNotification(h.into(), &what, DEVICE_NOTIFY_WINDOW_HANDLE);
         }
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
@@ -457,12 +601,16 @@ pub fn host() -> Result<isize> {
 /// A pair of windows for one screen: one covering it that shows things and lets every click through,
 /// and one invisible window sized tightly to its active region so fullscreen detectors (such as live
 /// wallpaper engines and Windows itself) do not mistake a focused panel for a fullscreen app.
-pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize, bool)> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
-        let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        // On Windows 10 this would take the blur away again.
+        let win10_live = !smooth_platform::util::win11() && smooth_platform::util::see_behind(id(show));
+        if !win10_live {
+            let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        }
         // From Explorer, see `host`.
         let _ = ChangeWindowMessageFilterEx(show, STRIP, MSGFLT_ALLOW, None);
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
@@ -476,7 +624,7 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }
-        Ok((id(show), id(input)))
+        Ok((id(show), id(input), win10_live || enable_host_backdrop(id(show))))
     }
 }
 /// Host brushes on a desktop window require Windows 11 build 22000. Even there DWM must accept
@@ -530,6 +678,12 @@ pub fn below(h: isize, other: isize) {
 }
 pub fn destroy(h: isize) {
     unsafe {
+        if h != 0 && HEARS.compare_exchange(h, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+            let hook = HOOK_WINDOW.load(Ordering::Acquire);
+            if hook != 0 {
+                let _ = PostMessageW(Some(hwnd(hook)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
         let _ = DestroyWindow(hwnd(h));
     }
 }
@@ -574,6 +728,41 @@ pub fn focus(h: isize) {
     unsafe {
         smooth_platform::util::foreground(hwnd(h));
         let _ = SetFocus(Some(hwnd(h)));
+    }
+}
+#[implement(IFrameworkInputPaneHandler)]
+struct Pane(isize);
+impl IFrameworkInputPaneHandler_Impl for Pane_Impl {
+    fn Showing(&self, r: *const RECT, _: BOOL) -> Result<()> {
+        push(Ev::Keyboard(self.0, unsafe { r.as_ref() }.map(|r| (r.left, r.top, r.right, r.bottom))));
+        Ok(())
+    }
+    fn Hiding(&self, _: BOOL) -> Result<()> {
+        push(Ev::Keyboard(self.0, None));
+        Ok(())
+    }
+}
+/// Show or hide the keyboard on the screen. Windows only shows it when there is no other.
+pub fn keyboard(h: isize, on: bool) -> Result<bool> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::WinRT::IInputPaneInterop;
+    use windows::UI::ViewManagement::InputPane;
+    unsafe {
+        if let Some((pane, id)) = PANE.take() {
+            let _ = pane.Unadvise(id);
+        }
+        let ours: InputPane = factory::<InputPane, IInputPaneInterop>()?.GetForWindow(hwnd(h))?;
+        if !on {
+            return ours.TryHide();
+        }
+        // If this fails it still comes, but we do not get out of its way.
+        let pane: Result<IFrameworkInputPane> = CoCreateInstance(&FrameworkInputPane, None, CLSCTX_INPROC_SERVER);
+        if let Ok(pane) = pane {
+            if let Ok(id) = pane.AdviseWithHWND(hwnd(h), &IFrameworkInputPaneHandler::from(Pane(h))) {
+                PANE.set(Some((pane, id)));
+            }
+        }
+        ours.TryShow()
     }
 }
 pub fn held(k: VIRTUAL_KEY) -> bool {
@@ -678,6 +867,25 @@ mod tests {
         push(Ev::Shell(FLASH, 5000));
         assert_eq!(next(), Some(Ev::Shell(FLASH, 5000)));
         assert_eq!(next(), None);
+    }
+    #[test]
+    fn a_window_goes_to_its_icon() {
+        let icon = [-640, 50, -610, 80];
+        aim(vec![(10, icon)]);
+        let ask = |window| {
+            let mut q = MinRect { window, rect: [1, 2, 3, 4] };
+            (answer(&mut q), q.rect)
+        };
+        assert_eq!((ask(10), ask(20)), ((true, icon), (false, [1, 2, 3, 4])));
+        // What is not sent by Windows is not touched, wherever it points to.
+        IDS.set([0xc123, 0, 0]);
+        let mut q = MinRect { window: 10, rect: [0; 4] };
+        for l in [0, 8, &raw mut q as isize] {
+            let done = unsafe { listener(HWND::default(), 0xc123, WPARAM(HSHELL_GETMINRECT as usize), LPARAM(l)) };
+            assert_eq!((done.0, q.rect), (0, [0; 4]));
+        }
+        IDS.set([0; 3]);
+        aim(vec![]);
     }
     #[test]
     fn utf16_cursor_handles_cjk_and_surrogates() {

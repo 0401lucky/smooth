@@ -18,11 +18,13 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 Smooth 0.6 内置简体中文和繁體中文，不需要另外安装语言包。在 **Settings → General → Language**（设置 → 常规 → 语言）选择 **简体中文**，
 也可以保留 **Automatic**，让 Smooth 跟随 Windows 的简体中文显示语言。应用名、无线网络名、设备名以及通知、剪贴板、日历等外部内容保持原样。
 
-Claude 桌面客户端的本地额度来源与 WSL 中的 T3 Code 额度来源分别默认关闭，旧版升级后不会自动开启；需要时可在 **设置 → AI 额度** 手动选择 Claude 来源。
+Claude 桌面客户端的本地额度来源与 WSL 中的 T3 Code 额度来源分别默认关闭，旧版升级后不会自动开启；需要时可在 **设置 → AI 额度** 分别开启。
 
 **下载：** 在[本 fork 的 Releases](https://github.com/0401lucky/smooth/releases) 中，展开最新稳定版的 **Assets**，下载 `smooth.exe`。
 要试用尚未发布的改动，可以登录 GitHub，从[本 fork 的 CI](https://github.com/0401lucky/smooth/actions/workflows/ci.yml) 中选中所需分支上成功的构建，
 在 **Artifacts** 下载并解压 `smooth-x64`。这是有保留期限的预览构建，不是正式版。
+
+0.6.5 新增开始菜单文件夹、剪贴板图片文字识别和悬浮栏阴影强度调整。详见[本分支更新日志](CHANGELOG.md#065)。
 
 正式支持的系统是 **Windows 11 x64**。Windows 10 22H2 x64 的兼容性仍在验证中：0.6.0 已在一台 22H2 设备上启动并安装，但个别应用图标显示异常。
 想试用时，先退出已运行的 Smooth，再在 EXE 所在目录运行 `.\smooth.exe --try`。这会保留 Windows 任务栏和系统快捷键；用 `.\smooth.exe --quit` 退出，无需安装。
@@ -38,8 +40,8 @@ Chrome 已在运行时，右键悬浮栏里的浏览器图标，选择 **Google 
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
+**The bar** has one island per thing: apps, date and weather, memory, processor, graphics card, disks, network, AI plan
+limits, GitHub activity, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
 ends, or put them all on one strip of glass from side to side. Icons grow under the pointer, windows show live previews
 that can be dragged to where the window should go, a window asking for attention keeps its yellow dot and lights up its app button in red. It appears on every screen, at
 the bottom or at the top. It can hide by itself, always or only while a window reaches it: touch the edge of the screen
@@ -60,32 +62,41 @@ three speeds.
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
 notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
 
-- player with seeking, timer and focus mode;
+- player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event. The pill can remind you a few
+  minutes before one, and when it is a video call, a click joins it.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
+The text in a picture can be copied, and a link becomes a QR code for your phone. How many things stay, and for how long, is up to you.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
+A finished download can wait there in the same way, if you switch that on under *Settings → Notifications*.
 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
-the Device Manager, files, sums, a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
+the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it. One slip of the fingers does no harm, nor does Russian typed on the English layout or the other way round.
-Start can rank matching apps and system tools you have chosen before higher, without storing words you type.
+Start can rank previously chosen apps and Windows tools without saving what you typed. Drag pinned apps to reorder them, or drop one onto another to make a folder.
+All apps can be shown as tiles or as an alphabetical list. Choose where Start opens and which search engine it uses.
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or Ctrl+W to close.
+
+**On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
+Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
-this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
-(including accounts in a running WSL distribution only if you explicitly enable that source), the Claude app, Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
+this pace. Use rings, numbers or names, show the session and the week together, or group accounts by service.
+Local sources include [T3 Code](https://github.com/pingdotgg/t3code), Claude Code, Codex and, if you enable them, Claude Desktop or Orca.
+Reading T3 Code quotas from a running WSL distribution is a separate opt-in. You can also supply [a file or URL of your own](#limits-from-anywhere).
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
-permission, and a click opens that thread. Off until you switch it on under *Notifications*.
+permission, and a click opens that thread. Sessions of GitHub Copilot, in its app or in a terminal, and those of OpenCode or OpenChamber can do the same. Off until you switch it on
+under *Notifications*.
 
 **Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, sound output, a volume for every app, brightness
 (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
@@ -99,7 +110,10 @@ you do not need can be hidden, all under *Settings → Islands*.
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
-and no movement when Windows is told to show no animations.
+and no movement when Windows is told to show no animations, or when you switch them off in Smooth alone.
+While Windows saves energy, Smooth does too: calmer, with glass made from the wallpaper and nothing that keeps moving.
+If you use a contrast theme in Windows, Smooth takes on its colours, with plain backgrounds instead of glass and outlines around cards,
+buttons and fields.
 
 **Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
 简体中文, 繁體中文 and 한국어. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word
@@ -110,14 +124,21 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search; <kbd>→</kbd> at the end of what you typed reaches the buttons of the chosen result |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
+| <kbd>Win</kbd>+<kbd>X</kbd>, or a right click on Start | the tools of Windows, a terminal, and shutting down |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
 | <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | volume of each app, and where the sound goes |
-| <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
+| <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings, or behind the arrow of the tray icons. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
+| wheel over the pill or the status | volume. *Settings → Bar → Mouse wheel over the bar* makes it switch virtual desktops instead, over every island |
 | middle click on an app | new window by default. Turn on *Settings → Apps and windows → Middle-click to close an app* to close all its windows instead |
+| drag a pinned app in Start | put it where you like; dropped on another app it makes a folder. <kbd>Ctrl</kbd> with an arrow does the same without a mouse |
+| <kbd>Shift</kbd>+click on an app | new window |
+| wheel over an app | goes through its windows or changes its volume, once *Settings → Apps and windows → Scrolling over an app* says so |
+| click on an app with several windows | the next one. *Settings → Apps and windows → Several windows of an app* can show all of them instead, or give each an icon |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
-| drag a file onto an app and wait | its window comes forward, or its windows to choose from |
+| drop a file on an app | the app opens it. Wait instead, and its window comes forward, or its windows to choose from; over *Show desktop* the desktop does |
+| drop a program or a shortcut between the apps | it is pinned there |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 | <kbd>Shift</kbd>+*Restart* | restart into the recovery options of Windows |
 
@@ -133,16 +154,21 @@ and *Islands* chooses one of them: whether it has a bar, when that hides, and wh
 Turn on *Settings → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
-If an open window is missing from the bar and Alt+Tab, look under *Settings → Bar → Always show*. Apps that ask to be left out are listed
+*Settings → Islands → Virtual desktops* shows them as dots or numbers. Click one to go there, or the one you are on for Task View. The wheel
+goes to the next, and a right click opens a menu to add or close one.
+
+If an open window is missing from the bar and Alt+Tab, look under *Settings → Apps and windows → Always show*. Apps that ask to be left out are listed
 there, and so are overlays that let clicks through. Switch one on to see its windows.
 
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Islands → Tray icons*. Pinned icons appear together while their apps are running.
-Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
+To keep a notification-area icon on the bar, open quick settings and drag it there, or choose *Pin icons* beside *In the background*.
+You can also use *Settings → Islands → Tray icons*, where icons you never need can be hidden. Pinned icons appear together while their
+apps are running. Drag them to change their order or to take one off the bar, and the rim of the group to move it. When space runs out,
+select the count to see the rest in quick settings. Switch on *An arrow for the other tray icons* there to open all that are not pinned
+in a small panel at the bar instead.
 
 If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,
-click *Open settings* beside *Windows shows its own banners too* and turn off the banners of that app, but leave its notifications in the
-notification center on: Smooth reads them there. To keep the banner, turn off *Show in the pill*.
+switch on *Hide the banners of Windows*. To keep the banners, set *Show new ones* to *Off*. If you turn off the banners of an app in Windows itself,
+leave its notifications in the notification center on: Smooth reads them there.
 
 ## Your taskbar always comes back
 
@@ -167,8 +193,21 @@ smooth.exe --install    copies it to your programs, with a shortcut
 
 The last one is also a button under *Settings → General* while Smooth is not installed.
 
-The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
+The file has no Authenticode signature, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
+
+**If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
+listed for `smooth.exe` in `SHA256SUMS.txt` on [the same fork release](https://github.com/0401lucky/smooth/releases):
+
+```
+(Get-FileHash .\smooth.exe -Algorithm SHA256).Hash
+```
+
+If it differs, do not run the file. A matching hash shows that you have the published bytes; it does not establish that a detection is a false positive.
+Leave Defender enabled. If it blocks this file, keep it quarantined while you or Microsoft investigate.
+
+For fork releases from 0.6.0 onward, you can verify that GitHub built the download from this repository:
+`gh attestation verify smooth.exe -R 0401lucky/smooth`. This is build provenance, not a Windows code-signing certificate.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
@@ -184,11 +223,11 @@ again. Nothing is installed without that click, and *Settings → About* has a s
 
 ## What it costs
 
-Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026:
+Upstream measured its own release build on a Ryzen 7 9800X3D, Radeon RX 7900 XTX and Windows 11 build 26300 in December 2026. These are not measurements of the fork. Its EXE size is listed on [each fork release](https://github.com/0401lucky/smooth/releases).
 
 | | |
 |---|---|
-| Program file | 4.2 MB, nothing beside it |
+| Program file | 3.2 MB, nothing beside it |
 | From starting it to seeing the bar | 120–150 ms |
 | Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
 | Private memory, three screens | 37 MB |
@@ -206,18 +245,26 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [this fork on GitHub](https://github.com/0401lucky/smooth/releases) |
-| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
+| New versions | a request to [this fork on GitHub](https://github.com/0401lucky/smooth/releases) |
+| Weather, and air quality if enabled | the town you search for and then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
-| AI plan limits | the `https://` addresses you add, if any |
+| Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
+| AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
-leaves out what password managers mark as private. AI plan limits come from files T3 Code, the Claude app and Codex keep on
-your computer and from the status line of Claude Code, which you can connect and disconnect in the settings; the new Claude source stays off until you enable it. Smooth never
-signs in anywhere for them. The pictures of people in notifications come from the list of notifications Windows keeps, which
+leaves out what password managers mark as private. By default it also skips text that looks like an access key.
+AI quota data can come from local files and an optional Claude Code status line. Claude Desktop, T3 Code inside WSL and Orca have separate opt-ins.
+Smooth only runs Claude Code or Codex to ask for a fresh reading if you turn on the corresponding option. The CLI uses its own sign-in.
+The pictures of people in notifications come from the list Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
+
+## Several accounts of Claude Code
+
+If you keep them apart with `CLAUDE_CONFIG_DIR`, each account shows up on its own, named after its folder: `.claude-work` is *Claude work*.
+Smooth connects one folder by itself. For the others, copy the `statusLine` part of that `settings.json` into theirs. Claude Code inside
+WSL can use the same command, with the path of Linux and `WSLENV=CLAUDE_CONFIG_DIR` in front of it.
 
 ## Limits from anywhere
 
@@ -232,20 +279,35 @@ can put a limit on the bar:
 ```
 
 `used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
-may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again every few minutes.
+may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again as soon as it changes, an address every five minutes.
+
+Where you pay by use there is no share, only what is left. Give that instead, or next to the windows:
+
+```json
+[
+  { "name": "API", "balance": 12.40, "currency": "USD" },
+  { "name": "Work", "maker": "Claude", "windows": [{ "label": "Spending", "used": 250, "of": 1000, "currency": "USD" }] }
+]
+```
+
+`currency` is a code of three letters, or a word such as `credits`. `maker` names the service an account belongs to, so that accounts of one
+service stand together. What [DeepSeek](https://api-docs.deepseek.com/api/get-user-balance/) and
+[OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) answer to a question for the balance is understood as
+it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Smooth has no place for one,
+and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way. Smooth does not start
+that one, because Google does not want other programs to.
 
 ## Known limits
 
 - A background app that never re-registers its notification-area icon when Windows asks may not reappear after startup. Smooth cannot reconstruct the icon safely from updates alone.
-
-- Virtual desktops and Win+Tab stay with Windows.
+- Virtual desktops and Win+Tab stay with Windows. The optional desktop island uses Windows shortcuts, which do not work while an elevated program is in front.
 - Night light has no public interface. Its tile switches it as long as Windows writes it down the way it does today, and
   otherwise opens the page Windows has for it. Casting has none either, so that tile always opens the page.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start
   menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- Not tried at all: touch screens, input method editors, games in exclusive full screen.
+- Touch screens have been tried on one computer only. Not tried at all: input method editors, games in exclusive full screen.
 
 ## The code
 

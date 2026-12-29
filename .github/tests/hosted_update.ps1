@@ -129,6 +129,18 @@ claude = false
 claude_code = false
 '@)
     [IO.File]::WriteAllText($todo, '[{"text":"Upgrade fixture only","done":false,"day":{"y":2026,"m":1,"d":1}}]')
+    # These v0.6.4 stores can survive the swap without being rewritten.
+    # Include only synthetic data; search text is not part of the ranking format.
+    $keep=@{}
+    if ([version]$fixture.old -ge [version]'0.6.4') {
+        $files=@{'app-picks-v1.json'='{"picks":{"42":{"times":3,"last":1767225600}}}';
+                 'events.json'='[{"title":"Upgrade fixture event","start":1767225600}]'}
+        foreach ($name in $files.Keys) {
+            $path=Join-Path $env:SMOOTH_HOME $name
+            [IO.File]::WriteAllText($path,$files[$name])
+            $keep[$path]=(Get-FileHash -LiteralPath $path).Hash
+        }
+    }
     # For v0.6.3+ exercise the installed app in Simplified Chinese (as on the user's
     # desktop), and the portable copy in English. Older published controls stay testable.
     $chinese = $Installed -and ([version]$fixture.old -ge [version]'0.6.3')
@@ -181,8 +193,12 @@ claude_code = false
         }
         $saved=@(Get-Content $todo -Raw | ConvertFrom-Json)
         if ($saved.Count -ne 1 -or $saved[0].text -ne 'Upgrade fixture only' -or $saved[0].done -or
+            $saved[0].day.y -ne 2026 -or $saved[0].day.m -ne 1 -or $saved[0].day.d -ne 1 -or
             (Get-FileHash $cfg).Hash -ne $stateHash -or !( [SmoothWindows]::ExplorerVisible() )) {
             throw 'Synthetic settings/list or Explorer taskbar did not survive the update'
+        }
+        foreach ($path in $keep.Keys) {
+            if ((Get-FileHash -LiteralPath $path).Hash -ne $keep[$path]) { throw 'An existing synthetic event or app-ranking store changed during upgrade' }
         }
         if ($Installed -and ((Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne $fixture.new -or
             (Get-FileHash $portable).Hash -ne $fixture.old_sha)) {

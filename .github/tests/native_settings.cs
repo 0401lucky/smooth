@@ -54,6 +54,10 @@ internal static class NativeSettings {
     static void State(string name,ToggleState expected) {
         Until(()=>Pattern<TogglePattern>(name,TogglePattern.Pattern).Current.ToggleState==expected ? "ok" : null,name+" "+expected);
     }
+    static void Shadows(double expected) {
+        Until(()=>Math.Abs(Pattern<RangeValuePattern>("Shadows",RangeValuePattern.Pattern).Current.Value-expected)<0.1 ? "ok" : null,
+              "actual Shadows slider "+expected);
+    }
     static void TypeFileName(AutomationElement win,AutomationElement input,string path) {
         var h=new IntPtr(input.Current.NativeWindowHandle);
         var dialog=new IntPtr(win.Current.NativeWindowHandle);
@@ -132,6 +136,17 @@ internal static class NativeSettings {
         Console.WriteLine("Actual settings search, partial-write rejection and valid config hot reload passed");
         Search("VPN");
         State("VPN",ToggleState.Off); // only read the tile preference; never change a real network
+        // Read opt-in states without touching account directories, starting a CLI or requesting a song.
+        foreach(string label in new[]{"Lyrics","Ask Claude Code for its limits","Ask Codex for its limits","Orca"}) {
+            Search(label);
+            State(label,ToggleState.Off);
+        }
+        Search("Shadows");
+        Shadows(100);
+        var shadow=Pattern<RangeValuePattern>("Shadows",RangeValuePattern.Pattern);
+        Need(!shadow.Current.IsReadOnly && shadow.Current.Minimum==0 && shadow.Current.Maximum==100,"Unexpected shadow slider range");
+        shadow.SetValue(35); // Appearance setting of the disposable Smooth profile only.
+        Shadows(35);
         var saved=Path.Combine(fixture,"export.toml");
         var imported=Path.Combine(fixture,"import.toml");
         Need(!File.Exists(saved) && !File.Exists(imported),"Fresh files required");
@@ -157,7 +172,9 @@ internal static class NativeSettings {
         Search("Show percentages");
         State("Show percentages",ToggleState.On);
         Until(()=>File.ReadAllText(cfg).Contains("percent = true")?"saved":null,"import persisted");
-        Console.WriteLine("Disabled-by-default VPN tile, actual native Save/Load dialogs and restored setting passed");
+        Search("Shadows");
+        Shadows(35);
+        Console.WriteLine("Native shadows 100 -> 35 -> export/import 35; opt-ins stayed off; actual native Save/Load dialogs and restored settings passed");
     }
     static int Main(string[] a) {
         try { Do(a);return 0; } catch(Exception e) {Console.Error.WriteLine(e);return 1;}

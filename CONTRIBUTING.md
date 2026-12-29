@@ -38,8 +38,7 @@ Use a separate test account or VM with Explorer. Record the Windows build (`winv
 Use only software permitted on that machine; a compatibility check does not need your real chats, notifications or clipboard.
 
 1. Quit any running copy of Smooth. From the preview EXE's folder, run `.\smooth.exe --try`. Confirm you can still use the Windows
-   taskbar, Windows key and Alt+Tab. Click the Smooth bar's **Start** button to open its menu. On Windows 10, wallpaper glass rather than
-   live window blur is expected; turning off system transparency should still give a solid background.
+   taskbar, Windows key and Alt+Tab. Click the Smooth bar's **Start** button to open its menu. On Windows 10, note whether live glass works or falls back to the wallpaper on each monitor; turning off system transparency should give a solid background.
 2. Compare a desktop app and a packaged app on the bar with their native taskbar icons. Check pinned/closed, running and closed again;
    don't assume a square background is a fault if it is part of the original artwork. In a light theme, an exact app's light unplated
    icon takes priority. If it has no usable light variant, its regular unplated icon can be used unchanged when legible on light.
