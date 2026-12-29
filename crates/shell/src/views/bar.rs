@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island, Symbol};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island, Percentage, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -239,8 +239,23 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     let i = (b.percent as usize + 5) / 10;
     if b.plugged {
         g::CHARGING[i.min(10)]
+    } else if b.saver {
+        g::SAVER[i.min(10)]
     } else {
         g::BATTERY[i.min(10)]
+    }
+}
+
+/// What stands out about a battery. `rest` is for one that is simply there.
+pub fn battery_color(b: &smooth_platform::power::Battery, c: &Palette, rest: Color) -> Color {
+    if b.percent <= 10 && !b.plugged {
+        c.bad
+    } else if b.saver {
+        c.warn
+    } else if b.charging {
+        c.good
+    } else {
+        rest
     }
 }
 
@@ -348,9 +363,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
                             (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
                             (Symbol::Battery, Some(b)) => {
-                                f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                                f.gap(3.0);
-                                f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), 12.5, 400, c.dim);
+                                f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
+                                let low = b.percent <= Status::LOW && !b.plugged;
+                                let number = match st.cfg.status.battery_percent {
+                                    Percentage::Always => true,
+                                    Percentage::Low => low,
+                                    Percentage::Never => false,
+                                };
+                                if number {
+                                    f.gap(3.0);
+                                    f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), 12.5, 400, c.dim);
+                                }
                             }
                             _ => {}
                         }
@@ -856,11 +879,13 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    fn plain() -> smooth_platform::util::SystemLook {
+        smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None }
+    }
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        let st = State::new(Default::default(), look);
+        let st = State::new(Default::default(), plain());
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
     }
 
@@ -903,8 +928,7 @@ mod tests {
     #[test]
     fn the_island_says_only_what_it_shows() {
         use super::*;
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        let mut st = State::new(Default::default(), look);
+        let mut st = State::new(Default::default(), plain());
         st.sound.volume = 0.4;
         let says = |st: &State| status(st, &symbols(st));
         assert_eq!(says(&st), "Not connected, 40%");
@@ -925,6 +949,20 @@ mod tests {
         st.cfg.status.hidden = Symbol::ALL.to_vec();
         let time = size(&st, &sh, ctx, Island::Status).0;
         assert!(time > 40.0 && time < whole, "{time} {whole}");
+    }
+    #[test]
+    fn a_battery_stands_out_when_something_is_up() {
+        use super::*;
+        let c = State::new(Default::default(), plain()).pal;
+        let look = |percent, charging, plugged, saver| {
+            let b = smooth_platform::power::Battery { percent, charging, plugged, saver, minutes: None };
+            (battery_glyph(&b), battery_color(&b, &c, c.text))
+        };
+        assert_eq!(look(48, false, false, false), (g::BATTERY[5], c.text));
+        assert_eq!(look(62, true, true, false), (g::CHARGING[6], c.good));
+        assert_eq!(look(100, false, true, false), (g::CHARGING[10], c.text), "full and plugged in all day is no news");
+        assert_eq!(look(18, false, false, true), (g::SAVER[2], c.warn));
+        assert_eq!(look(8, false, false, true), (g::SAVER[1], c.bad), "nearly empty counts for more");
     }
     #[test]
     fn codes_are_split_in_half() {

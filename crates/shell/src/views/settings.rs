@@ -5,7 +5,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
-use smooth_core::i18n::{english, plural, tr};
+use smooth_core::i18n::{english, percent, plural, tr};
 use smooth_core::release::Version;
 use smooth_core::search::mentions;
 use smooth_core::tasks::Aside;
@@ -514,6 +514,13 @@ fn islands(l: &mut List) {
     symbol(l, tr("Sound"), Symbol::Sound);
     if st.battery.is_some() {
         symbol(l, tr("Battery"), Symbol::Battery);
+        if cfg.status.shows(Symbol::Battery) {
+            l.pick(
+                tr("Battery percentage"),
+                &tr("Low is {} or less").replace("{}", &percent(Status::LOW)),
+                picks!(cfg.status.battery_percent, status.battery_percent; tr("Always") => Percentage::Always, tr("When low") => Percentage::Low, tr("Never") => Percentage::Never),
+            );
+        }
     }
     if !super::bar::opens_quick(st) {
         l.note(tr("Right-click the bar to open the quick settings."));

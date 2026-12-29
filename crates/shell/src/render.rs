@@ -108,8 +108,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.backing = Backing::Always;
             return Some(vec![]);
         }
-        "bar-airplane" => {
-            st.net.flight = true;
+        "bar-airplane" | "bar-charging" | "bar-saver" | "bar-low" => {
+            let b = st.battery.as_mut()?;
+            match name {
+                "bar-airplane" => st.net.flight = true,
+                "bar-charging" => (b.charging, b.plugged) = (true, true),
+                "bar-saver" => (b.percent, b.saver) = (18, true),
+                _ => b.percent = 8,
+            }
             return Some(vec![]);
         }
         "bar-windows" => {
