@@ -426,7 +426,35 @@ fn mask_key() -> bool {
 }
 
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
+    let mut flags = if up { KEYEVENTF_KEYUP } else { Default::default() };
+    if matches!(v, VK_LEFT | VK_RIGHT | VK_LWIN) {
+        // Without this the arrows are those of the number pad.
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: flags, dwExtraInfo: OURS, ..Default::default() } } }
+}
+/// A shortcut from the first key down to the last one up.
+fn strokes(with: &[VIRTUAL_KEY], key: VIRTUAL_KEY) -> Vec<(VIRTUAL_KEY, bool)> {
+    let down = with.iter().map(|k| (*k, false));
+    down.chain([(key, false), (key, true)]).chain(with.iter().rev().map(|k| (*k, true))).collect()
+}
+/// Press a shortcut of Windows for the user. `false` if Windows does not take it, as while a program that runs as administrator
+/// is in front, or if a key is held that would make another one of it.
+pub fn shortcut(with: &[VIRTUAL_KEY], key: VIRTUAL_KEY) -> bool {
+    if held(&[VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU]) {
+        return false;
+    }
+    // All at once, so that no key can stay down, whatever happens to us in between.
+    let all = strokes(with, key);
+    let send = |s: &[(VIRTUAL_KEY, bool)]| unsafe { SendInput(&s.iter().map(|(k, up)| press(*k, *up)).collect::<Vec<_>>(), size_of::<INPUT>() as i32) } as usize;
+    let sent = send(&all);
+    if (1..all.len()).contains(&sent) {
+        send(&all[with.len() + 1..]);
+    }
+    sent == all.len()
+}
+fn held(keys: &[VIRTUAL_KEY]) -> bool {
+    keys.iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 /// Press Ctrl+Esc for the user. False if Windows did not take it.
 pub(crate) fn ctrl_esc() -> bool {
@@ -463,7 +491,7 @@ impl Drop for Right {
 }
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
-    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+    held(&[VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V])
 }
 
 /// Is the user pressing Ctrl+V right now?
@@ -637,6 +665,12 @@ mod tests {
         assert_eq!([says(VK_LSHIFT, false, shift, false), says(VK_LSHIFT, false, shift, true)], [false, true]);
         assert_eq!([says(VK_KANJI, true, none, false), says(VK_KANJI, true, none, true)], [false, true]);
         assert!(!says(VK_ESCAPE, true, none, true) && !says(VK_A, false, shift, true) && !says(VK_SPACE, false, none, true));
+    }
+    #[test]
+    fn a_shortcut_lets_go_of_every_key() {
+        let (ctrl, win) = (VK_LCONTROL, VK_LWIN);
+        assert_eq!(strokes(&[ctrl, win], VK_RIGHT), [(ctrl, false), (win, false), (VK_RIGHT, false), (VK_RIGHT, true), (win, true), (ctrl, true)]);
+        assert_eq!(strokes(&[win], VK_TAB), [(win, false), (VK_TAB, false), (VK_TAB, true), (win, true)]);
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {

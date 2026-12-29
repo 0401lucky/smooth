@@ -203,6 +203,7 @@ pub struct Services {
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
     pub keyboard: Option<Sender<keyboard::Ask>>,
+    pub desks: Option<os::desks::Watch>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
@@ -417,6 +418,7 @@ impl App {
             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             keyboard: None,
+            desks: None,
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
@@ -750,6 +752,11 @@ impl App {
             self.cancel(Tick::Line);
         }
         self.sings = sings;
+        if self.st.cfg.bar.zone(Island::Desktops).is_none() {
+            self.to.desks = None;
+        } else if self.to.desks.is_none() {
+            self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let card = self.music_card();
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -1519,6 +1526,10 @@ impl App {
             // It may still be on its way when nobody wants to know any more.
             Msg::Keyboard(now) if self.to.keyboard.is_some() => self.typed_with(now),
             Msg::Keyboard(_) => {}
+            Msg::Desks(d) => {
+                self.st.desks = d;
+                self.dirty |= topic::APPS;
+            }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::NotSaved(p) => self.not_saved(&p),

@@ -99,6 +99,8 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// The virtual desktops.
+    Desktops,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +238,11 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    /// Go to that virtual desktop, or look at the windows of all of them when it is on show already.
+    Desktop(usize),
+    NewDesktop,
+    CloseDesktop,
+    TaskView,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -620,6 +627,8 @@ pub struct State {
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
+    /// The virtual desktops, known while their island is on the bar.
+    pub desks: os::desks::Desks,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
@@ -797,6 +806,7 @@ impl State {
             github: vec![],
             update: Update::default(),
             desktops: Default::default(),
+            desks: Default::default(),
             wallpapers: vec![],
             recent: vec![],
             timer: None,

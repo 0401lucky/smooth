@@ -81,6 +81,10 @@ choice!(
     AtRest { Greeting, Date, Weather, Words, Dot, Nothing }
 );
 choice!(
+    /// How the virtual desktops look on their island.
+    Desks { Dots, Numbers }
+);
+choice!(
     /// When the status island names the language of the keyboard. `Auto`: when there is something to choose from.
     Shows { Auto, Always, Never }
 );
@@ -164,6 +168,7 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    Desktops,
     ShowDesktop,
 }
 
@@ -181,6 +186,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
+        Island::Desktops,
         Island::ShowDesktop,
     ];
     /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
@@ -423,6 +429,7 @@ pub struct Bar {
     /// Show a window whole while pointing at its preview.
     pub peek: bool,
     pub disk: DiskShows,
+    pub desktops: Desks,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -897,6 +904,7 @@ impl Default for Bar {
             jumps: true,
             peek: false,
             disk: DiskShows::Free,
+            desktops: Desks::Dots,
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],

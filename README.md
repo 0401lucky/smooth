@@ -116,7 +116,10 @@ and *Islands* chooses one of them: whether it has a bar, when that hides, and wh
 Turn on *Settings → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
-If an open window is missing from the bar and Alt+Tab, look under *Settings → Bar → Always show*. Apps that ask to be left out are listed
+*Settings → Islands → Virtual desktops* shows them as dots or numbers. Click one to go there, or the one you are on for Task View. The wheel
+goes to the next, and a right click opens a menu to add or close one.
+
+If an open window is missing from the bar and Alt+Tab, look under *Settings → Apps and windows → Always show*. Apps that ask to be left out are listed
 there, and so are overlays that let clicks through. Switch one on to see its windows.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
@@ -218,7 +221,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 
 ## Known limits
 
-- Virtual desktops and Win+Tab stay with Windows.
+- Virtual desktops and Win+Tab stay with Windows. The island for them presses its shortcuts, which does nothing while a program that runs as
+  administrator is in front.
 - Night light has no public interface. Its tile switches it as long as Windows writes it down the way it does today, and
   otherwise opens the page Windows has for it. Casting has none either, so that tile always opens the page.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start

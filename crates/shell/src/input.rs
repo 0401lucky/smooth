@@ -976,8 +976,15 @@ impl App {
                 return;
             }
         }
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-        if bar {
+        let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
+        if island == Some(Island::Desktops) {
+            self.turned += turn.delta;
+            let steps = self.turned / 120;
+            self.turned -= steps * 120;
+            // Down is on to the next one, as in a list.
+            return self.next_desk(-steps as isize);
+        }
+        if matches!(island, Some(Island::Pill | Island::Status)) {
             // Fine wheels send many small steps.
             self.turned += turn.delta;
             let spot = place.and_then(|p| self.screens[n].spot(slot, p));
