@@ -217,6 +217,8 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    /// A thin line stays at the edge while the bar is hidden.
+    pub line: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// How far the bar is from the edge of the screen, in units of the interface.
@@ -546,6 +548,7 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            line: false,
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,
