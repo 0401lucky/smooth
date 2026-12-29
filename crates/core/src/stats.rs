@@ -1,5 +1,6 @@
 //! Which programs take the most: helpers are counted to the app they work for.
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 /// A process. Its number alone may soon belong to another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,6 +49,84 @@ pub struct Entry {
     /// Processor time so far, in units of 100 ns.
     pub used: u64,
 }
+/// The time envelope of one successful process snapshot and the active logical processor count
+/// for the entire machine (all groups). Entry counters are accumulated CPU time in 100-ns units.
+#[derive(Clone, Copy, Debug)]
+pub struct CpuWindow {
+    pub start: Instant,
+    pub end: Instant,
+    pub processors: u32,
+}
+
+/// Reliable process rates, independent of list refresh cadence and memory/name collection.
+/// A short refresh must not move the baseline indefinitely; nor may it create an imaginary tick.
+#[derive(Default)]
+pub struct CpuHistory {
+    baseline: Option<CpuWindow>,
+    used: HashMap<Instance, u64>,
+    rates: HashMap<Instance, f32>,
+}
+impl CpuHistory {
+    // Windows process accounting advances in steps, even when the clock is more precise.
+    // Normal panel samples are much farther apart; rapid redraws keep the last valid observation.
+    const MIN: Duration = Duration::from_millis(250);
+    const STALE: Duration = Duration::from_secs(5);
+
+    pub fn observe(&mut self, window: Option<CpuWindow>, counters: impl IntoIterator<Item = (Instance, u64)>) {
+        let current: HashMap<_, _> = counters.into_iter().filter(|(id, _)| id.pid != 0).collect();
+        let Some(now) = window.filter(|w| w.processors != 0 && w.end >= w.start) else {
+            *self = Self::default();
+            return;
+        };
+        let rebase = |history: &mut Self, window, counters| {
+            history.baseline = Some(window);
+            history.used = counters;
+            history.rates.clear();
+        };
+        let Some(was) = self.baseline.filter(|b| b.processors == now.processors) else {
+            rebase(self, now, current);
+            return;
+        };
+        let Some(gap) = now.start.checked_duration_since(was.end) else {
+            rebase(self, now, current);
+            return;
+        };
+        if now.end.duration_since(was.start) > Self::STALE {
+            rebase(self, now, current);
+            return;
+        }
+
+        // A gone/reused instance or regressed counter has no old work to attribute. Invalidate
+        // it even during a short refresh, and don't let a temporarily absent entry regain its rate.
+        self.used.retain(|id, old| current.get(id).is_some_and(|value| value >= old));
+        self.rates.retain(|id, _| self.used.contains_key(id));
+        if gap < Self::MIN {
+            return;
+        }
+
+        // Different processes may be recorded at slightly different moments during each query.
+        // The outer envelope spans both complete snapshots; it measures real available time on
+        // every active logical CPU, not the clock of just the thread's processor group.
+        let capacity = now.end.duration_since(was.start).as_secs_f64() * 10_000_000.0 * f64::from(now.processors);
+        self.rates = current
+            .iter()
+            .filter_map(|(&id, &used)| {
+                let delta = used.checked_sub(*self.used.get(&id)?)?;
+                Some((id, (delta as f64 / capacity) as f32))
+            })
+            .collect();
+        self.used = current;
+        self.baseline = Some(now);
+    }
+
+    pub fn rate(&self, id: Instance) -> f32 {
+        self.rates.get(&id).copied().unwrap_or_default()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.baseline.is_none() && self.used.is_empty() && self.rates.is_empty()
+    }
+}
+
 /// The answer of `NtQuerySystemInformation` for the processes (64 bits). `base`: where it was in memory, for the names
 /// are given as addresses in it.
 pub fn entries(b: &[u8], base: usize) -> Vec<Entry> {
@@ -167,6 +246,75 @@ mod tests {
     }
     fn is(exe: &str, cpu: f32, memory: u64) -> (String, f32, u64) {
         (exe.into(), cpu, memory)
+    }
+
+    #[test]
+    fn rapid_refreshes_accumulate_a_real_interval_without_forgetting_baseline() {
+        let start = Instant::now();
+        let at = |ms, end, processors| Some(CpuWindow { start: start + Duration::from_millis(ms), end: start + Duration::from_millis(end), processors });
+        let id = |pid| Instance { pid, started: 1 };
+        let (a, b) = (id(7), id(11));
+        let mut cpu = CpuHistory::default();
+        cpu.observe(at(0, 2, 4), [(a, 100), (b, 100)]);
+        for ms in 1..=250 {
+            // Two adjacent snapshots may even observe the same clock tick. The measured
+            // denominator is never replaced by a fictitious 100 ns, nor is the baseline moved.
+            cpu.observe(at(ms.max(2), ms.max(2), 4), [(a, 100 + ms * 5000), (b, 100 + ms * 2000)]);
+            assert_eq!(cpu.rate(a), 0.0);
+        }
+        cpu.observe(at(252, 254, 4), [(a, 100 + 2_540_000), (b, 100 + 1_270_000)]);
+        assert!((cpu.rate(a) - 0.25).abs() < 0.00001);
+        assert!((cpu.rate(b) - 0.125).abs() < 0.00001);
+        cpu.observe(at(255, 255, 4), [(a, 100 + 2_550_000), (b, 100 + 1_275_000)]);
+        assert!((cpu.rate(a) - 0.25).abs() < 0.00001, "rapid redraw keeps the last measured value");
+        cpu.observe(at(504, 508, 4), [(a, 100 + 2_540_000 + 1_280_000), (b, 100 + 1_270_000)]);
+        assert_eq!(cpu.rate(a), 0.125);
+        assert_eq!(cpu.rate(b), 0.0);
+    }
+
+    #[test]
+    fn the_capacity_covers_every_group_and_measuring_skew_not_a_primary_groups_ticks() {
+        let start = Instant::now();
+        let mut cpu = CpuHistory::default();
+        let id = |pid| Instance { pid, started: 1 };
+        let all = |used| (1..=128).map(move |pid| (id(pid), used));
+        cpu.observe(Some(CpuWindow { start, end: start + Duration::from_millis(10), processors: 128 }), all(0));
+        cpu.observe(Some(CpuWindow { start: start + Duration::from_millis(1010), end: start + Duration::from_millis(1020), processors: 128 }), all(10_000_000));
+        let total: f32 = (1..=128).map(|pid| cpu.rate(id(pid))).sum();
+        assert!((total - 1000.0 / 1020.0).abs() < 0.00001, "raw per-process rates normalize against actual total processor time");
+        assert!(cpu.rate(id(128)) > 0.0);
+    }
+
+    #[test]
+    fn identity_failure_topology_and_clock_changes_cannot_reuse_cpu_readings() {
+        let start = Instant::now();
+        let at = |ms, processors| Some(CpuWindow { start: start + Duration::from_millis(ms), end: start + Duration::from_millis(ms), processors });
+        let a = Instance { pid: 7, started: 1 };
+        let newer = Instance { pid: 7, started: 2 };
+        let b = Instance { pid: 9, started: 1 };
+        let mut cpu = CpuHistory::default();
+        cpu.observe(at(0, 2), [(a, 200), (b, 200)]);
+        cpu.observe(at(500, 2), [(a, 5_000_200), (b, 1_000_200)]);
+        assert_eq!((cpu.rate(a), cpu.rate(b)), (0.5, 0.1));
+        cpu.observe(at(501, 2), [(newer, 80), (b, 1)]);
+        assert_eq!((cpu.rate(a), cpu.rate(newer), cpu.rate(b)), (0.0, 0.0, 0.0));
+        cpu.observe(at(502, 2), [(newer, 100)]);
+        cpu.observe(at(1000, 2), [(newer, 4_980_100), (b, 90_000_000)]);
+        assert_eq!((cpu.rate(newer), cpu.rate(b)), (0.0, 0.0), "new and absent processes start their own baseline");
+        cpu.observe(at(1500, 2), [(newer, 7_480_100), (b, 95_000_000)]);
+        assert_eq!((cpu.rate(newer), cpu.rate(b)), (0.25, 0.5));
+        cpu.observe(at(1600, 4), [(newer, 8_000_000)]);
+        assert_eq!(cpu.rate(newer), 0.0, "processor topology changed");
+        cpu.observe(at(900, 4), [(newer, 10_000_000)]);
+        assert_eq!(cpu.rate(newer), 0.0, "clock regressed");
+        cpu.observe(at(1900, 4), [(newer, 20_000_000)]);
+        assert_eq!(cpu.rate(newer), 0.25);
+        cpu.observe(at(8000, 4), [(newer, 99_999_999)]);
+        assert_eq!(cpu.rate(newer), 0.0, "stale observations cannot span suspend");
+        cpu.observe(at(9000, 4), [(newer, 109_999_999)]);
+        assert_eq!(cpu.rate(newer), 0.25);
+        cpu.observe(None, [(newer, 110_000_000)]);
+        assert!(cpu.is_empty(), "a failed process query does not keep rates");
     }
 
     #[test]

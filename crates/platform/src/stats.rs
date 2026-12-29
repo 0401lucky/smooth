@@ -2,9 +2,9 @@
 use crate::counters::Counters;
 use crate::gpu::Cards;
 pub use crate::gpu::Gpu;
-use crate::util::{process_path, text};
+use crate::util::text;
 use smooth_core::flow::{Count, Flow};
-use smooth_core::stats::{entries, Entry, Sample};
+use smooth_core::stats::{entries, CpuHistory, CpuWindow, Entry, Sample};
 pub use smooth_core::stats::{By, Instance, Process};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -72,10 +72,10 @@ pub struct Sampler {
     net_at: Option<Instant>,
     /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
-    /// How long each process worked, and its path, for `top()`.
-    per_process: HashMap<Instance, (u64, String)>,
+    /// Names and CPU history have different refresh cadences.
+    per_process: HashMap<Instance, String>,
     answer: Vec<u64>,
-    process_total: u64,
+    process_cpu: CpuHistory,
     top_at: Option<Instant>,
     cards: Option<Cards>,
     utility: Option<Utility>,
@@ -168,7 +168,7 @@ impl Sampler {
     /// Drop cached per-process timings so reopening the widget starts fresh.
     pub fn clear_top(&mut self) {
         (self.per_process, self.answer) = Default::default();
-        self.process_total = 0;
+        self.process_cpu = CpuHistory::default();
         self.top_at = None;
     }
 
@@ -179,42 +179,70 @@ impl Sampler {
         if self.top_at.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(5)) {
             self.clear_top();
         }
-        let (_, total) = cpu_times();
-        let dt = total.saturating_sub(self.process_total).max(1);
-        let mut seen = HashMap::with_capacity(self.per_process.len());
-        let mut samples = vec![];
-        // The first one is nobody: what the processor does while it does nothing.
-        for e in self.processes().into_iter().filter(|e| e.id.pid != 0) {
-            let old = self.per_process.remove(&e.id);
-            let cpu = old.as_ref().map_or(0.0, |o| e.used.saturating_sub(o.0) as f32 / dt as f32);
+        let (list, window) = self.processes();
+        let mut pids = HashSet::new();
+        let list: Vec<_> = list.into_iter().filter(|e| e.id.pid != 0 && pids.insert(e.id.pid)).collect();
+        self.process_cpu.observe(window, list.iter().map(|e| (e.id, e.used)));
+        let mut seen = HashMap::with_capacity(list.len());
+        let mut samples = Vec::with_capacity(list.len());
+        for e in list {
+            let cpu = self.process_cpu.rate(e.id);
             // The path stays the same. Those of Windows itself keep it to themselves.
-            let exe = old.map(|o| o.1).or_else(|| process_path(e.id.pid)).filter(|p| !p.is_empty()).unwrap_or(e.name);
-            seen.insert(e.id, (e.used, exe.clone()));
+            let exe = self.per_process.remove(&e.id).or_else(|| path_of_instance(e.id)).filter(|p| !p.is_empty()).unwrap_or(e.name);
+            seen.insert(e.id, exe.clone());
             samples.push(Sample { id: e.id, parent: e.parent, exe, cpu, memory: e.memory });
         }
         self.per_process = seen;
-        self.process_total = total;
-        self.top_at = Some(now);
+        self.top_at = window.map(|w| w.end);
         let gpu = |all: &[Instance]| self.cards.as_ref().map_or(0.0, |c| c.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>()));
         smooth_core::stats::top(&samples, windows, n, by, gpu)
     }
     /// All of them at once, also those that cannot be opened: a third of them on a normal computer.
-    fn processes(&mut self) -> Vec<Entry> {
+    fn processes(&mut self) -> (Vec<Entry>, Option<CpuWindow>) {
         const PROCESSES: i32 = 5;
         windows_core::link!("ntdll.dll" "system" fn NtQuerySystemInformation(what: i32, out: *mut u64, len: u32, needed: *mut u32) -> NTSTATUS);
         for _ in 0..4 {
             let (mut n, len) = (0, self.answer.len() * 8);
-            match unsafe { NtQuerySystemInformation(PROCESSES, self.answer.as_mut_ptr(), len as u32, &mut n) } {
+            let processors = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
+            let start = Instant::now();
+            let status = unsafe { NtQuerySystemInformation(PROCESSES, self.answer.as_mut_ptr(), len as u32, &mut n) };
+            let end = Instant::now();
+            match status {
                 STATUS_SUCCESS if n as usize <= len => {
                     let b = unsafe { std::slice::from_raw_parts(self.answer.as_ptr() as *const u8, n as usize) };
-                    return entries(b, b.as_ptr() as usize);
+                    // Topology may have changed during the query; names and memory still belong
+                    // to this snapshot. Never use a denominator from a different set of CPUs.
+                    let stable = processors != 0 && processors == unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
+                    let list = entries(b, b.as_ptr() as usize);
+                    let window = (stable && !list.is_empty()).then_some(CpuWindow { start, end, processors });
+                    return (list, window);
                 }
                 // Some more may have started until the next try.
                 STATUS_INFO_LENGTH_MISMATCH => self.answer.resize(n as usize / 8 + 8192, 0),
                 _ => break,
             }
         }
-        vec![]
+        (vec![], None)
+    }
+}
+
+/// Resolve the path through the same process handle whose creation time matches the snapshot.
+/// A successor that reused the PID between the snapshot and path lookup must not get its CPU.
+fn path_of_instance(id: Instance) -> Option<String> {
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id.pid).ok()?;
+        let out = (|| {
+            let (mut started, mut exit, mut kernel, mut user) = Default::default();
+            GetProcessTimes(p, &mut started, &mut exit, &mut kernel, &mut user).ok()?;
+            if id.started == 0 || ft(started) != id.started {
+                return None;
+            }
+            let (mut path, mut len) = ([0u16; 1024], 1024u32);
+            QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).ok()?;
+            Some(String::from_utf16_lossy(&path[..len as usize]))
+        })();
+        let _ = CloseHandle(p);
+        out
     }
 }
 
@@ -373,9 +401,47 @@ mod tests {
         let own = all.iter().find(|p| p.all.iter().any(|i| i.pid == me)).unwrap();
         assert!(own.window && own.memory > 100_000 && own.exe.starts_with(&std::env::current_exe().unwrap().to_string_lossy()[..3]), "{own:?}");
         assert!(all.iter().map(|p| p.cpu).sum::<f32>() < 1.5);
+        let id = *own.all.iter().find(|i| i.pid == me).unwrap();
+        assert!(path_of_instance(id).is_some());
+        assert!(path_of_instance(Instance { started: id.started.wrapping_add(1), ..id }).is_none(), "a reused PID cannot resolve the wrong executable");
         s.clear_top();
-        assert!(s.per_process.is_empty() && s.answer.is_empty() && s.process_total == 0 && s.top_at.is_none());
+        assert!(s.per_process.is_empty() && s.answer.is_empty() && s.process_cpu.is_empty() && s.top_at.is_none());
     }
+    #[test]
+    fn a_real_busy_process_has_cpu_after_quick_repeated_list_refreshes() {
+        let mut s = Sampler::default();
+        let me = std::process::id();
+        let windows = HashSet::from([me]);
+        // Quick calls also keep refreshing memory and the process list.
+        for _ in 0..8 {
+            let all = s.top(usize::MAX, By::Memory, &windows);
+            assert!(all.iter().any(|p| p.all.iter().any(|i| i.pid == me) && p.memory > 100_000));
+            assert!(all.iter().map(|p| p.cpu).sum::<f32>() < 1.5);
+        }
+        // Use real CPU in the test process, not a fake rate or a delay that merely permits a
+        // zero result. A fixed wall interval keeps this bounded even on a busy hosted runner.
+        let cpu_time = || {
+            let (mut started, mut exit, mut kernel, mut user) = Default::default();
+            unsafe { GetProcessTimes(GetCurrentProcess(), &mut started, &mut exit, &mut kernel, &mut user) }.unwrap();
+            ft(kernel) + ft(user)
+        };
+        let before = cpu_time();
+        let start = Instant::now();
+        let mut value = 1u64;
+        while start.elapsed() < Duration::from_millis(600) {
+            for _ in 0..8192 {
+                value = std::hint::black_box(value.wrapping_mul(1664525).wrapping_add(1013904223));
+            }
+        }
+        assert!(cpu_time() > before, "the Windows fixture must have consumed actual CPU time");
+        let all = s.top(usize::MAX, By::Cpu, &windows);
+        let own = all.iter().find(|p| p.all.iter().any(|i| i.pid == me)).unwrap();
+        let sum = all.iter().map(|p| p.cpu).sum::<f32>();
+        println!("busy fixture: its measured CPU = {:.6}, aggregate = {:.6}", own.cpu, sum);
+        assert!(own.cpu.is_finite() && own.cpu > 0.0, "a busy real process must receive a measured rate");
+        assert!(sum < 1.5);
+    }
+
     #[test]
     fn only_the_very_same_process_is_ended() {
         use std::os::windows::io::AsRawHandle;
