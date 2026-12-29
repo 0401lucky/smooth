@@ -138,6 +138,7 @@ pub enum Slide {
     Tint,
     IconSize,
     Distance,
+    Size,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -463,6 +464,8 @@ pub struct State {
     pub displays: Vec<Display>,
     /// The one the settings are changed for, if not for all of them.
     pub only: Option<String>,
+    /// Where the slider for the size is, until everything is that large.
+    pub size: Option<f32>,
     pub claude_ready: bool,
     pub autostart: bool,
     /// This is the copy that `--install` made.
@@ -584,6 +587,7 @@ impl State {
             bars: vec![],
             displays: vec![],
             only: None,
+            size: None,
             claude_ready: false,
             autostart: false,
             installed: false,

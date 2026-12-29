@@ -97,7 +97,7 @@ pub enum Tick {
     Clean,
     Save,
     Restyle,
-    /// The bar has a new place now.
+    /// The sliders for the place and the size of the bar are at rest.
     Settled,
     Display,
     Trim,
@@ -859,7 +859,12 @@ impl App {
             Tick::Save => self.save(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
+            // Everything is built anew for another size, which would pull a slider from under the pointer.
+            Tick::Settled if matches!(self.grab, crate::input::Grab::Slide(..)) => self.after(Tick::Settled, 300),
             Tick::Settled => {
+                if let Some(size) = self.st.size.take() {
+                    self.set(|c| c.general.size = size);
+                }
                 self.reserve();
                 self.look_around();
             }
