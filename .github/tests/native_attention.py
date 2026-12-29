@@ -68,8 +68,11 @@ def compile_fixture(root):
     return fixture
 
 
-def check_pixels(fixture, pid, env):
-    subprocess.run([str(fixture), str(pid)], env=dict(env, SMOOTH_DISPOSABLE_ATTENTION='true'), check=True, timeout=70)
+def check_pixels(fixture, pid, env, takeover=False):
+    args = [str(fixture), str(pid)]
+    if takeover:
+        args += ['--require-progress']
+    subprocess.run(args, env=dict(env, SMOOTH_DISPOSABLE_ATTENTION='true'), check=True, timeout=70)
 
 
 class UncleanDesktop(RuntimeError):

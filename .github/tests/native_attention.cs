@@ -160,30 +160,49 @@ static class AttentionProbe {
                                  "failed to restore own temporary Z-order");
         }
     }
-    static Rectangle FindButton(int count, bool? marked) {
+    static Rectangle FindButton(int count, bool? marked, bool progress, bool diagnose) {
         string name = Name + ", " + count + (count == 1 ? " window" : " windows");
+        if(progress) name += ", 50%";
         var buttons = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
+        var candidates = new List<Rectangle>();
         IntPtr h = IntPtr.Zero;
         while ((h = FindWindowEx(IntPtr.Zero,h,"SmoothShell",null)) != IntPtr.Zero) {
-            uint pid; GetWindowThreadProcessId(h, out pid); if (pid != smoothPid) continue;
+            uint pid; GetWindowThreadProcessId(h, out pid); if (pid != smoothPid || !IsWindowVisible(h)) continue;
             try {
                 foreach (AutomationElement e in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, buttons)) {
                     string label=e.Current.Name;
+                    if(!label.StartsWith(Name+", ",StringComparison.Ordinal))continue;
+                    var b=e.Current.BoundingRectangle;
+                    bool hidden=e.Current.IsOffscreen;
                     // The accessible name can append a translated attention status.
                     bool alert = label == name + ", Requests your attention";
+                    if(diagnose) {
+                        // Only report known synthetic controls, no other windows' text.
+                        var safe=System.Text.RegularExpressions.Regex.IsMatch(label,
+                            "^SmoothAttentionFixture, [0-9]+ windows?(, [0-9]+%)?(, Requests your attention)?$")
+                            ? label : Name+", (unexpected suffix)";
+                        Console.Error.WriteLine("Synthetic Smooth UIA candidate: pid={0}, hwnd={1}, label={2}, rect={3}, hidden={4}",
+                            pid,h,safe,b,hidden);
+                    }
                     if ((label != name && !alert) || marked.HasValue && marked.Value != alert) continue;
-                    var b = e.Current.BoundingRectangle;
-                    if (b.Width >= 24 && b.Width <= 160 && b.Height >= 24 && b.Height <= 160)
-                        return new Rectangle((int)Math.Round(b.Left), (int)Math.Round(b.Top),
-                                             (int)Math.Round(b.Width), (int)Math.Round(b.Height));
+                    if (!hidden && b.Width >= 24 && b.Width <= 160 && b.Height >= 24 && b.Height <= 160)
+                        candidates.Add(new Rectangle((int)Math.Round(b.Left), (int)Math.Round(b.Top),
+                                             (int)Math.Round(b.Width), (int)Math.Round(b.Height)));
                 }
             } catch (ElementNotAvailableException) { /* layout changed; try again */ }
         }
-        return Rectangle.Empty;
+        if(diagnose)Console.Error.WriteLine("Expected synthetic label {0}, attention={1}; exact visible targets={2}",name,marked,candidates.Count);
+        return candidates.Count==1?candidates[0]:Rectangle.Empty;
     }
-    static Rectangle Button(int count, bool? marked = null) {
+    static Rectangle Button(int count, bool? marked = null, bool progress = false) {
         Rectangle b = Rectangle.Empty;
-        Until(() => !(b = FindButton(count,marked)).IsEmpty, 12000, "own UIA taskbar button was not rendered/count mismatched: "+count);
+        try {
+            Until(() => !(b = FindButton(count,marked,progress,false)).IsEmpty, 12000,
+                "Expected unique visible synthetic UIA button: windows="+count+", attention="+marked+", progress="+progress);
+        } catch(Exception) {
+            FindButton(count,marked,progress,true);
+            throw;
+        }
         return b;
     }
     // The previous release had a 3.4 DIP dot below the icon. Measure ONLY the sides
@@ -254,7 +273,7 @@ static class AttentionProbe {
         try {
             bar.HrInit();
             bar.SetProgressState(hwnd,on?2u:0u);  // normal progress, not error/attention
-            if(on) bar.SetProgressValue(hwnd,34,100);
+            if(on) bar.SetProgressValue(hwnd,1,2); // exactly half, even in the OS's integer encoding
             bar.SetOverlayIcon(hwnd,on?SystemIcons.Information.Handle:IntPtr.Zero,on?"Synthetic status":"");
         } finally { Marshal.FinalReleaseComObject(bar); }
     }
@@ -279,7 +298,7 @@ static class AttentionProbe {
         }
         return depth;
     }
-    static void Test(IntPtr a, IntPtr b, int myPid, Process anchor) {
+    static void Test(IntPtr a, IntPtr b, int myPid, Process anchor, bool takeoverProgress) {
         var anchorTitle="Smooth test foreground "+myPid;
         IntPtr holder=IntPtr.Zero;
         Until(()=> (holder=FindWindowEx(IntPtr.Zero,IntPtr.Zero,null,anchorTitle))!=IntPtr.Zero, 7500,"no foreground fixture");
@@ -300,10 +319,15 @@ static class AttentionProbe {
         Ui(()=> { first.Text="Synthetic title changed"; first.Invalidate(); first.Update(); Overlay(a,true); });
         try {
             Need(Samples(rect,500).Max()<idle+12 && Volatile.Read(ref flashes)==old,"redraw, progress or overlay was mistaken for attention");
-            Button(2,false);
+            rect=Button(2,false,takeoverProgress);
+            Need(Samples(rect,350).Max()<idle+12 && Volatile.Read(ref flashes)==old,
+                "the visible progress/overlay state was mistaken for attention");
+            if(takeoverProgress)Console.WriteLine("Actual replacement-mode ITaskbarList3 reports 50% in the owned UIA button, no attention");
             Console.WriteLine("Real title/paint/ITaskbarList3 progress and overlay: no flash, observed shell redraws {0}",
                 Volatile.Read(ref redraws)-initialRedraw);
         } finally { Ui(()=>Overlay(a,false)); }
+        rect=Button(2,false); // native progress must disappear after clearing it
+        if(takeoverProgress)Console.WriteLine("Actual replacement-mode progress removed from the owned UIA button");
         Flash(a);
         Until(()=>Volatile.Read(ref flashes)>old,3500,"actual FlashWindowEx did not cause HSHELL_FLASH for the test HWND");
         var wave=Samples(rect,2450);
@@ -380,7 +404,8 @@ static class AttentionProbe {
                 }
                 return 0;
             }
-            Need(args.Length==1 && int.TryParse(args[0],out smoothPid),"expected a Smooth PID");
+            bool takeoverProgress=args.Length==2 && args[1]=="--require-progress";
+            Need((args.Length==1 || takeoverProgress) && int.TryParse(args[0],out smoothPid),"expected a Smooth PID");
             int pid=Process.GetCurrentProcess().Id;
             using(first=Window("Synthetic alert A",0,true))
             using(second=Window("Synthetic alert B",1,true))
@@ -391,7 +416,7 @@ static class AttentionProbe {
                 first.Show(); second.Show();
                 Need(dispatcher.Handle!=IntPtr.Zero,"no dispatcher"); watched=first.Handle; sibling=second.Handle;
                 Thread worker=new Thread(()=> {
-                    try { Test(watched,sibling,pid,anchor); }
+                    try { Test(watched,sibling,pid,anchor,takeoverProgress); }
                     catch(Exception err) { testFailure=err; }
                     finally { Ui(()=>Application.ExitThread()); }
                 });
