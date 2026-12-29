@@ -167,6 +167,7 @@ Shut down = 시스템 종료
 Unpin = 고정 해제
 Keep = 유지
 Open link = 링크 열기
+QR code = QR 코드
 Picture = 그림
 Sound = 소리
 Back = 뒤로

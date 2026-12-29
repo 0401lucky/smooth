@@ -166,6 +166,7 @@ Shut down = Завершить работу
 Unpin = Открепить
 Keep = Сохранить
 Open link = Открыть ссылку
+QR code = QR-код
 Picture = Изображение
 Sound = Звук
 Back = Назад

@@ -231,7 +231,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Update
         }
-        "clips" | "clips-large" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
+        "clips" | "clips-large" | "clips-picture" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
             copy(st);
             if name.ends_with("pictures") {
                 st.sort = Sort::Pictures;
@@ -246,6 +246,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
             st.selected = st.newest();
             st.peek = name.ends_with("large");
+            if name.ends_with("picture") {
+                st.selected = st.clips.iter().position(|c| st.stash.get(*c).is_some_and(|i| i.shot())).unwrap_or(0);
+            }
             st.reads = Some(true);
             match name {
                 "shot" => What::Shot,

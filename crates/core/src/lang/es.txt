@@ -172,6 +172,7 @@ Shut down = Apagar
 Unpin = Desanclar
 Keep = Conservar
 Open link = Abrir enlace
+QR code = Código QR
 Picture = Imagen
 Sound = Sonido
 Back = Atrás

@@ -170,6 +170,7 @@ Shut down = Bilgisayarı kapat
 Unpin = Sabitlemeyi kaldır
 Keep = Sabitle
 Open link = Bağlantıyı aç
+QR code = QR kodu
 Picture = Resim
 Sound = Ses
 Back = Geri

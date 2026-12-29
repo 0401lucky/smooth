@@ -164,6 +164,7 @@ Shut down = Arresta il sistema
 Unpin = Sgancia
 Keep = Mantieni
 Open link = Apri link
+QR code = Codice QR
 Picture = Immagine
 Sound = Audio
 Back = Indietro

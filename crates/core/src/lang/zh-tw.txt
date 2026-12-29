@@ -168,6 +168,7 @@ Shut down = 關機
 Unpin = 取消保留
 Keep = 保留
 Open link = 開啟連結
+QR code = QR 碼
 Picture = 圖片
 Sound = 音效
 Back = 返回

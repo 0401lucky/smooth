@@ -169,6 +169,7 @@ Shut down = Desligar
 Unpin = Desafixar
 Keep = Manter
 Open link = Abrir link
+QR code = Código QR
 Picture = Imagem
 Sound = Som
 Back = Voltar

@@ -168,6 +168,7 @@ Shut down = シャットダウン
 Unpin = ピン留めを外す
 Keep = ピン留め
 Open link = リンクを開く
+QR code = QR コード
 Picture = 画像
 Sound = サウンド
 Back = 戻る

@@ -164,6 +164,7 @@ Shut down = Zamknij system
 Unpin = Odepnij
 Keep = Zachowaj
 Open link = Otwórz link
+QR code = Kod QR
 Picture = Obraz
 Sound = Dźwięk
 Back = Wstecz

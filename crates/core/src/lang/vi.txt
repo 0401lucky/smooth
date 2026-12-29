@@ -170,6 +170,7 @@ Shut down = Tắt máy
 Unpin = Bỏ ghim
 Keep = Giữ
 Open link = Mở liên kết
+QR code = Mã QR
 Picture = Hình ảnh
 Sound = Âm thanh
 Back = Quay lại

@@ -165,6 +165,7 @@ Shut down = Vypnout
 Unpin = Odepnout
 Keep = Ponechat
 Open link = Otevřít odkaz
+QR code = Kód QR
 Picture = Obrázek
 Sound = Zvuk
 Back = Zpět

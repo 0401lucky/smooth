@@ -167,6 +167,7 @@ Shut down = Leállítás
 Unpin = Leválasztás
 Keep = Megtartás
 Open link = Hivatkozás megnyitása
+QR code = QR-kód
 Picture = Kép
 Sound = Hang
 Back = Vissza
