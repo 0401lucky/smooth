@@ -6,13 +6,14 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, Island, Marks, Percentage, Several, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Percentage, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Cmd;
+use smooth_platform::stats::Gpu;
 use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
@@ -104,10 +105,23 @@ pub fn draw(ui: &mut Ui, i: Island) {
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
 
-/// The meters that need no new picture while what they say stays the same.
-pub fn meters(st: &State) -> [(u32, String); 3] {
+/// The meters, which need no new picture while what they say stays the same.
+pub fn meters(st: &State) -> [(u32, String); 5] {
     use super::topic::*;
-    [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i, 0)))
+    [(MEMORY, Island::Memory), (CPU, Island::Cpu), (GPU, Island::Gpu), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i, 0)))
+}
+/// Those with a curve. It moves on even then.
+pub fn curves(st: &State) -> u32 {
+    use super::topic::*;
+    CPU | if gpu(st).1 == GpuShows::Load { GPU } else { 0 }
+}
+/// The graphics card, and what there is to tell about it. Not every one knows its temperature.
+fn gpu(st: &State) -> (Option<&Gpu>, GpuShows) {
+    let g = st.stats.gpus.first();
+    (g, if g.is_some_and(|g| g.celsius.is_none()) && st.cfg.bar.gpu == GpuShows::Temperature { GpuShows::Load } else { st.cfg.bar.gpu })
+}
+pub fn celsius(v: f32) -> String {
+    format!("{v:.0} °C")
 }
 /// The downloaded file the pill tells about, in the list of what was copied.
 pub fn offered(st: &State) -> Option<u64> {
@@ -119,8 +133,14 @@ pub fn offered(st: &State) -> Option<u64> {
 fn detail(st: &State, i: Island, monitor: isize) -> String {
     let s = &st.stats;
     match i {
-        Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
+        Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(part(s.mem_used, s.mem_total)), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
+        Island::Gpu => match gpu(st) {
+            (None, _) => String::new(),
+            (Some(g), GpuShows::Load) => percent(g.load),
+            (Some(g), GpuShows::Memory) => format!("{}, {}", percent(part(g.used, g.total)), bytes(g.used)),
+            (Some(g), GpuShows::Temperature) => g.celsius.map(celsius).unwrap_or_default(),
+        },
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -157,6 +177,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu => w("Graphics card"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -174,6 +195,10 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
 }
 
+/// 0–1, also of nothing.
+pub fn part(used: u64, total: u64) -> f32 {
+    used as f32 / total.max(1) as f32
+}
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
@@ -203,12 +228,33 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
+/// Stands for the graphics card, for which the font has no sign.
+const CARD: char = '\0';
+fn sign(ui: &Ui, glyph: char, r: Rect, size: f32, col: Color) {
+    if glyph != CARD {
+        return ui.p.icon(glyph, r, size, col);
+    }
+    // A board with two fans, and its connector below.
+    let k = size / 15.0;
+    let (w, line) = (1.2 * k.max(0.8), |x, y, w, h| rect(r.cx() + x * k, r.cy() + y * k, w * k, h * k));
+    ui.p.stroke(line(-7.5, -5.0, 15.0, 9.5), 1.8 * k, w, col);
+    for x in [-5.7, 0.7] {
+        ui.p.stroke(line(x, -2.8, 5.0, 5.0), 2.5 * k, w, col);
+    }
+    ui.p.fill(line(-5.0, 5.3, 6.5, 1.6), 0.5 * k, col);
+}
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let c = f.c;
     f.add(24.0, |ui, r| {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
-        ui.p.icon(glyph, r, 10.0, c.dim);
+        sign(ui, glyph, r, 10.0, c.dim);
     });
+}
+/// The last `n` loads.
+pub fn curve(ui: &Ui, r: Rect, loads: &std::collections::VecDeque<f32>, n: usize, width: f32) {
+    let last = loads.back().copied().unwrap_or(0.0);
+    let all: Vec<f32> = std::iter::repeat_n(0.0, n.saturating_sub(loads.len())).chain(loads.iter().skip(loads.len().saturating_sub(n)).copied()).collect();
+    ui.p.chart(r, &all, width, load_color(&ui.c, last), true);
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -401,6 +447,27 @@ fn desks(f: &mut Flow, st: &State) {
     f.gap(8.0);
 }
 
+/// How much of some memory is taken.
+fn filled(f: &mut Flow, glyph: char, used: u64, total: u64) {
+    let (c, v) = (f.c, part(used, total));
+    gauge(f, v, glyph);
+    f.gap(8.0);
+    f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
+    f.gap(6.0);
+    // As wide as with a digit after the point, which is not always there.
+    const GB: u64 = 1 << 30;
+    f.sized(&bytes(used), &bytes(total / GB * GB + GB * 4 / 5), 12.5, 400, c.dim);
+}
+/// How hard something works, now and lately. `None`: nobody knows.
+fn busy(f: &mut Flow, glyph: char, load: Option<f32>, lately: &std::collections::VecDeque<f32>) {
+    let c = f.c;
+    f.add(17.0, |ui, r| sign(ui, glyph, r, 15.0, c.dim));
+    f.gap(7.0);
+    f.sized(&load.map_or("–".into(), percent), &percent(1.0), 13.0, 600, c.text);
+    f.gap(8.0);
+    f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -523,29 +590,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Memory => {
             let s = &st.stats;
-            let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            gauge(f, v, g::MEMORY);
-            f.gap(8.0);
-            f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
-            f.gap(6.0);
-            // As wide as with a digit after the point, which is not always there.
-            const GB: u64 = 1 << 30;
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total / GB * GB + GB * 4 / 5), 12.5, 400, c.dim);
+            filled(f, g::MEMORY, s.mem_used, s.mem_total);
         }
-        Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
-        }
+        Island::Cpu => busy(f, g::CPU, Some(st.stats.cpu), &st.cpu),
+        Island::Gpu => match gpu(st) {
+            (Some(g), GpuShows::Memory) => filled(f, CARD, g.used, g.total),
+            (Some(Gpu { celsius: Some(t), .. }), GpuShows::Temperature) => {
+                f.add(17.0, |ui, r| sign(ui, CARD, r, 15.0, c.dim));
+                f.gap(7.0);
+                f.sized(&celsius(*t), &celsius(88.0), 13.0, 600, c.text);
+            }
+            (g, _) => busy(f, CARD, g.map(|g| g.load), &st.gpu),
+        },
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {

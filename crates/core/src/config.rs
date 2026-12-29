@@ -92,6 +92,10 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(
+    /// What the island of the graphics card tells.
+    GpuShows { Load, Memory, Temperature }
+);
+choice!(
     /// What the pill shows while nothing is going on. `Weather` is the date until there is a forecast. `Nothing`: the pill is not on
     /// the bar until there is something to say.
     AtRest { Greeting, Date, Weather, Words, Dot, Nothing }
@@ -193,6 +197,7 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
+    Gpu,
     Disk,
     Network,
     Ai,
@@ -211,6 +216,7 @@ impl Island {
         Island::Apps,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -486,6 +492,7 @@ pub struct Bar {
     pub disk: DiskShows,
     pub desktops: Desks,
     pub scrolling: Scrolling,
+    pub gpu: GpuShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -1056,6 +1063,7 @@ impl Default for Bar {
             disk: DiskShows::Free,
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
+            gpu: GpuShows::Load,
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],

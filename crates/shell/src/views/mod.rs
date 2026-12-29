@@ -46,7 +46,8 @@ pub mod topic {
     pub const MEMORY: u32 = 1 << 25;
     pub const DISKS: u32 = 1 << 26;
     pub const TRAFFIC: u32 = 1 << 27;
-    pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC;
+    pub const GPU: u32 = 1 << 30;
+    pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC | GPU;
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
@@ -95,9 +96,10 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory) => MEMORY,
         What::Island(I::Cpu) => CPU,
+        What::Island(I::Gpu) => GPU,
         What::Island(I::Disk) => DISKS,
         What::Island(I::Network) => TRAFFIC,
-        What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
+        What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,

@@ -435,6 +435,17 @@ A stopwatch is a timer that counts up, and a break after focus is an ordinary ti
 the alarm of Windows, played once. Reminders go with the minute of the clock too, and one that was slept through is still told while its event has not begun. An event
 only gets a button to join when its text holds an `https` address of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
 
+## Meters
+
+One thread measures the computer, and only while a meter or its panel can be seen: every two seconds for the bar, every second for a panel, every
+five next to a game. Hidden, it holds nothing open.
+
+Windows counts for every engine of every graphics card how long it ran for which program (`GPU Engine`), whoever made the card. `platform/counters.rs`
+asks for these counters directly. The library that is meant for it (PDH) gives the same numbers, but takes a third of a second and 6 MB to begin with; a
+reading takes less than a millisecond either way. `core/gpu.rs` adds up the programs on each engine, and the busiest engine stands for the card. With
+several cards the busiest one is shown, and it stays until another has clearly more to do. The temperature comes from the driver through Windows
+(`D3DKMT_ADAPTER_PERFDATA`), where it tells one, and is asked for only of the card that is shown: a card that sleeps in a laptop would wake up for it.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
