@@ -361,6 +361,8 @@ pub struct Switcher {
     pub by_click: bool,
     /// Leave out the windows on other screens.
     pub this_screen: bool,
+    /// Alt and the key above Tab goes through the windows of the app in front.
+    pub same_app: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

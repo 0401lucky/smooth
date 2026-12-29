@@ -1592,10 +1592,10 @@ impl App {
                 self.volume_shown();
             }
             Key::Lock(num, on) => self.hint(g::KEYBOARD, if num { "Num Lock" } else { "Caps Lock" }, if on { tr("On") } else { tr("Off") }),
-            Key::Switch(back) => {
+            Key::Switch(back) | Key::SwitchApp(back) => {
                 // Not the list that is left while typing: nothing may match that.
                 if self.switch_all.is_empty() {
-                    self.begin_switch(back);
+                    self.begin_switch(back, matches!(k, Key::SwitchApp(_)));
                 } else {
                     self.choose(if back { -1 } else { 1 });
                 }
@@ -1629,15 +1629,18 @@ impl App {
         let tools = self.st.cfg.tools.clone();
         util::thread("open", move || crate::acts::launch(&tools, &program));
     }
-    /// Gather the windows to choose from.
-    fn begin_switch(&mut self, back: bool) {
+    /// Gather the windows to choose from. `same`: only those of the app in front.
+    fn begin_switch(&mut self, back: bool, same: bool) {
         use smooth_core::tasks::{begin, by_use, nearby};
         self.windows();
         self.switch_on = self.here();
         let st = &mut self.st;
         let stacked: Vec<isize> = st.wins.iter().map(|w| w.hwnd).collect();
         let mut list = by_use(&stacked, &self.recent);
-        if st.cfg.switcher.this_screen {
+        if same {
+            let app = self.recent.first().and_then(|h| st.owner.get(h));
+            list.retain(|h| app.is_some() && st.owner.get(h) == app);
+        } else if st.cfg.switcher.this_screen {
             list = nearby(list, |h| st.wins.iter().any(|w| w.hwnd == h && w.monitor == self.switch_on));
         }
         let minimized = list.first().is_some_and(|h| wins::minimized(*h));
