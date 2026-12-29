@@ -131,6 +131,10 @@ choice!(
     Animations { Windows, On, Off }
 );
 choice!(MotionStyle { Springy, Calm });
+choice!(
+    /// Whether to go easy on the battery: while Windows does, in any case, or never.
+    Saving { Windows, Always, Never }
+);
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
@@ -423,6 +427,7 @@ pub struct Look {
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
+    pub saving: Saving,
     pub album_colour: bool,
 }
 
@@ -1007,6 +1012,7 @@ impl Default for Look {
             animations: Animations::Windows,
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
+            saving: Saving::Windows,
             marquee: true,
             album_colour: true,
         }

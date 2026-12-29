@@ -846,7 +846,7 @@ fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     let full = ui.p.measure(&t.title, 13.0, 600);
     let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
     let style = Ui::style(13.0, 600, c.text, Align::Left);
-    if full > r.w && st.cfg.look.marquee && st.moves() {
+    if full > r.w && st.cfg.look.marquee && st.moves() && !st.saving() {
         ui.out.marquee = Some((title, t.title.clone(), style));
     } else {
         ui.p.text(&t.title, title, style);

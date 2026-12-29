@@ -53,6 +53,9 @@ changes, because none of them has a size of its own.
 Three backdrops: *live* (blurred windows behind, from the host backdrop brush), *wallpaper* (a blurred picture painted once, the
 cheapest that still looks like glass) and *solid* (also used when Windows is told to show no transparency).
 
+While power is saved (`State::saving`, by default while Windows saves energy), the wallpaper takes the place of live glass, the springs are
+the calm ones, and nothing moves without end: no sound wave, no title that scrolls by. Windows says when that begins and ends; nobody asks it.
+
 The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
 blur between backdrop and tint that takes care of those (`Glass::over`).
 

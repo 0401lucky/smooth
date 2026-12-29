@@ -817,7 +817,7 @@ impl App {
         // Also during a game: a screen that it covers shows no wave, and the others are still looked at. While the keys of
         // the music are there, the wave is only away for a moment.
         let wave = self.st.keys.is_some() || self.screens.iter().any(|s| s.has_wave());
-        let dance = self.visible && playing && !self.motion.reduced && wave;
+        let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
@@ -1186,6 +1186,15 @@ impl App {
             Ev::Power => {
                 if self.power() {
                     self.refresh_power();
+                }
+            }
+            Ev::Saver(bit, on) => {
+                let was = self.st.saving();
+                self.st.saver = self.st.saver & !bit | if on { bit } else { 0 };
+                if self.st.saving() != was {
+                    self.look();
+                    self.restyle();
+                    self.wallpaper();
                 }
             }
             Ev::Plan => {
@@ -1839,7 +1848,7 @@ impl App {
         };
         let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
-            style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
+            style: if cfg.look.style == MotionStyle::Calm || self.st.saving() { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
                 MotionSpeed::Normal => Speed::Normal,
@@ -1858,7 +1867,7 @@ impl App {
         !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
+        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::win11() || self.st.saving()))
     }
     pub fn restyle(&mut self) {
         let solid = self.solid();
@@ -3225,7 +3234,7 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
-            if was.look.glass != now.look.glass {
+            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);

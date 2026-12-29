@@ -3,7 +3,7 @@ use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Several, Tool, TrayDrop};
+use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{Date, countdown, minutes};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -618,6 +618,8 @@ pub struct State {
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    /// Not 0 while Windows saves energy, see `Ev::Saver`.
+    pub saver: u8,
     pub can_hibernate: bool,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
@@ -821,6 +823,7 @@ impl State {
             mixer: false,
             net: Default::default(),
             battery: None,
+            saver: 0,
             can_hibernate: false,
             screens: vec![],
             mode: None,
@@ -908,6 +911,14 @@ impl State {
             Animations::Windows => self.look.animations,
             Animations::On => true,
             Animations::Off => false,
+        }
+    }
+    /// Whether to go easy on the battery: calm, with the wallpaper as glass, and nothing that keeps moving.
+    pub fn saving(&self) -> bool {
+        match self.cfg.look.saving {
+            Saving::Windows => self.saver != 0,
+            Saving::Always => true,
+            Saving::Never => false,
         }
     }
     /// The colours for everything.
@@ -1325,6 +1336,20 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.apps = apps;
         st
+    }
+    #[test]
+    fn movement_and_saving_follow_windows_unless_told_otherwise() {
+        let mut st = with(vec![]);
+        for windows in [true, false] {
+            (st.look.animations, st.saver) = (windows, if windows { 2 } else { 0 });
+            let mut now = |a, s| {
+                (st.cfg.look.animations, st.cfg.look.saving) = (a, s);
+                (st.moves(), st.saving())
+            };
+            assert_eq!(now(Animations::Windows, Saving::Windows), (windows, windows));
+            assert_eq!(now(Animations::On, Saving::Always), (true, true));
+            assert_eq!(now(Animations::Off, Saving::Never), (false, false));
+        }
     }
     #[test]
     fn an_app_keeps_its_own_icon_until_the_chosen_one_is_there() {
