@@ -236,9 +236,14 @@ pub fn net_glyph(st: &State) -> char {
     }
 }
 pub fn volume_glyph(st: &State) -> char {
-    let s = &st.sound;
-    match (s.volume * 100.0) as u32 {
-        _ if s.muted => g::MUTE,
+    if st.sound.muted {
+        g::MUTE
+    } else {
+        loud(st.sound.volume)
+    }
+}
+pub fn loud(v: f32) -> char {
+    match (v * 100.0) as u32 {
         0 => g::VOLUME[0],
         1..=33 => g::VOLUME[1],
         34..=66 => g::VOLUME[2],
