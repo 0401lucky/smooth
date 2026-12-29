@@ -438,6 +438,8 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// Icons hop on a click, while an app starts and when it wants attention.
+    pub hop: bool,
     pub middle_click_closes: bool,
     pub several: Several,
     pub wheel: Wheel,
@@ -969,6 +971,7 @@ impl Default for Bar {
             marks: Marks::Dots,
             recent: 0,
             start_button: StartButton::Smooth,
+            hop: true,
             profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
