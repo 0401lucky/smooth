@@ -7,7 +7,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Island, Layout};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Island, Layout, StartSize};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -163,6 +163,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "start-small" => {
+            st.cfg.search.start_size = StartSize::Small;
+            What::Start
+        }
+        "start-large" => {
+            (st.cfg.search.start_size, st.cfg.search.pinned) = (StartSize::Large, false);
+            What::Start
+        }
         "start-list" => {
             (st.cfg.search.apps_as, st.cfg.search.folders, st.cfg.search.recent) = (AppsAs::List, true, false);
             for i in [2, 3, 4] {

@@ -3,14 +3,14 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::applist::{self, Row};
 use smooth_core::color::{rgb, Color};
-use smooth_core::config::AppsAs;
+use smooth_core::config::{AppsAs, StartAt, StartSize};
 use smooth_core::i18n::tr;
 use smooth_core::start::Tile;
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
-const COLS: usize = 6;
 const TILE: f32 = 92.0;
+const COLUMN: f32 = 604.0 / 6.0;
 pub const ICON_SIZE: f32 = 40.0;
 pub const FOLDER_RADIUS: f32 = 11.5;
 const HEADER: f32 = 30.0;
@@ -28,12 +28,20 @@ const LETTER: f32 = 30.0;
 const APP: f32 = 42.0;
 const AZ: &str = "A–Z";
 
+/// How many apps are next to each other, how many rows of pins there are before one has to scroll, and how many of all apps.
+fn shape(st: &State) -> (usize, usize, f32) {
+    match st.cfg.search.start_size {
+        StartSize::Small => (5, 2, 1.4),
+        StartSize::Normal => (6, 3, 2.4),
+        StartSize::Large => (8, 4, 3.4),
+    }
+}
 /// How many pins are next to each other, in Start itself and in a folder.
-pub fn cols(folder: bool) -> usize {
+pub fn cols(st: &State, folder: bool) -> usize {
     if folder {
         FOLDER_COLS
     } else {
-        COLS
+        shape(st).0
     }
 }
 /// The apps listed below the pins.
@@ -58,9 +66,9 @@ fn row_height(r: &Row) -> f32 {
 }
 /// The letters all apps begin with, and how far down each of them is.
 pub fn letters(st: &State) -> Vec<(char, f32)> {
-    let mut y = HEADER + pin_rows(st) as f32 * TILE + files_height(st) + HEADING;
+    let mut y = pins_height(st, usize::MAX) + files_height(st) + HEADING;
     match st.cfg.search.apps_as {
-        AppsAs::Grid => applist::letters(listed(st).iter().map(|a| a.name.as_str())).into_iter().map(|(l, i)| (l, y + (i / COLS) as f32 * TILE)).collect(),
+        AppsAs::Grid => applist::letters(listed(st).iter().map(|a| a.name.as_str())).into_iter().map(|(l, i)| (l, y + (i / cols(st, false)) as f32 * TILE)).collect(),
         AppsAs::List => {
             let mut out = vec![];
             for r in rows(st) {
@@ -77,8 +85,13 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
-fn pin_rows(st: &State) -> usize {
-    st.cfg.bar.start_pins.as_ref().map_or_else(|| st.pins().len(), |p| p.0.len()).div_ceil(COLS).max(1)
+/// Of the pins with their heading, up to that many rows of them.
+fn pins_height(st: &State, most: usize) -> f32 {
+    if !st.cfg.search.pinned {
+        return 0.0;
+    }
+    let count = st.cfg.bar.start_pins.as_ref().map_or_else(|| st.pins().len(), |p| p.0.len());
+    HEADER + count.div_ceil(cols(st, false)).clamp(1, most) as f32 * TILE
 }
 fn files_height(st: &State) -> f32 {
     match recent(st) {
@@ -89,15 +102,15 @@ fn files_height(st: &State) -> f32 {
 fn list_height(st: &State) -> f32 {
     let apps = match st.cfg.search.apps_as {
         _ if listed(st).is_empty() => 0.0,
-        AppsAs::Grid => HEADING + listed(st).len().div_ceil(COLS) as f32 * TILE,
+        AppsAs::Grid => HEADING + listed(st).len().div_ceil(cols(st, false)) as f32 * TILE,
         AppsAs::List => HEADING + rows(st).iter().map(row_height).sum::<f32>(),
     };
-    HEADER + pin_rows(st) as f32 * TILE + files_height(st) + apps
+    pins_height(st, usize::MAX) + files_height(st) + apps
 }
-/// Up to three rows of pins, the recent files, and enough of all apps to see that there is more below.
+/// The first rows of pins, the recent files, and enough of all apps to see that there is more below.
 fn shown_height(st: &State) -> f32 {
-    let apps = if listed(st).is_empty() { 0.0 } else { HEADING + 2.4 * TILE };
-    HEADER + pin_rows(st).min(3) as f32 * TILE + files_height(st) + apps
+    let (_, pins, apps) = shape(st);
+    pins_height(st, pins) + files_height(st) + if listed(st).is_empty() { 0.0 } else { HEADING + apps * TILE }
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -107,7 +120,19 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
-    (640.0, (PAD + 48.0 + 12.0 + shown_height(st) + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    rest(st, ctx)
+}
+/// While nothing is looked for.
+fn rest(st: &State, ctx: Ctx) -> (f32, f32) {
+    let w = 2.0 * PAD + shape(st).0 as f32 * COLUMN;
+    // In the middle of the screen it leaves the bar alone.
+    let room = ctx.h - if st.cfg.search.start_at == StartAt::Middle { (2.0 * crate::layout::strip(st)).max(120.0) } else { 24.0 };
+    (w.min(ctx.w - 24.0), (PAD + 48.0 + 12.0 + shown_height(st) + 10.0 + 40.0 + PAD).min(room))
+}
+/// Where it is in the middle of the screen. The field stays where it is when typing turns Start into search.
+pub fn middle(st: &State, ctx: Ctx, s: (f32, f32)) -> Rect {
+    let (m, top) = (crate::layout::middle(ctx, s), crate::layout::middle(ctx, rest(st, ctx)).y);
+    rect(m.x, top.min(ctx.h - s.1 - 12.0).max(12.0), s.0, s.1)
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -269,7 +294,8 @@ pub fn paint_tile(ui: &Ui, r: Rect, tile: &Tile, group: Option<&str>) {
 }
 
 fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
-    let (st, cols) = (ui.st, cols(folder.is_some()));
+    let st = ui.st;
+    let cols = cols(st, folder.is_some());
     let drag = st.pin_drag.as_ref().filter(|d| d.folder == folder);
     let tiles = st.start_pins().tiles(folder).unwrap_or_default();
     if tiles.is_empty() && folder.is_none() {
@@ -309,8 +335,10 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    ui.text(tr("Pinned"), a.cut_top(HEADER).inset(6.0, 0.0), 13.0, 600, c.dim);
-    grid(ui, &mut a, None);
+    if st.cfg.search.pinned {
+        ui.text(tr("Pinned"), a.cut_top(HEADER).inset(6.0, 0.0), 13.0, 600, c.dim);
+        grid(ui, &mut a, None);
+    }
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(HEADING).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
@@ -337,8 +365,9 @@ pub fn body(ui: &mut Ui) {
     if st.cfg.search.apps_as == AppsAs::List {
         return list(ui, a);
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+    let cols = cols(st, false);
+    for row in listed(st).chunks(cols) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
             let q = r.inset(4.0, 3.0);
             ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
             app_icon(ui, tile_icon(q), &app.id);
@@ -453,6 +482,44 @@ fn results(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::config::Config;
+
+    fn state(cfg: Config) -> State {
+        State::new(cfg, smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None })
+    }
+
+    #[test]
+    fn start_in_the_middle_keeps_its_field_in_place_and_off_the_bar() {
+        let mut cfg = Config::default();
+        cfg.search.start_at = StartAt::Middle;
+        let mut st = state(cfg);
+        st.taskbar_pins = (0..20).map(|i| i.to_string()).collect();
+        for size in [StartSize::Small, StartSize::Normal, StartSize::Large] {
+            st.cfg.search.start_size = size;
+            for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (960.0, 540.0)] {
+                let ctx = Ctx { apps: 0, monitor: 0, w, h };
+                st.drafts.clear();
+                let start = middle(&st, ctx, super::size(&st, ctx));
+                st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("notes"));
+                let search = middle(&st, ctx, super::size(&st, ctx));
+                assert!(start.x >= 0.0 && start.right() <= w && start.bottom() <= h - 60.0, "{start:?} on {w}x{h}");
+                assert!(search.bottom() <= h && search.y <= start.y, "{search:?} on {w}x{h}");
+                assert!(h < 600.0 || search.y == start.y);
+            }
+        }
+    }
+    #[test]
+    fn a_letter_leads_to_where_its_apps_are() {
+        let mut st = state(Config::default());
+        st.apps = ["Alpha", "Beta", "Bravo", "Calc", "Delta", "Echo", "Fax", "Golf"].map(|n| smooth_platform::apps::App { id: n.into(), name: n.into(), ..Default::default() }).into();
+        let top = pins_height(&st, usize::MAX) + HEADING;
+        assert_eq!(letters(&st).iter().find(|l| l.0 == 'G'), Some(&('G', top + TILE)));
+        st.cfg.search.apps_as = AppsAs::List;
+        assert_eq!(letters(&st)[1], ('B', top + LETTER + APP));
+        assert_eq!(list_height(&st), top + 7.0 * LETTER + 8.0 * APP);
+        (st.cfg.search.pinned, st.cfg.search.all_apps) = (false, false);
+        assert_eq!(list_height(&st), 0.0);
+    }
 
     #[test]
     fn folder_previews_centre_each_row_inside_the_tile() {

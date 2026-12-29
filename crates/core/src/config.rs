@@ -93,6 +93,11 @@ choice!(
     /// How Start shows all apps: as tiles, or as a list under letters.
     AppsAs { Grid, List }
 );
+choice!(
+    /// Where Start opens: out of the pill, in the middle of the screen, or at its button.
+    StartAt { Pill, Middle, Button }
+);
+choice!(StartSize { Small, Normal, Large });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Engine {
@@ -676,6 +681,9 @@ pub struct WeatherCfg {
 pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
+    pub start_at: StartAt,
+    pub start_size: StartSize,
+    pub pinned: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
@@ -835,7 +843,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, apps_as: AppsAs::Grid, folders: false }
+        Self { engine: Engine::Google, files: true, start_at: StartAt::Pill, start_size: StartSize::Normal, pinned: true, recent: true, all_apps: true, apps_as: AppsAs::Grid, folders: false }
     }
 }
 impl Default for Alerts {

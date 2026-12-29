@@ -1282,7 +1282,7 @@ impl App {
         let Some((w, slot, p)) = self.focus else { return false };
         let Some(Act::StartTile(tile)) = self.index(w).and_then(|n| self.screens[n].spot(slot, p)).map(|s| s.0.act.clone()) else { return false };
         let folder = self.st.start_folder;
-        let row = crate::views::start::cols(folder.is_some()) as isize;
+        let row = crate::views::start::cols(&self.st, folder.is_some()) as isize;
         let by = match k {
             VK_LEFT => -1,
             VK_RIGHT => 1,
