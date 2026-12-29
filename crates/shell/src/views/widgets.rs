@@ -56,6 +56,14 @@ fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
 
+/// The same with a way to the Task Manager, for those who want to know more.
+fn meter_title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+    ui.icon_button(rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0), g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe")));
+    let mut t = rect(a.x, a.y, a.w - 34.0, a.h);
+    title(ui, &mut t, s, right);
+    *a = rect(a.x, t.y, a.w, t.h);
+}
+
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
@@ -75,17 +83,17 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match i {
         Island::Memory => {
             let s = &st.stats;
-            title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
+            meter_title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
             big(ui, &mut a, part(s.mem_used, s.mem_total), tr("in use"));
             top(ui, a, By::Memory);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            meter_title(ui, &mut a, tr("Processor"), "");
             lately(ui, &mut a, st.stats.cpu, &st.cpu);
             top(ui, a, By::Cpu);
         }
         Island::Gpu => {
-            title(ui, &mut a, tr("Graphics card"), "");
+            meter_title(ui, &mut a, tr("Graphics card"), "");
             let Some((g, others)) = st.stats.gpus.split_first() else {
                 return ui.empty(a, g::INFO, tr("No graphics card found"), "");
             };
@@ -100,7 +108,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, By::Gpu);
         }
         Island::Network => {
-            title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
+            meter_title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
             let r = a.cut_top(138.0);
             a.cut_top(12.0);
             ui.card(r);
@@ -121,7 +129,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         Island::Disk => {
-            title(ui, &mut a, tr("Disks"), "");
+            meter_title(ui, &mut a, tr("Disks"), "");
             a.cut_top(4.0);
             for d in &st.stats.disks {
                 let r = a.cut_top(72.0).inset(0.0, 4.0);
