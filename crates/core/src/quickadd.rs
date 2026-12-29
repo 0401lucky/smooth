@@ -427,7 +427,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     }
     let toks: Vec<&str> = text.split_whitespace().collect();
     // The point of a large Turkish `İ` is a sign of its own when it is small.
-    let low: Vec<String> = toks.iter().map(|t| bare(t).to_lowercase().replace('\u{307}', "")).collect();
+    let low: Vec<String> = toks.iter().map(|t| bare(&narrow(t)).to_lowercase().replace('\u{307}', "")).collect();
     let mut day = None;
     let mut minutes = None;
     // The places of the words that make the title.
@@ -483,7 +483,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         words.push(i);
         i += 1;
     }
-    let title = words.iter().map(|i| toks[*i]).collect::<Vec<_>>().join(" ").trim_matches([',', ' ']).to_string();
+    let title = words.iter().map(|i| toks[*i]).collect::<Vec<_>>().join(" ").trim_matches([',', '،', ' ']).to_string();
     (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), minutes })
 }
 
@@ -544,11 +544,16 @@ fn bare(word: &str) -> &str {
         end
     }
 }
-/// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones.
-fn narrow(text: &str) -> String {
+/// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones, and the digits and signs of an Arabic or
+/// Persian one.
+pub(crate) fn narrow(text: &str) -> String {
     let one = |c: char| match c {
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
         '\u{3000}' => ' ',
+        '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}' => (b'0' + (c as u32 & 15) as u8) as char,
+        '\u{66b}' => '.',
+        '،' => ',',
+        '؛' => ';',
         c => c,
     };
     text.chars().map(one).collect()
