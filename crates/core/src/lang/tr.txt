@@ -164,6 +164,7 @@ Light = Açık
 Screenshot = Ekran alıntısı
 Colour picker = Renk seçici
 Night light = Gece ışığı
+Hotspot = Etkin nokta
 Airplane mode = Uçak modu
 Mute microphones = Mikrofonları kapat
 Microphone = Mikrofon

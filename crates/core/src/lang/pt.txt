@@ -163,6 +163,7 @@ Light = Claro
 Screenshot = Captura de tela
 Colour picker = Conta-gotas
 Night light = Luz noturna
+Hotspot = Hotspot
 Airplane mode = Modo avião
 Mute microphones = Desativar microfones
 Microphone = Microfone

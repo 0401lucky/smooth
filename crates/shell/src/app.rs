@@ -215,6 +215,8 @@ pub struct App {
     pub switched: u32,
     /// Whether the audio thread keeps an eye on the microphones.
     microphones: bool,
+    /// What the network thread keeps an eye on.
+    watched: net::Watch,
     timers: Vec<(Tick, Instant)>,
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
@@ -383,6 +385,7 @@ impl App {
             dirty: topic::ALL,
             switched: 0,
             microphones: false,
+            watched: Default::default(),
             timers: vec![],
             next_track: None,
             unsaved: Unsaved::default(),
@@ -2036,9 +2039,12 @@ impl App {
     fn watch(&mut self, panel: Option<&What>) {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));
         let has = |t| main && self.st.cfg.quick.tiles.contains(&t);
-        let microphones = has(Tile::Microphones);
+        let (microphones, net) = (has(Tile::Microphones), net::Watch { hotspot: has(Tile::Hotspot) });
         if std::mem::replace(&mut self.microphones, microphones) != microphones {
             let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
+        }
+        if std::mem::replace(&mut self.watched, net) != net {
+            let _ = self.to.net.send(net::Cmd::Watch(net));
         }
     }
     /// Have ready what a panel is going to show.

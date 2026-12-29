@@ -96,6 +96,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::NightLight => (g::NIGHT, tr("Night light")),
         Tile::DarkMode => (g::CONTRAST, tr("Dark mode")),
         Tile::Airplane => (g::AIRPLANE, tr("Airplane mode")),
+        Tile::Hotspot => (g::HOTSPOT, tr("Hotspot")),
         Tile::Microphones => (g::MIC_OFF, tr("Mute microphones")),
         Tile::Cast => (g::CAST, tr("Cast")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
@@ -111,6 +112,7 @@ fn page(t: Tile) -> Act {
         Tile::NightLight => "ms-settings:nightlight",
         Tile::DarkMode => "ms-settings:personalization-colors",
         Tile::Airplane => "ms-settings:network-airplanemode",
+        Tile::Hotspot => smooth_platform::hotspot::PAGE,
         Tile::Accessibility => "ms-settings:easeofaccess",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
@@ -310,6 +312,7 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::NightLight => (st.night, st.night.map_or(page(t), |on| Act::Night(!on))),
         Tile::DarkMode => (Some(st.all_dark), Act::AllDark(!st.all_dark)),
         Tile::Airplane => (st.net.airplane, st.net.airplane.map_or(page(t), |on| Act::Airplane(!on))),
+        Tile::Hotspot => (st.net.hotspot, st.net.hotspot.map_or(page(t), |on| Act::Hotspot(!on))),
         Tile::Microphones => {
             let quiet = st.sound.quiet == Some(true);
             (glyph, name) = if quiet { (g::MIC_OFF, tr("Muted")) } else { (g::MIC, tr("Microphone")) };

@@ -162,6 +162,7 @@ Light = ライト
 Screenshot = スクリーンショット
 Colour picker = カラーピッカー
 Night light = 夜間モード
+Hotspot = ホットスポット
 Airplane mode = 機内モード
 Mute microphones = マイクをミュート
 Microphone = マイク

@@ -162,6 +162,7 @@ Light = 浅色
 Screenshot = 截图
 Colour picker = 取色器
 Night light = 夜间模式
+Hotspot = 热点
 Airplane mode = 飞行模式
 Mute microphones = 将麦克风静音
 Microphone = 麦克风

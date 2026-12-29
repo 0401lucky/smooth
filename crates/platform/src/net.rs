@@ -1,5 +1,5 @@
 //! Connection, Wi-Fi networks, Bluetooth.
-use crate::{headset, Post};
+use crate::{headset, hotspot, Post};
 use smooth_core::hush::{out, Hush};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -55,6 +55,8 @@ pub struct Net {
     pub bluetooth: Option<bool>,
     /// Whether everything that sends is off. `None`: nothing here does.
     pub airplane: Option<bool>,
+    /// Whether the connection is shared, as far as that is watched.
+    pub hotspot: Option<bool>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
     /// Windows wants the location permission before it lists networks.
@@ -72,7 +74,8 @@ pub struct Net {
 impl Net {
     /// Leave the switches as they are shown, because this was read before one of them was used.
     pub fn keep_switches(&mut self, shown: &Net) {
-        (self.wifi, self.bluetooth, self.airplane) = (shown.wifi, shown.bluetooth, shown.airplane);
+        (self.wifi, self.bluetooth) = (shown.wifi, shown.bluetooth);
+        (self.airplane, self.hotspot) = (shown.airplane, shown.hotspot);
     }
     pub fn asked(&self, d: &Bluetooth) -> Option<Asked> {
         self.asked.iter().find(|a| a.device == d.id).copied()
@@ -132,6 +135,11 @@ impl Seen {
         }
     }
 }
+/// What is read only while somebody looks at it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Watch {
+    pub hotspot: bool,
+}
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
@@ -144,6 +152,8 @@ pub enum Cmd {
     BluetoothPower(bool),
     /// Switch off everything that sends, or bring back what was on.
     Airplane(bool),
+    Hotspot(bool),
+    Watch(Watch),
     /// Connect a paired device, or let it go.
     Ask(GUID, bool),
     /// See whether it has done so; so many looks are left.
@@ -496,6 +506,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             std::mem::forget(r);
         }
         let mut hush = Hush::default();
+        let mut watch = Watch::default();
         let mut net = Net::default();
         let mut seen = Seen::default();
         let mut pending: Option<Scan> = None;
@@ -505,7 +516,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
             let mut devices = matches!(cmd, Cmd::Devices);
-            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_)) as u32;
+            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_) | Cmd::Hotspot(_)) as u32;
             match cmd {
                 Cmd::Scanned(until) => {
                     // An answer can arrive just after its timeout, even during another scan.
@@ -519,6 +530,13 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     net.asked.clear();
                     devices = true;
                 }
+                Cmd::Hotspot(on) => {
+                    if !hotspot::switch(on) {
+                        // There it says what is missing.
+                        crate::util::open(hotspot::PAGE);
+                    }
+                }
+                Cmd::Watch(w) => watch = w,
                 Cmd::Airplane(on) => {
                     let list = hush.set(&resting(&radios()), on);
                     power(!on, |r| r.Name().is_ok_and(|n| list.contains(&n.to_string())));
@@ -600,6 +618,9 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             let all = radios();
             let on = |k| all.iter().find(|r| is(r, k)).map(sends);
             (net.wifi, net.bluetooth, net.airplane) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth), out(&resting(&all)));
+            if watch.hotspot {
+                net.hotspot = hotspot::get();
+            }
             if net.wifi != Some(true) {
                 pending = None;
             } else if scan && pending.is_none() {

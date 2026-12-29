@@ -160,6 +160,7 @@ Light = Светлая
 Screenshot = Снимок экрана
 Colour picker = Пипетка
 Night light = Ночной свет
+Hotspot = Хот-спот
 Airplane mode = Режим полёта
 Mute microphones = Отключить микрофоны
 Microphone = Микрофон
