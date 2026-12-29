@@ -97,6 +97,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::DarkMode => (g::CONTRAST, tr("Dark mode")),
         Tile::Airplane => (g::AIRPLANE, tr("Airplane mode")),
         Tile::Hotspot => (g::HOTSPOT, tr("Hotspot")),
+        Tile::BatterySaver => (g::LEAF, tr("Battery saver")),
         Tile::Microphones => (g::MIC_OFF, tr("Mute microphones")),
         Tile::Cast => (g::CAST, tr("Cast")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
@@ -113,14 +114,19 @@ fn page(t: Tile) -> Act {
         Tile::DarkMode => "ms-settings:personalization-colors",
         Tile::Airplane => "ms-settings:network-airplanemode",
         Tile::Hotspot => smooth_platform::hotspot::PAGE,
+        Tile::BatterySaver => "ms-settings:batterysaver",
         Tile::Accessibility => "ms-settings:easeofaccess",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
     Act::Url(page.into())
 }
+/// Whether this computer has any use for it.
+pub fn useful(st: &State, t: Tile) -> bool {
+    t != Tile::BatterySaver || st.battery.is_some()
+}
 /// Those of one kind that are shown, in their order.
 fn tiles(st: &State, wide: bool) -> Vec<Tile> {
-    st.cfg.quick.tiles.iter().copied().filter(|t| t.wide() == wide).collect()
+    st.cfg.quick.tiles.iter().copied().filter(|t| t.wide() == wide && useful(st, *t)).collect()
 }
 const WIDE: (usize, f32) = (2, 62.0);
 const SMALL: (usize, f32) = (4, 66.0);
@@ -313,6 +319,8 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::DarkMode => (Some(st.all_dark), Act::AllDark(!st.all_dark)),
         Tile::Airplane => (st.net.airplane, st.net.airplane.map_or(page(t), |on| Act::Airplane(!on))),
         Tile::Hotspot => (st.net.hotspot, st.net.hotspot.map_or(page(t), |on| Act::Hotspot(!on))),
+        // Windows lets nobody else switch it.
+        Tile::BatterySaver => (st.battery.map(|b| b.saver), page(t)),
         Tile::Microphones => {
             let quiet = st.sound.quiet == Some(true);
             (glyph, name) = if quiet { (g::MIC_OFF, tr("Muted")) } else { (g::MIC, tr("Microphone")) };
@@ -745,6 +753,7 @@ mod tests {
         use crate::ui::tests::{screen, state, Easel};
         let easel = Easel::new();
         let mut st = state();
+        st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: None });
         let ctx = screen(1080.0);
         for n in 0..=Tile::ALL.len() {
             st.cfg.quick.tiles = Tile::ALL[..n].to_vec();

@@ -533,14 +533,15 @@ fn home(l: &mut List) {
 }
 
 fn quick(l: &mut List) {
-    let tiles = &l.ui.st.cfg.quick.tiles;
+    let st = l.ui.st;
+    let there = |t: &Tile, wide| t.wide() == wide && super::quick::useful(st, *t);
     for (wide, title) in [(true, tr("Wide tiles")), (false, tr("Small tiles"))] {
         l.section(title);
-        let shown: Vec<Tile> = tiles.iter().copied().filter(|t| t.wide() == wide).collect();
+        let shown: Vec<Tile> = st.cfg.quick.tiles.iter().copied().filter(|t| there(t, wide)).collect();
         for (i, t) in shown.iter().enumerate() {
             tile(l, *t, Some((i > 0, i + 1 < shown.len())));
         }
-        for t in Tile::ALL.iter().filter(|t| t.wide() == wide && !shown.contains(t)) {
+        for t in Tile::ALL.iter().filter(|t| there(t, wide) && !shown.contains(t)) {
             tile(l, *t, None);
         }
     }

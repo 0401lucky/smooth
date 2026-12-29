@@ -161,6 +161,7 @@ Light = Világos
 Screenshot = Képernyőkép
 Colour picker = Színpipetta
 Night light = Éjszakai fény
+Battery saver = Akkukímélő
 Hotspot = Hotspot
 Airplane mode = Repülési mód
 Mute microphones = Mikrofonok némítása

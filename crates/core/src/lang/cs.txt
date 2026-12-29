@@ -159,6 +159,7 @@ Light = Světlý
 Screenshot = Snímek
 Colour picker = Kapátko
 Night light = Noční osvětlení
+Battery saver = Spořič baterie
 Hotspot = Hotspot
 Airplane mode = Režim letadlo
 Mute microphones = Ztlumit mikrofony

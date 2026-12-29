@@ -162,6 +162,7 @@ Light = 淺色
 Screenshot = 螢幕截圖
 Colour picker = 色彩選擇器
 Night light = 夜間光線
+Battery saver = 省電模式
 Hotspot = 熱點
 Airplane mode = 飛航模式
 Mute microphones = 將麥克風靜音

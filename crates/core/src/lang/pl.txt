@@ -158,6 +158,7 @@ Light = Jasny
 Screenshot = Zrzut ekranu
 Colour picker = Próbnik koloru
 Night light = Światło nocne
+Battery saver = Tryb oszczędny
 Hotspot = Hotspot
 Airplane mode = Tryb samolotowy
 Mute microphones = Wycisz mikrofony
