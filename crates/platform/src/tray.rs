@@ -3,9 +3,9 @@
 use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, text};
 use crate::Post;
-use smooth_core::tray_replay::{Request as ReplayRequest, TrayReplay};
+use smooth_core::tray_replay::{Discovery, Request as ReplayRequest, TrayReplay, MESSAGE_WINDOWS};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -384,42 +384,13 @@ impl MissedOwners {
     }
 }
 
-/// A second sweep of *message-only* windows can skip processes that already re-registered. The first
-/// sweep does not: a process with a visible icon can have another registration on a different HWND.
-fn without_icon(windows: impl IntoIterator<Item = isize>, icons: &[Icon], pid: impl Fn(isize) -> u32) -> Vec<isize> {
-    let known: HashSet<u32> = icons.iter().map(|i| pid(i.hwnd)).chain([0, std::process::id()]).collect();
-    windows.into_iter().filter(|w| !known.contains(&pid(*w))).collect()
-}
-
-const TRIES: u8 = 2;
-#[derive(Default)]
-struct Discovery {
-    requests: HashMap<(isize, u32), u8>,
-    scanned: bool,
-}
-impl Discovery {
-    /// Only called as part of a bounded recovery pass, not by an independent polling timer.
-    fn missing(&mut self, windows: Vec<isize>, icons: &[Icon], pid: impl Fn(isize) -> u32 + Copy) -> Vec<isize> {
-        let live: HashSet<_> = windows.iter().map(|w| (*w, pid(*w))).collect();
-        self.requests.retain(|key, _| live.contains(key));
-        let wanted = without_icon(windows, if self.scanned { icons } else { &[] }, pid);
-        self.scanned = true;
-        wanted
-            .into_iter()
-            .filter(|w| {
-                let key = (*w, pid(*w));
-                if self.requests.len() >= MESSAGE_WINDOWS && !self.requests.contains_key(&key) {
-                    return false;
-                }
-                let tries = self.requests.entry(key).or_default();
-                if *tries == TRIES {
-                    return false;
-                }
-                *tries += 1;
-                true
-            })
-            .collect()
-    }
+/// Filter candidates through a live owner identity, not just a PID from an unrelated icon.
+fn message_candidates(discovery: &mut Discovery, windows: Vec<Owner>, icons: &[Icon], explorer_pid: u32) -> Vec<Owner> {
+    let candidates = windows.into_iter().filter(|o| client_pid(o.pid, explorer_pid)).map(|o| (o.hwnd, o.pid));
+    // Remember the recorded PID, not a newly reused HWND's *current* PID. A hidden or blinking
+    // icon still represents a registration. Neither a stale identity nor a different callback does.
+    let known = icons.iter().map(|i| (i.hwnd, i.registered_pid));
+    discovery.missing(candidates, known).into_iter().map(|(hwnd, pid)| Owner { hwnd, pid }).collect()
 }
 
 /// Keep the badge of a window, or take it away. Says whether anything changed.
@@ -796,7 +767,6 @@ fn taskbar_created() -> u32 {
 // top-level receivers to send their own current icon(s). Exclude our own windows
 // (including the shell UI, which would reset its appbars) and Explorer itself.
 const MAX_WINDOWS_PER_PASS: usize = 2048;
-const MESSAGE_WINDOWS: usize = 512;
 struct Pass<'a> {
     remaining: usize,
     message: u32,
@@ -864,14 +834,15 @@ fn request_icons(request: Option<ReplayRequest>, shell: Option<(isize, u32)>, as
                 }
                 last = Some(h);
                 let w = id(h);
-                if client_pid(window_pid(w), explorer_pid) && !ask.contains(&w) {
-                    windows.push(w);
+                let pid = window_pid(w);
+                if client_pid(pid, explorer_pid) && !ask.contains(&w) {
+                    windows.push(Owner { hwnd: w, pid });
                 }
             }
-            let missing = HOST.with_borrow_mut(|host| host.as_mut().map(|h| h.discovery.missing(windows, &h.icons, window_pid))).unwrap_or_default();
-            for w in missing {
-                if client_pid(window_pid(w), explorer_pid) {
-                    post(w, message);
+            let missing = HOST.with_borrow_mut(|host| host.as_mut().map(|h| message_candidates(&mut h.discovery, windows, &h.icons, explorer_pid))).unwrap_or_default();
+            for owner in missing {
+                if owner.current(window_pid) && client_pid(owner.pid, explorer_pid) {
+                    post(owner.hwnd, message);
                 }
             }
         }
@@ -1484,27 +1455,40 @@ mod tests {
         assert!(restart.tick(12, true, &list, owner).is_empty());
     }
     #[test]
-    fn ask_again_only_who_has_no_icon() {
-        // Two windows each of a program whose icon came and one whose icon did not, and one of our own.
-        let owner = |h| match h {
-            1 | 2 => 7,
-            3 | 4 => 8,
-            _ => std::process::id(),
-        };
-        let icon = Icon { hwnd: 2, ..Default::default() };
-        assert_eq!(without_icon(1..=5, &[icon], owner), [3, 4]);
-        assert_eq!(without_icon(1..=5, &[], owner), [1, 2, 3, 4]);
+    fn ask_again_only_the_independent_callback_without_an_icon() {
+        let a = Owner { hwnd: 1, pid: 7 };
+        let b = Owner { hwnd: 2, pid: 7 };
+        let other = Owner { hwnd: 3, pid: 8 };
+        let windows = vec![a, b, other];
+        let explorer = Owner { hwnd: 4, pid: 100 };
+        let ours = Owner { hwnd: 5, pid: std::process::id() };
+        let dead = Owner { hwnd: 6, pid: 0 };
+        let all = vec![a, b, explorer, ours, dead, other];
+        let mut discovery = Discovery::default();
+        let icon = Icon { hwnd: 1, registered_pid: 7, hidden: true, ..Default::default() };
+        assert_eq!(message_candidates(&mut discovery, all.clone(), std::slice::from_ref(&icon), 100), windows, "first sweep visits every eligible message-only window");
+        assert_eq!(message_candidates(&mut discovery, all.clone(), std::slice::from_ref(&icon), 100), [b, other], "including the missing independent callback of the same process");
+        assert!(message_candidates(&mut discovery, all, &[icon], 100).is_empty());
     }
+
     #[test]
     fn nobody_is_asked_for_an_icon_forever() {
-        let mut asked = Discovery::default();
-        let owner = |h| h as u32 + 1_000_000;
-        for _ in 0..TRIES {
-            assert_eq!(asked.missing(vec![1, 2], &[], owner), [1, 2]);
-        }
-        assert!(asked.missing(vec![1, 2], &[], owner).is_empty());
-        assert_eq!(asked.missing(vec![2, 3], &[], owner), [3], "a program that has just started");
-        assert_eq!(asked.missing(vec![1, 2], &[], owner), [1], "another window by the same name");
+        let mut discovery = Discovery::default();
+        let a = Owner { hwnd: 1, pid: 7 };
+        let b = Owner { hwnd: 2, pid: 7 };
+        let c = Owner { hwnd: 3, pid: 8 };
+        let reused = Owner { hwnd: 2, pid: 9 };
+        assert_eq!(message_candidates(&mut discovery, vec![a, b], &[], 100), [a, b]);
+        assert_eq!(message_candidates(&mut discovery, vec![a, b], &[], 100), [a, b]);
+        assert!(message_candidates(&mut discovery, vec![a, b], &[], 100).is_empty());
+        assert_eq!(
+            message_candidates(&mut discovery, vec![reused, c], &[Icon { hwnd: 2, registered_pid: 7, ..Default::default() }], 100),
+            [reused, c],
+            "no stale suppression by a recycled callback handle"
+        );
+        assert_eq!(message_candidates(&mut discovery, vec![a, reused], &[], 100), [a, reused], "a newly enumerated client and a bounded retry");
+        assert_eq!(message_candidates(&mut discovery, vec![a, reused], &[], 100), [a]);
+        assert!(message_candidates(&mut discovery, vec![a, reused], &[], 100).is_empty());
     }
     #[test]
     fn skip_normal_deletes_returned_icons_and_reused_windows() {

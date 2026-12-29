@@ -9,6 +9,7 @@ those who use Smooth: what they will notice, in plain words.
 
 - 开始菜单的固定应用可以拖动排序，叠在一起就能建文件夹。右键开始按钮或按 Win+X 可以打开 Windows 工具菜单。
 - 后台图标可以从快捷设置拖到悬浮栏，也可以单独隐藏。应用仍通过原来的黄点和红色高亮提醒你；在「设置 → 外观」可调淡或关掉阴影。
+- 同一程序通过不同窗口注册多个托盘图标时，其中一个已出现，不会再阻止 Smooth 尝试找回另一个。
 - 连续刷新进程列表时，CPU 占用不会因为两次采样太近而突然虚高。
 - 剪贴板可以用本机 Windows 识别图片文字，也能把复制的链接变成二维码。计时器和秒表会在重启 Smooth 后恢复。
 - 调节屏幕亮度时，胶囊也能显示变化。Windows 原有的亮度、飞行模式和锁屏提示不受影响。
@@ -19,6 +20,7 @@ those who use Smooth: what they will notice, in plain words.
 
 - Drag pinned Start apps to reorder them or make folders. Right-click Start or press Win+X for Windows tools.
 - Pin or hide background icons, or adjust shadows under Settings → Appearance. The fork's yellow attention dot and red button highlight remain.
+- When one app registers tray icons through separate windows, recovering one no longer prevents a retry for a missing sibling.
 - Refreshing the process list quickly no longer produces spurious CPU spikes between readings.
 - Copy text from pictures with Windows OCR, turn links into QR codes and resume timers and the stopwatch after restarting Smooth.
 - See brightness changes in the pill without suppressing Windows’ own brightness, airplane-mode or lock-screen indicators.

@@ -25,6 +25,13 @@ class NativeTrayBoot {
     static IntPtr startingBar;
     static int delayedReplays, phaseDelayedStart, directReplays;
     static int directSweeps, discoveryReplays, phaseDiscoveryStart, phaseDirectSweeps;
+    static int phaseDiscoveryAccepted, phaseDiscoveryProxyBefore, phaseDiscoveryProxyAfter;
+    static long phaseFirstAt, phaseDiscoveryAt, phaseDirectAt;
+    // Match the product's bounded lifecycle: first recovery after an 8-second
+    // grace on the existing 2-second receiver timer, then the existing 2.5-second
+    // delivery allowance. A WARM UI may open before that first recovery is due.
+    const int RecoveryGraceMs=8000, ReceiverTickMs=2000, DeliveryMs=2500;
+    const int SweepDeadlineMs=RecoveryGraceMs+ReceiverTickMs+DeliveryMs;
     static bool directReady;
     static bool armed, firstRoutedWhileExplorerPrimary, initialRegistrations;
     static int phaseAnnouncements, rawAnnouncements;
@@ -109,6 +116,9 @@ class NativeTrayBoot {
         }
         return 0;
     }
+    static long Since(long start,long end) {
+        return start<0 || end<start ? -1 : (end-start)*1000/Stopwatch.Frequency;
+    }
     static void Arm(bool cold) {
         Need(Tray()==startingBar && OtherTrayPid()==0,"fixture arm needs restored original Explorer receiver");
         Need(initialRegistrations && alive.Contains(1) && alive.Contains(2) &&
@@ -116,6 +126,8 @@ class NativeTrayBoot {
         Need(!armed,"fixture already armed");
         phaseAnnouncements=0; rawAnnouncements=0; firstProxyPid=0; phaseDelayedStart=delayedReplays;
         phaseDiscoveryStart=discoveryReplays; phaseDirectSweeps=directSweeps; directReady=false;
+        phaseFirstAt=phaseDiscoveryAt=phaseDirectAt=-1;
+        phaseDiscoveryAccepted=phaseDiscoveryProxyBefore=phaseDiscoveryProxyAfter=0;
         firstRoutedWhileExplorerPrimary=false; armed=true;
         Console.Error.WriteLine((cold?"COLD":"WARM")+": armed own listener before launch");
     }
@@ -125,6 +137,7 @@ class NativeTrayBoot {
         uint alternative=OtherTrayPid();
         if(alternative==0) return; // isolate unrelated native-shell announcements
         bool first=phaseAnnouncements++==0;
+        if(first) phaseFirstAt=Stopwatch.GetTimestamp();
         IntPtr before=Tray();
         if(alive.Contains(1)) Put(1);
         IntPtr after=Tray();
@@ -204,8 +217,80 @@ class NativeTrayBoot {
         Until(()=>Buttons(pid,"Pin icons").Count==1,9000,"Quick settings did not expose the actual background area");
     }
     static void Count(int pid,string name,int want,int timeout) {
-        Until(()=>Buttons(pid,name).Count==want,timeout,
-            "Visible synthetic tray button count did not reach "+want+" for "+name);
+        try {
+            Until(()=>Buttons(pid,name).Count==want,timeout,
+                "Visible synthetic tray button count did not reach "+want+" for "+name);
+        } catch(TimeoutException) {
+            ReportFixture(pid);
+            throw;
+        }
+    }
+    static void ReportFixture(int pid) {
+        // Report only this probe's six known controls in our verified Smooth
+        // process, including offscreen ones to distinguish missing registration
+        // from panel geometry. Never dump arbitrary window names or UI text.
+        try {
+            Console.Error.WriteLine(OnUI(()=>String.Format(
+                "Synthetic recovery: pid={0}, primary={1}, firstProxy={2}, elapsedMs={3}, firstDiscoveryMs={4}, firstDirectMsgMs={5}, discoveryCallbacks={6}, nativeRegistrationsAccepted={7}, directSweeps={8}, proxyBefore/After={9}/{10}, discoveryOwnerLive={11}, directOwnerLive={12}",
+                pid,ReceiverPid(),firstProxyPid,Since(phaseFirstAt,Stopwatch.GetTimestamp()),
+                Since(phaseFirstAt,phaseDiscoveryAt),Since(phaseFirstAt,phaseDirectAt),
+                discoveryReplays-phaseDiscoveryStart,phaseDiscoveryAccepted,directSweeps-phaseDirectSweeps,
+                phaseDiscoveryProxyBefore,phaseDiscoveryProxyAfter,IsWindow(discoveryReceiver.Handle),IsWindow(targetedReceiver.Handle))));
+            var known=new HashSet<string>(labels.Values);
+            var totals=new Dictionary<string,int>();
+            foreach(string label in known)totals[label]=0;
+            IntPtr h=IntPtr.Zero;
+            while((h=FindWindowEx(IntPtr.Zero,h,"SmoothShell",null))!=IntPtr.Zero) {
+                uint p;GetWindowThreadProcessId(h,out p);
+                if(p!=pid || !IsWindowVisible(h))continue;
+                try {
+                    foreach(AutomationElement e in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button))) {
+                        string label=e.Current.Name;
+                        if(!known.Contains(label))continue;
+                        totals[label]++;
+                        Console.Error.WriteLine("Synthetic tray control: pid={0}, hwnd={1}, label={2}, offscreen={3}, rect={4}",
+                            p,h,label,e.Current.IsOffscreen,e.Current.BoundingRectangle);
+                    }
+                } catch(ElementNotAvailableException) { /* diagnostic snapshot changed */ }
+            }
+            foreach(string label in known)
+                Console.Error.WriteLine("Synthetic tray count (including offscreen): {0} = {1}",label,totals[label]);
+        } catch(Exception error) {
+            Console.Error.WriteLine("Synthetic diagnostic incomplete: "+error.GetType().Name);
+        }
+    }
+    static void RequireDiscoveryNotification(int pid) {
+        // The product must send genuine notifications to BOTH owned message-only
+        // HWNDs before the first recovery window expires. Do not start the
+        // display check at Recovered(), whose early WARM completion is unrelated
+        // to when the product is allowed to do that sweep.
+        try {
+            while(true) {
+                var probe=OnUI(()=>new {
+                    current=Since(phaseFirstAt,Stopwatch.GetTimestamp()),
+                    discovered=Since(phaseFirstAt,phaseDiscoveryAt),
+                    direct=Since(phaseFirstAt,phaseDirectAt),
+                    accepted=phaseDiscoveryAccepted,
+                    replay=discoveryReplays>phaseDiscoveryStart,
+                    sweep=directSweeps>phaseDirectSweeps,
+                    own=firstProxyPid==pid && IsWindow(discoveryReceiver.Handle) && IsWindow(targetedReceiver.Handle)
+                });
+                Need(probe.own && probe.current>=0,"missing actual starting announcement or owned message-only clients");
+                if(probe.replay && probe.sweep && probe.accepted>0) {
+                    Need(probe.discovered>=0 && probe.discovered<=SweepDeadlineMs && probe.direct>=0 && probe.direct<=SweepDeadlineMs,
+                        "native message-only callback arrived beyond the bounded first recovery window");
+                    Console.Error.WriteLine("Actual message-only callbacks: discovery {0}ms, direct {1}ms after starting announcement; native ADD or complete MODIFY accepted; budget {2}ms",
+                        probe.discovered,probe.direct,SweepDeadlineMs);
+                    return;
+                }
+                Need(probe.current<SweepDeadlineMs,"bounded first message-only recovery did not notify both owned clients");
+                Thread.Sleep(120);
+            }
+        } catch {
+            ReportFixture(pid);
+            throw;
+        }
     }
     // Distinct, exact old-release failure classifications. None excuses
     // a dead fixture, missing UI/control, arbitrary timeout, or duplicates.
@@ -274,9 +359,8 @@ class NativeTrayBoot {
         // A new upstream feature: a message-only window cannot receive a broadcast or be
         // visited by EnumWindows. It must nevertheless be reached through the bounded
         // post-start sweep. This separate client actually responds at all times.
+        RequireDiscoveryNotification(pid);
         Count(pid,Discovered,1,7000);
-        Until(()=>OnUI(()=>discoveryReplays>phaseDiscoveryStart && directSweeps>phaseDirectSweeps),2500,
-            "message-only sweep missing; recovered registration must be the result of a real notification");
         Console.Error.WriteLine((cold?"COLD":"WARM")+": explicit HWND_MESSAGE sweep recovered an independently registered icon");
 
         // Another real message-only client was alive before launch, but its component
@@ -371,6 +455,7 @@ class NativeTrayBoot {
             targetedReceiver=new Listener(true,delegate {
                 if (!armed || OtherTrayPid()==0) return;
                 if (!directReady) {
+                    if(phaseDirectAt<0)phaseDirectAt=Stopwatch.GetTimestamp();
                     directSweeps++;
                     return;
                 }
@@ -380,7 +465,13 @@ class NativeTrayBoot {
             discoveryReceiver=new Listener(true,delegate {
                 if (!armed || OtherTrayPid()==0) return;
                 discoveryReplays++;
-                if (alive.Contains(6)) Put(6);
+                if (alive.Contains(6)) {
+                    if(phaseDiscoveryAt<0)phaseDiscoveryAt=Stopwatch.GetTimestamp();
+                    phaseDiscoveryProxyBefore=(int)ReceiverPid();
+                    Put(6);
+                    phaseDiscoveryProxyAfter=(int)ReceiverPid();
+                    phaseDiscoveryAccepted++;
+                }
             });
             Put(1,true); Put(2,true); Put(4,true); Put(5,true); Put(6,true);
             Need(Tray()==startingBar && OtherTrayPid()==0,"native receiver changed during initial registration");
