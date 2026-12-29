@@ -89,6 +89,8 @@ pub enum Menu {
     Keyboard,
     /// What the pill can show at rest.
     AtRest,
+    /// What the web is searched with.
+    Engine,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -145,6 +147,8 @@ pub enum Field {
     /// What the pill says at rest.
     Words,
     Font,
+    /// The address of a search engine of one's own.
+    Engine,
     Filter,
     /// The search in what was copied.
     Clips,
