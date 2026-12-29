@@ -33,6 +33,7 @@ Copied = Kopiert
 That did not work = Das hat nicht geklappt
 Connected. The limits appear after its next answer. = Verbunden. Die Limits erscheinen nach der nächsten Antwort.
 Focus is over = Fokuszeit beendet
+Meanwhile: {} = In der Zwischenzeit: {}
 Time is up = Die Zeit ist um
 Five more minutes = Noch fünf Minuten
 Copy = Kopieren

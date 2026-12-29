@@ -350,8 +350,11 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.note(id).cloned();
+                // After a while of focus: to the break that has begun, and to what came in the meantime.
+                let home = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && t.to == To::Timer(true));
                 self.dismiss(id);
                 match note {
+                    _ if home => self.open(What::Home, Some(at.monitor), None),
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
                     Some(n) if n.tray.as_ref().is_some_and(tray::balloon_clicked) => {
                         // Not every program listens. Then its window has to do.

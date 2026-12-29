@@ -3064,12 +3064,20 @@ impl App {
             let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
         }
         let rest = if t.focus { self.st.cfg.home.break_minutes * 60 } else { 0 };
+        let mut body = smooth_core::i18n::exact(t.total);
         if rest > 0 {
             self.st.timer = Some(Timer::new(rest, false));
-            self.say_long(tr("Focus is over"), &format!("{}: {}", tr("Break"), smooth_core::i18n::exact(rest)), To::Timer(true));
-        } else {
-            self.say_long(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &smooth_core::i18n::exact(t.total), To::Timer(t.focus));
+            body = format!("{}: {}", tr("Break"), smooth_core::i18n::exact(rest));
         }
+        // Nothing was said of them while they came.
+        let since = util::now() - t.total;
+        let missed = self.st.notes.iter().filter(|n| t.focus && n.at >= since && !self.st.cfg.alerts.muted.contains(&n.aumid));
+        let missed = smooth_core::toast::callers(&missed.map(|n| n.app.as_str()).collect::<Vec<_>>());
+        if !missed.is_empty() {
+            body = tr("Meanwhile: {}").replace("{}", &missed);
+            self.st.tab = Tab::Notes;
+        }
+        self.say_long(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &body, To::Timer(t.focus));
         self.dirty |= topic::TIMER;
     }
 

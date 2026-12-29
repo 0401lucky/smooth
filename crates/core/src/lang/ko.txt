@@ -35,6 +35,7 @@ Copied = 복사했습니다
 That did not work = 작업을 완료하지 못했습니다
 Connected. The limits appear after its next answer. = 연결했습니다. 다음 응답을 받으면 사용량 한도가 표시됩니다.
 Focus is over = 집중 시간이 끝났습니다
+Meanwhile: {} = 그동안: {}
 Time is up = 시간이 다 됐습니다
 Five more minutes = 5분 더
 Copy = 복사

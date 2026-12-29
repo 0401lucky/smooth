@@ -33,6 +33,7 @@ Copied = Zkopírováno
 That did not work = Nepodařilo se to
 Connected. The limits appear after its next answer. = Připojeno. Limity se zobrazí po další odpovědi.
 Focus is over = Soustředění skončilo
+Meanwhile: {} = Mezitím: {}
 Time is up = Čas vypršel
 Five more minutes = Ještě pět minut
 Copy = Kopírovat

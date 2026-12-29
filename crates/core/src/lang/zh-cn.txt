@@ -36,6 +36,7 @@ Copied = 已复制
 That did not work = 操作失败
 Connected. The limits appear after its next answer. = 已连接。下次回复后将显示额度。
 Focus is over = 专注结束
+Meanwhile: {} = 期间收到：{}
 Time is up = 时间到
 Five more minutes = 再来五分钟
 Copy = 复制

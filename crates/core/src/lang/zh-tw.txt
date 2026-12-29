@@ -36,6 +36,7 @@ Copied = 已複製
 That did not work = 操作失敗
 Connected. The limits appear after its next answer. = 已連線。下次回應後就會顯示額度。
 Focus is over = 專注時間結束
+Meanwhile: {} = 這段期間：{}
 Time is up = 時間到
 Five more minutes = 再五分鐘
 Copy = 複製

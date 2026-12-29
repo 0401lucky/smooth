@@ -34,6 +34,7 @@ Copied = Copié
 That did not work = Cela n'a pas fonctionné
 Connected. The limits appear after its next answer. = Connecté. Les limites s'afficheront après sa prochaine réponse.
 Focus is over = Concentration terminée
+Meanwhile: {} = Entre-temps : {}
 Time is up = Temps écoulé
 Five more minutes = Cinq minutes de plus
 Copy = Copier

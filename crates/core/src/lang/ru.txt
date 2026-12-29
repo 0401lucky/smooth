@@ -34,6 +34,7 @@ Copied = Скопировано
 That did not work = Не удалось выполнить действие
 Connected. The limits appear after its next answer. = Подключено, лимиты появятся после следующего ответа
 Focus is over = Сеанс фокуса завершён
+Meanwhile: {} = За это время: {}
 Time is up = Время вышло
 Five more minutes = Ещё пять минут
 Copy = Копировать

@@ -38,6 +38,7 @@ Copied = Đã sao chép
 That did not work = Thao tác không thành công
 Connected. The limits appear after its next answer. = Đã kết nối. Giới hạn sẽ xuất hiện sau câu trả lời tiếp theo.
 Focus is over = Đã hết phiên tập trung
+Meanwhile: {} = Trong lúc đó: {}
 Time is up = Hết giờ
 Five more minutes = Thêm năm phút
 Copy = Sao chép

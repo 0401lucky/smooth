@@ -35,6 +35,7 @@ Copied = Másolva
 That did not work = Ez nem sikerült
 Connected. The limits appear after its next answer. = Csatlakozva. A korlátok a következő válasza után jelennek meg.
 Focus is over = A fókusz véget ért
+Meanwhile: {} = Időközben: {}
 Time is up = Lejárt az idő
 Five more minutes = Még öt perc
 Copy = Másolás

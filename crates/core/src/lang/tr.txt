@@ -38,6 +38,7 @@ Copied = Kopyalandı
 That did not work = Başarısız oldu
 Connected. The limits appear after its next answer. = Bağlandı. Limitler bir sonraki yanıtta görünecek.
 Focus is over = Odaklanma süresi bitti
+Meanwhile: {} = Bu arada: {}
 Time is up = Süre doldu
 Five more minutes = Beş dakika daha
 Copy = Kopyala

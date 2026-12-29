@@ -40,6 +40,7 @@ Copied = Copiado
 That did not work = No se pudo
 Connected. The limits appear after its next answer. = Conectado. Los límites aparecerán tras su próxima respuesta.
 Focus is over = Fin del enfoque
+Meanwhile: {} = Mientras tanto: {}
 Time is up = Se acabó el tiempo
 Five more minutes = Cinco minutos más
 Copy = Copiar

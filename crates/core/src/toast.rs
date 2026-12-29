@@ -146,6 +146,14 @@ pub fn groups<K: PartialEq>(from: &[K]) -> Vec<Vec<usize>> {
     out
 }
 
+/// Who sent all these: the one with the most first, and three at the most.
+pub fn callers(from: &[&str]) -> String {
+    let mut all = groups(from);
+    all.sort_by_key(|g| std::cmp::Reverse(g.len()));
+    let name = |g: &Vec<usize>| if g.len() > 1 { format!("{} {}", from[g[0]], g.len()) } else { from[g[0]].to_string() };
+    all.iter().take(3).map(name).collect::<Vec<_>>().join(" · ")
+}
+
 fn attr(tag: &str, name: &str) -> Option<String> {
     let mut at = 0;
     loop {
@@ -213,6 +221,11 @@ fn decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn names_those_who_wrote_the_most() {
+        assert_eq!(callers(&["Chat", "Mail", "Mail", "Shop", "News", "Mail"]), "Mail 3 · Chat · Shop");
+        assert_eq!(callers(&[]), "");
+    }
     #[test]
     fn puts_those_of_one_sender_together() {
         assert_eq!(groups(&["mail", "build", "mail", "build", "build", "clock"]), [vec![0, 2], vec![1, 3, 4], vec![5]]);
