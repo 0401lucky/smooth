@@ -569,6 +569,8 @@ There is no account and no tracking. Notes, clipboard and screen time live in on
 Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them. = Mã đăng nhập sẽ bị xóa khi Smooth đóng, trừ khi bạn ghim mã đó. Thông báo chỉ được đọc khi bảng chính, nút trung tâm hoặc mã đăng nhập cần đến.
 Remember what I copy = Ghi nhớ những gì tôi sao chép
 Passwords from password managers are always skipped = Mật khẩu từ trình quản lý mật khẩu luôn bị bỏ qua
+Leave out keys and tokens = Bỏ qua khóa và mã token
+Text that looks like an access key or a private key is not remembered = Văn bản trông giống khóa truy cập hoặc khóa riêng tư sẽ không được ghi nhớ
 What goes online = Những gì cần kết nối mạng
 GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser. = Smooth hỏi GitHub về phiên bản mới, trừ khi bạn tắt. Phần còn lại chỉ hoạt động khi bạn bật: thời tiết (Open-Meteo), lịch từ địa chỉ bạn thêm, đóng góp công khai trên GitHub. Tìm kiếm web mở trong trình duyệt của bạn.
 Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once. = Lời bài hát lấy từ lrclib.net, cũng chỉ khi bạn bật. Trang này nhận tên bài và nghệ sĩ của mỗi bài hát, một lần duy nhất.

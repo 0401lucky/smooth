@@ -568,6 +568,8 @@ There is no account and no tracking. Notes, clipboard and screen time live in on
 Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them. = Os códigos de login são esquecidos quando o Smooth fecha, a menos que você fixe algum. As notificações só são lidas enquanto o painel inicial, a pílula ou os códigos de login precisam delas.
 Remember what I copy = Lembrar o que eu copio
 Passwords from password managers are always skipped = Senhas de gerenciadores de senhas são sempre ignoradas
+Leave out keys and tokens = Ignorar chaves e tokens
+Text that looks like an access key or a private key is not remembered = Texto que parece uma chave de acesso ou uma chave privada não é lembrado
 What goes online = O que vai para a internet
 GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser. = O GitHub é consultado sobre novas versões, a menos que você desative isso. O resto, só se você ativar: clima (Open-Meteo), calendários nos endereços que você adicionar, contribuições públicas do GitHub. As pesquisas na web abrem no seu navegador.
 Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once. = As letras vêm de lrclib.net, também só se você ativar. O site recebe o título e o artista de cada música, uma única vez.
