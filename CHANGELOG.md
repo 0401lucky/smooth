@@ -3,6 +3,24 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.3
+
+### 简体中文
+
+- 修复随 Windows 启动时，快捷设置「后台运行」可能漏掉部分已运行应用的图标的问题。Smooth 会等待系统任务栏就绪，并在必要时请应用重新登记图标，帮助恢复遗漏的图标。
+- 避免托盘重新登记时出现重复图标、不同图标互相覆盖，以及重新登记后首次点击可能无响应的问题。保留应用自己的图标、隐藏状态和固定偏好。
+- 已在 Windows Server 2025 x64 实际桌面复现启动遗漏，并通过合成应用验证修复。Windows 10 22H2 仍属于兼容性试验，尚未在该系统实机重新开机验证；未验证真实微信、企业微信。Windows 11 ARM64 托管环境仍受模拟点击的焦点和命中限制，未通过完整交互验收。不会读取聊天内容，也不能恢复拒绝重新登记的所有应用图标。
+
+感谢上游 Tugay Acar 与 Ilyas Derrar（[#627](https://github.com/fursonek/smooth/pull/627)）、MihCWats（[#1194](https://github.com/fursonek/smooth/pull/1194)）、Phạm Thanh Huy（[#1261](https://github.com/fursonek/smooth/pull/1261)）和 spartaque12（[#701](https://github.com/fursonek/smooth/pull/701)）的托盘工作。本分支参考相关修复，独立实现了有界恢复机制。
+
+### English
+
+- Fixed missing notification-area icons in Quick settings when Smooth starts with Windows. Smooth waits for the taskbar and asks apps to re-register when needed, to recover missed icons.
+- Fixed repeated registration, distinct tray icons overwriting each other and the first click after recovery. Apps retain their own icons, hidden state and pin preferences.
+- Startup omissions were reproduced and the fix was verified with synthetic apps on a Windows Server 2025 x64 desktop. Real Windows 10 22H2 reboot testing and WeChat/WeCom testing remain unverified. The hosted Windows 11 ARM64 click test was blocked by foreground and hit-test safety checks. Smooth does not read chats or invent icons for apps that do not re-register.
+
+Related upstream tray work is credited above. This fork implements its own bounded recovery mechanism.
+
 ## 0.6.2
 
 ### 简体中文
