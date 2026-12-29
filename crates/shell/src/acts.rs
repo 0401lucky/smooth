@@ -311,13 +311,11 @@ impl App {
                         t.paused = Some(t.left());
                     }
                 }
-                self.cancel(Tick::Second);
-                self.dirty |= topic::TIMER;
+                self.timer_changed();
             }
             Act::TimerStop => {
                 self.st.timer = None;
-                self.cancel(Tick::Second);
-                self.dirty |= topic::TIMER;
+                self.timer_changed();
             }
 
             Act::Join(link) => {
@@ -816,8 +814,7 @@ impl App {
     }
     fn timer(&mut self, t: Timer) {
         self.st.timer = Some(t);
-        self.cancel(Tick::Second);
-        self.dirty |= topic::TIMER;
+        self.timer_changed();
         if self.panel() == Some(&What::Start) {
             self.close(true);
         }

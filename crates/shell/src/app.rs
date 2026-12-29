@@ -1801,7 +1801,6 @@ impl App {
             Msg::Updated(Ok(())) => {
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;
-                self.keep_timer();
                 self.quit();
             }
             Msg::Updated(Err(e)) => {
@@ -3122,7 +3121,6 @@ impl App {
         let kept = file("timer.json");
         if kept.exists() {
             let t: KeptTimer = store::load(&kept);
-            let _ = std::fs::remove_file(kept);
             if let Some(ms) = t.now(util::now()) {
                 let left = Duration::from_millis(ms as u64);
                 let mut timer = Timer { total: t.total, ends: Instant::now(), paused: Some(left), focus: t.focus };
@@ -3130,6 +3128,8 @@ impl App {
                     timer.go_on();
                 }
                 self.st.timer = Some(timer);
+            } else {
+                let _ = std::fs::remove_file(kept);
             }
         }
         let was = self.memory.clone();
@@ -3198,11 +3198,16 @@ impl App {
             self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
-    /// A timer goes on in the next copy.
-    fn keep_timer(&self) {
+    /// Written down at once, so that it goes on after an update, a restart of Windows or a crash.
+    pub fn timer_changed(&mut self) {
+        self.cancel(Tick::Second);
+        self.dirty |= topic::TIMER;
+        let kept = file("timer.json");
         if let Some(t) = &self.st.timer {
             let t = KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: util::now(), paused: t.paused.is_some(), focus: t.focus };
-            let _ = store::save(&file("timer.json"), &t);
+            let _ = store::save(&kept, &t);
+        } else {
+            let _ = std::fs::remove_file(kept);
         }
     }
 
@@ -3249,7 +3254,7 @@ impl App {
             self.st.tab = Tab::Notes;
         }
         self.say_long(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &body, To::Timer(t.focus));
-        self.dirty |= topic::TIMER;
+        self.timer_changed();
     }
 
     // Settings and files.

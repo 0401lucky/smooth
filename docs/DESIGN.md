@@ -431,9 +431,10 @@ new notification explains.
 
 ## Timers and events
 
-A stopwatch is a timer that counts up, and a break after focus is an ordinary timer. So both are in the same place and outlive an update. The sound at the end is
-the alarm of Windows, played once. Reminders go with the minute of the clock too, and one that was slept through is still told while its event has not begun. An event
-only gets a button to join when its text holds an `https` address of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
+A stopwatch is a timer that counts up, and a break after focus is an ordinary timer. So both are in the same place. Each change is written down at once,
+so they also outlive an update and a restart. The sound at the end is the alarm of Windows, played once. Reminders go with the minute of the clock too,
+and one that was slept through is still told while its event has not begun. An event only gets a button to join when its text holds an `https` address
+of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
 
 ## Meters
 
