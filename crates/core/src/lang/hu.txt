@@ -124,6 +124,7 @@ Next = Következő
 End = Befejezés
 Focus: alerts are quiet = Fókusz: a jelzések némák
 Set a timer = Időzítő beállítása
+Stopwatch = Stopper
 Timer: 1h 30… = Időzítő: 1h 30…
 Delete = Törlés
 Clear everything = Minden törlése

@@ -374,16 +374,21 @@ fn timer(ui: &mut Ui, r: Rect) {
     ui.card(r);
     let mut a = r.inset(10.0, 9.0);
     if let Some(t) = &st.timer {
-        let left = t.left().as_secs_f32();
+        let (time, full) = t.shown();
         let ring = a.cut_left(34.0);
-        ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, left / t.total.max(1) as f32, c.accent, c.track);
+        ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, full, c.accent, c.track);
         a.cut_left(10.0);
-        ui.text(&countdown(left.ceil() as i64), a.cut_left(86.0), 20.0, 600, c.text);
+        ui.text(&time, a.cut_left(86.0), 20.0, 600, c.text);
         ui.icon_button(a.cut_right(34.0), g::CLOSE, tr("End"), Act::TimerStop);
         a.cut_right(4.0);
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
         ui.icon_button(a.cut_right(34.0), gl, l, Act::TimerPause);
-        ui.text(if t.focus { tr("Focus: alerts are quiet") } else { tr("Timer") }, a, 12.5, 400, c.dim);
+        let what = match t {
+            t if t.focus => tr("Focus: alerts are quiet"),
+            t if t.counts_up() => tr("Stopwatch"),
+            _ => tr("Timer"),
+        };
+        ui.text(what, a, 12.5, 400, c.dim);
         return;
     }
     let focus = a.cut_right(118.0);
@@ -395,26 +400,15 @@ fn timer(ui: &mut Ui, r: Rect) {
         ui.icon_button(a.cut_right(34.0), g::PLAY, tr("Set a timer"), Act::Submit(Field::Timer));
     } else {
         for n in st.cfg.home.timers.into_iter().rev() {
-            ui.button(
-                a.cut_right(if n > 99 {
-                    69.0
-                } else if n > 9 {
-                    62.0
-                } else {
-                    55.0
-                }),
-                None,
-                &format!("{n} {}", tr("min")),
-                Kind::Normal,
-                Act::Timer(n * 60),
-            )
-            .label = format!("{} {n} {}", tr("Timer"), tr("min"));
+            let label = format!("{n} {}", tr("min"));
+            let w = (ui.p.measure(&label, 13.0, 600) + 24.0).max(55.0);
+            ui.button(a.cut_right(w), None, &label, Kind::Normal, Act::Timer(n * 60)).label = format!("{} {label}", tr("Timer"));
             a.cut_right(6.0);
         }
     }
     ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
-    ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
-    a.cut_left(6.0);
+    ui.icon_button(a.cut_left(24.0).center(28.0, 28.0), g::TIMER, tr("Stopwatch"), Act::Stopwatch).tip = Some(tr("Stopwatch").into());
+    a.cut_left(4.0);
     ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), 13.0);
 }
 

@@ -121,6 +121,7 @@ Next = Następny
 End = Zakończ
 Focus: alerts are quiet = Skupienie: powiadomienia wyciszone
 Set a timer = Ustaw minutnik
+Stopwatch = Stoper
 Timer: 1h 30… = Minutnik: 1h 30…
 Delete = Usuń
 Clear everything = Wyczyść wszystko

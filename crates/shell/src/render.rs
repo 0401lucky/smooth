@@ -486,6 +486,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                             _ => AtRest::Greeting,
                         };
                     }
+                    "stopwatch" => st.timer = Some(Timer::up(Duration::from_secs(754))),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }

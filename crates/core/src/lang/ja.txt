@@ -125,6 +125,7 @@ Next = 次へ
 End = 終了
 Focus: alerts are quiet = 集中中は通知の表示を抑えます
 Set a timer = タイマーを設定
+Stopwatch = ストップウォッチ
 Timer: 1h 30… = タイマー: 1時間30分…
 Delete = 削除
 Clear everything = すべて消去

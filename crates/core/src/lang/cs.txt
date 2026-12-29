@@ -122,6 +122,7 @@ Next = Další
 End = Ukončit
 Focus: alerts are quiet = Soustředění: oznámení jsou ztlumená
 Set a timer = Nastavit časovač
+Stopwatch = Stopky
 Timer: 1h 30… = Časovač: 1h 30…
 Delete = Smazat
 Clear everything = Vymazat vše

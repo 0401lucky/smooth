@@ -741,8 +741,18 @@ impl App {
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
-            let ms = left.subsec_millis() as u64 + 2;
-            self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
+            let ms = left.subsec_millis() as u64;
+            let up = self.st.timer.as_ref().is_some_and(|t| t.counts_up());
+            self.after(
+                Tick::Second,
+                if up {
+                    1002 - ms
+                } else if ms > 988 || left.is_zero() {
+                    1
+                } else {
+                    ms + 2
+                },
+            );
         } else if (card || self.progress()) && playing {
             self.after(Tick::Second, 1000);
         }
@@ -813,7 +823,7 @@ impl App {
                 self.after(Tick::Clock, 1005 - into as u64);
             }
             Tick::Second => {
-                if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
+                if self.st.timer.as_ref().is_some_and(|t| t.over()) {
                     self.timer_done();
                 }
                 let song = self.progress() || self.music_card();
@@ -2942,7 +2952,11 @@ impl App {
             let _ = std::fs::remove_file(kept);
             if let Some(ms) = t.now(util::now()) {
                 let left = Duration::from_millis(ms as u64);
-                self.st.timer = Some(Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus });
+                let mut timer = Timer { total: t.total, ends: Instant::now(), paused: Some(left), focus: t.focus };
+                if !t.paused {
+                    timer.go_on();
+                }
+                self.st.timer = Some(timer);
             }
         }
         let was = self.memory.clone();

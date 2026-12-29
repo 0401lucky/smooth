@@ -260,13 +260,15 @@ impl App {
                 }
                 let _ = self.to.media.send(c);
             }
-            Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Timer(s) => self.timer(Timer::new(s, false)),
+            Act::Focus => self.timer(Timer::new(self.st.cfg.home.focus_minutes * 60, true)),
+            Act::Stopwatch => self.timer(Timer::up(Duration::ZERO)),
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
-                    match t.paused.take() {
-                        Some(left) => t.ends = Instant::now() + left,
-                        None => t.paused = Some(t.left()),
+                    if t.paused.is_some() {
+                        t.go_on();
+                    } else {
+                        t.paused = Some(t.left());
                     }
                 }
                 self.cancel(Tick::Second);
@@ -281,7 +283,7 @@ impl App {
             Act::Snooze => {
                 if let Some(Toast { to: To::Timer(focus), .. }) = self.st.toast {
                     self.dismiss(0);
-                    self.timer(5 * 60, focus);
+                    self.timer(Timer::new(5 * 60, focus));
                 }
             }
             Act::Tab(t) => {
@@ -724,8 +726,8 @@ impl App {
             apps::launch(&id, admin);
         });
     }
-    fn timer(&mut self, secs: i64, focus: bool) {
-        self.st.timer = Some(Timer::new(secs, focus));
+    fn timer(&mut self, t: Timer) {
+        self.st.timer = Some(t);
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
         if self.panel() == Some(&What::Start) {
@@ -843,7 +845,7 @@ impl App {
                 if let Some(s) = quickadd::duration(&text) {
                     clear(self);
                     self.set_field(None);
-                    self.timer(s, false);
+                    self.timer(Timer::new(s, false));
                 }
             }
             Field::WifiPassword => {

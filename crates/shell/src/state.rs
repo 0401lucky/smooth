@@ -3,7 +3,7 @@ use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, AtRest, Config, Corner, DateShows, Hide, Island, Tool};
-use smooth_core::date::{minutes, Date};
+use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::habits::Habits;
@@ -240,6 +240,7 @@ pub enum Act {
     Focus,
     TimerPause,
     TimerStop,
+    Stopwatch,
     /// Go on for five more minutes with what is over.
     Snooze,
     Tab(Tab),
@@ -357,7 +358,9 @@ pub struct Hit {
 
 #[derive(Clone, Debug)]
 pub struct Timer {
+    /// In seconds; 0 for a stopwatch.
     pub total: i64,
+    /// When it ends, or for a stopwatch when it began.
     pub ends: Instant,
     pub paused: Option<Duration>,
     pub focus: bool,
@@ -366,8 +369,34 @@ impl Timer {
     pub fn new(secs: i64, focus: bool) -> Timer {
         Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus }
     }
+    /// A stopwatch that has been going for so long.
+    pub fn up(gone: Duration) -> Timer {
+        let now = Instant::now();
+        Timer { total: 0, ends: now.checked_sub(gone).unwrap_or(now), paused: None, focus: false }
+    }
+    pub fn counts_up(&self) -> bool {
+        self.total == 0
+    }
+    /// What is left, or what has passed on a stopwatch.
     pub fn left(&self) -> Duration {
-        self.paused.unwrap_or_else(|| self.ends.saturating_duration_since(Instant::now()))
+        self.paused.unwrap_or_else(|| if self.counts_up() { self.ends.elapsed() } else { self.ends.saturating_duration_since(Instant::now()) })
+    }
+    pub fn over(&self) -> bool {
+        !self.counts_up() && self.paused.is_none() && self.left().is_zero()
+    }
+    /// The time to show, and how much of the ring is full.
+    pub fn shown(&self) -> (String, f32) {
+        let left = self.left().as_secs_f32();
+        if self.counts_up() {
+            (countdown(left as i64), left % 60.0 / 60.0)
+        } else {
+            (countdown(left.ceil() as i64), left / self.total as f32)
+        }
+    }
+    pub fn go_on(&mut self) {
+        if let Some(t) = self.paused.take() {
+            self.ends = if self.counts_up() { Timer::up(t).ends } else { Instant::now() + t };
+        }
     }
 }
 
@@ -1234,6 +1263,15 @@ pub mod tests {
         // The volume belongs to whoever turns it, wherever they look.
         st.volume_until = Some(until);
         assert_eq!([st.pill(1), st.pill(2)], [Pill::Volume, Pill::Volume]);
+    }
+    #[test]
+    fn a_stopwatch_counts_up_and_never_ends() {
+        let mut t = Timer::up(Duration::from_secs(75));
+        assert_eq!((t.shown().0.as_str(), t.over()), ("1:15", false));
+        t.paused = Some(Duration::from_secs(90));
+        t.go_on();
+        assert_eq!((t.shown().0.as_str(), t.paused), ("1:30", None));
+        assert!(Timer { ends: Instant::now(), ..Timer::new(60, false) }.over());
     }
     #[test]
     fn news_is_in_the_pill_or_on_a_card() {

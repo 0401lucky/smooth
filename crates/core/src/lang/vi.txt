@@ -127,6 +127,7 @@ Next = Tiếp theo
 End = Kết thúc
 Focus: alerts are quiet = Đang tập trung: đã tắt tiếng thông báo
 Set a timer = Đặt hẹn giờ
+Stopwatch = Đồng hồ bấm giờ
 Timer: 1h 30… = Hẹn giờ: 1h 30…
 Delete = Xóa
 Clear everything = Xóa mọi thứ
