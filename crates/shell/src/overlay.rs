@@ -174,6 +174,8 @@ pub struct Overlay {
     pub input_bounds: (i32, i32, i32, i32),
     gfx: Rc<Gfx>,
     _target: DesktopWindowTarget,
+    /// A point of glass above the bar, see `feel`.
+    feeler: SpriteVisual,
     /// One piece of glass from side to side, under the islands.
     band: Option<Glass>,
     /// A window fills this screen, up to the bar.
@@ -249,6 +251,9 @@ impl Overlay {
         pin(&desk, st.cfg.bar.edge, m.h)?;
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), Self::glow(st))?;
+        let feeler = c.CreateSpriteVisual()?;
+        feeler.SetSize(Vector2 { X: 1.0, Y: 1.0 })?;
+        desk.Children()?.InsertAtTop(&feeler)?;
         desk.Children()?.InsertAtTop(&touch.visual)?;
         desk.Children()?.InsertAtTop(&bars)?;
         desk.Children()?.InsertAtTop(&panels)?;
@@ -265,6 +270,7 @@ impl Overlay {
             input_bounds: (0, 0, 1, 1),
             gfx: gfx.clone(),
             _target: target,
+            feeler,
             band: None,
             line: None,
             filled: false,
@@ -350,6 +356,7 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), st.cfg.bar.edge == Edge::Top)?;
+        self.feel(st)?;
         let mut done = Ok(());
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
@@ -421,6 +428,20 @@ impl Overlay {
     /// Is this point, in units of the interface, on the bar while that is one piece? There may be no island there.
     pub fn on_band(&self, st: &State, x: f32, y: f32) -> bool {
         self.whole(st) && self.band_place(st).contains(x * self.scale, y * self.scale)
+    }
+    /// Live glass is blurred together with what lies around it, but only as far as there is glass in the same window. The
+    /// islands would get brighter or darker whenever something opens above them, so a point of it lies there at all times.
+    fn feel(&self, st: &State) -> Result<()> {
+        let live = matches!(self.style.backdrop, Backdrop::Live) && self.side == Side::Here;
+        if live {
+            let (r, far) = (self.band_place(st), (REACH - 2.0) * self.scale);
+            let y = if st.cfg.bar.edge == Edge::Bottom { r.y - far } else { r.bottom() + far };
+            self.feeler.SetOffset(Vector3 { X: self.m.w as f32 / 2.0, Y: y.round(), Z: 0.0 })?;
+            if let (Err(_), Ok(b)) = (self.feeler.Brush(), self.gfx.compositor.CreateHostBackdropBrush()) {
+                self.feeler.SetBrush(&b)?;
+            }
+        }
+        self.feeler.SetIsVisible(live)
     }
     /// One strip of glass with everything on it, or a piece for each island.
     fn unite(&mut self, st: &State, motion: Motion, held: Option<Island>) -> Result<()> {
@@ -605,6 +626,7 @@ impl Overlay {
 
         self.unite(st, motion, held.map(|h| h.0))?;
         self.trace(st, motion)?;
+        self.feel(st)?;
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
