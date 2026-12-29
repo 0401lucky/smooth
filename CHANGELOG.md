@@ -145,6 +145,7 @@ Not released yet. This is what is in so far; more is on its way.
   shows it in its folder.
 - A button in the panels of memory, processor, graphics card, disks and network opens the Task Manager.
 - A recycle bin at the end of the apps: click to open it, drop files on it, empty it from its menu. (Settings → Apps and windows, off)
+- A page of the settings, or all of them, can be put back to how they were at first. What you pinned, hid or named stays.
 
 ### Better
 
@@ -286,6 +287,8 @@ Not released yet. This is what is in so far; more is on its way.
 - An app that is hidden from the bar shows again when you pin it from Start or the search.
 - File Explorer can be pinned and started also where Windows leaves it out of its list of apps.
 - On versions of Windows before 24H2 the load of the processor was a few percent below what the Task Manager shows.
+- A timer goes on after you sign out, restart Windows or Smooth ends in another way.
+- The words next to the pointer follow what they tell about, such as the speed in the tray icon of a VPN.
 
 ## 0.6.0
 
