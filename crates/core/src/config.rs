@@ -1,6 +1,7 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
+use crate::stash::Stash;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -755,6 +756,8 @@ pub struct Feeds {
     pub skip_secrets: bool,
     /// Days after which it is forgotten, except for what is kept; 0 for never.
     pub forget_days: u32,
+    /// How many texts and files are remembered; pictures are fewer, see `Stash::pictures`.
+    pub remember: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -911,7 +914,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0 }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
     }
 }
 
@@ -1005,6 +1008,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.feeds.remember = self.feeds.remember.clamp(10, 1000);
     }
     /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
     /// must not throw away what is in use.

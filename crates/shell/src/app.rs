@@ -390,6 +390,7 @@ impl App {
         st.todos = store::load(&file(TODOS));
         st.own = store::load(&file(OWN));
         st.stash = store::load(&file(STASH));
+        st.stash.most = Some(st.cfg.feeds.remember);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
         st.battery = power::battery();
@@ -2986,6 +2987,7 @@ impl App {
         if was.pill != now.pill {
             self.lyrics();
         }
+        self.st.stash.most = Some(now.feeds.remember);
         if was.weather.town != now.weather.town {
             self.st.weather = None;
             self.st.towns.clear();
