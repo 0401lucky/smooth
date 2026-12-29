@@ -2128,7 +2128,8 @@ impl App {
 
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
-        let all = self.lister.list();
+        let (on_bar, in_switcher) = wins::all_desktops();
+        let all = self.lister.list(on_bar || in_switcher);
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let shared = shared(&st.apps);
@@ -2158,7 +2159,8 @@ impl App {
         let list: Vec<wins::Win> = all.into_iter().filter(|(w, aside)| smooth_core::tasks::shown(&owner[&w.hwnd], *aside, &st.cfg.bar.always_show)).map(|w| w.0).collect();
         // From here on the others do not exist.
         owner.retain(|h, _| list.iter().any(|w| w.hwnd == *h));
-        let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
+        st.away = list.iter().map(|w| w.hwnd).filter(|h| !on_bar && wins::elsewhere(*h)).collect();
+        let pairs: Vec<(isize, String)> = list.iter().filter(|w| !st.away.contains(&w.hwnd)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
@@ -2632,7 +2634,7 @@ impl App {
         let mine = wins::foreground();
         if self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
             // The window that was in front may be the one that was just closed.
-            let next = Some(self.before).filter(|w| wins::exists(*w)).or_else(|| self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd)).map(|w| w.hwnd));
+            let next = Some(self.before).filter(|w| wins::exists(*w)).or_else(|| self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd) && !wins::elsewhere(w.hwnd)).map(|w| w.hwnd));
             if let Some(w) = next {
                 wins::activate(w);
             }
@@ -3362,7 +3364,7 @@ pub fn start(run: Run) -> Result<()> {
 
 /// The windows that can cover something. `behind`: those the desktop was raised over.
 fn in_sight<'a>(wins: &'a [wins::Win], behind: &'a [isize]) -> impl Iterator<Item = &'a wins::Win> {
-    wins.iter().filter(|w| !w.minimized && !behind.contains(&w.hwnd))
+    wins.iter().filter(|w| !w.minimized && !behind.contains(&w.hwnd) && !wins::elsewhere(w.hwnd))
 }
 
 fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BANDS]) -> Option<[f32; os::audio::BANDS]> {

@@ -403,7 +403,7 @@ impl App {
         let screen = &self.screens[self.index(input)?];
         let (spot, _) = screen.spot(Slot::Pop, place)?;
         let h = window_of(&spot.act)?;
-        self.st.wins.iter().any(|w| w.hwnd == h).then_some((h, screen.show))
+        self.st.wins.iter().any(|w| w.hwnd == h && !wins::elsewhere(h)).then_some((h, screen.show))
     }
     pub fn peek_now(&mut self) {
         self.cancel(Tick::Peek);
@@ -1668,7 +1668,8 @@ impl App {
         self.windows();
         self.switch_on = self.here();
         let st = &mut self.st;
-        let stacked: Vec<isize> = st.wins.iter().map(|w| w.hwnd).collect();
+        let everywhere = wins::all_desktops().1;
+        let stacked: Vec<isize> = st.wins.iter().map(|w| w.hwnd).filter(|h| everywhere || !wins::elsewhere(*h)).collect();
         let mut list = by_use(&stacked, &self.recent);
         if same {
             let app = self.recent.first().and_then(|h| st.owner.get(h));
