@@ -5,6 +5,7 @@ use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Backing, Config, Island, Layout};
 use smooth_core::date::Date;
@@ -12,7 +13,6 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
-use smooth_core::keyboard::Layout;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -256,7 +256,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "bluetooth-asked" => {
-            st.net.asked = [(1, false, false), (2, true, false), (3, true, true)].map(|(n, connect, failed)| os::net::Asked { device: windows::core::GUID::from_u128(n), connect, failed }).into();
+            st.net.asked = [(1, false, false), (2, true, false), (3, true, true)].map(|(n, connect, failed)| os::net::Asked { device: n, connect, failed }).into();
             What::Quick(Quick::Bluetooth)
         }
         "mixer" | "mixer-empty" => {
@@ -699,7 +699,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: u128, name: &str, connected, battery| os::net::Bluetooth { name: name.into(), connected, battery, id: windows::core::GUID::from_u128(n), audio: n < 4 };
+    let bt = |n: u128, name: &str, kind, connected, battery| os::net::Bluetooth { name: name.into(), connected, battery, kind, container: n, audio: n < 4 };
     let vpn = |name: &str, connected| os::vpn::Vpn { name: name.into(), connected };
     st.net = os::net::Net {
         online: true,
@@ -717,10 +717,16 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         blocked: false,
         joining: None,
         failed: Some("Harbour Guest".into()),
-        devices: vec![bt(1, "Headphones", true, Some(80)), bt(4, "Mouse", true, None), bt(2, "Kitchen speaker", false, None), bt(3, "Car", false, None), bt(5, "Keyboard", false, None)],
+        devices: vec![
+            bt(1, "Headphones", DeviceKind::Headphones, true, Some(80)),
+            bt(4, "Mouse", DeviceKind::Mouse, true, Some(15)),
+            bt(2, "Kitchen speaker", DeviceKind::Speaker, false, None),
+            bt(3, "Car", DeviceKind::Speaker, false, None),
+            bt(5, "Keyboard", DeviceKind::Keyboard, false, None),
+        ],
         ..Default::default()
     };
-    let layout = |id, language: &str, region: &str, name: &str| Layout { id, language: language.into(), region: region.into(), name: name.into(), ..Default::default() };
+    let layout = |id, language: &str, region: &str, name: &str| smooth_core::keyboard::Layout { id, language: language.into(), region: region.into(), name: name.into(), ..Default::default() };
     st.keyboard.layouts = vec![layout(1, "en", "US", "English"), layout(2, "pl", "PL", "Polish")];
     smooth_core::keyboard::label(&mut st.keyboard.layouts);
     st.keyboard.id = 1;

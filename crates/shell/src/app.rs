@@ -88,6 +88,8 @@ pub enum Tick {
     Rescan,
     /// Switch night light, once the clicks have stopped.
     Night,
+    /// Read the batteries of the devices with a ring.
+    Devices,
     Weather,
     Calendars,
     Github,
@@ -168,6 +170,16 @@ fn replace_pictures(have: &mut HashMap<isize, Rc<Bitmap>>, new: Vec<(isize, os::
         *have = new.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
     }
     !same
+}
+
+/// About the batteries of Bluetooth devices.
+struct Devices {
+    /// Whether Windows tells about those that come and go.
+    watched: bool,
+    /// One has come since they were read.
+    fresh: bool,
+    /// When to read them again.
+    next: Instant,
 }
 
 pub struct Services {
@@ -313,6 +325,7 @@ pub struct App {
     apps_again: Vec<u64>,
     /// When the settings file was written that we know.
     config_at: Option<SystemTime>,
+    devices: Devices,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -362,7 +375,7 @@ impl App {
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
-            net: net::start(link.post(Msg::Net)),
+            net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             keyboard: None,
             light: power::brightness(link.post(Msg::Screens)),
@@ -446,6 +459,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             config_at,
+            devices: Devices { watched: false, fresh: false, next: Instant::now() },
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
@@ -657,11 +671,12 @@ impl App {
             self.cancel(Tick::Stats);
             self.looks = 0;
         }
-        if !(self.st.cfg.status.seconds && self.st.cfg.status.shows(Symbol::Clock) && self.on_show() && !self.game) {
+        if !(self.st.cfg.status.seconds && self.st.cfg.status.shows(Symbol::Clock) && self.shows(|i| i == Island::Status)) {
             self.cancel(Tick::Clock);
         } else if !self.waiting(Tick::Clock) {
             self.after(Tick::Clock, 0);
         }
+        self.look_at_devices();
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -674,14 +689,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [
-            self.st.volume_until,
-            self.st.keyboard_until,
-            self.st.song_until,
-            self.st.toast.as_ref().map(|t| t.until),
-            self.st.code.as_ref().map(|c| c.until),
-            self.st.shot.map(|s| s.until),
-        ];
+        let ends = [self.st.volume_until, self.st.keyboard_until, self.st.song_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -856,6 +864,13 @@ impl App {
                 self.st.night = os::night::get();
                 self.dirty |= topic::POWER;
             }
+            Tick::Devices => {
+                let _ = self.to.net.send(net::Cmd::Devices);
+                // A headset only tells its battery some time after it has connected.
+                let secs = if std::mem::take(&mut self.devices.fresh) { 15 } else { 600 };
+                self.devices.next = Instant::now() + Duration::from_secs(secs);
+                self.look_at_devices();
+            }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
                     jobs::weather(&self.link, t);
@@ -1005,6 +1020,7 @@ impl App {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
+                self.device_came(3000);
                 self.power();
                 self.refresh_power();
             }
@@ -1102,6 +1118,25 @@ impl App {
             2000
         } else {
             30_000
+        }
+    }
+    /// One has connected or left, or may have. See to it after `ms`.
+    fn device_came(&mut self, ms: u64) {
+        (self.devices.next, self.devices.fresh) = (Instant::now() + Duration::from_millis(ms), true);
+        self.cancel(Tick::Devices);
+        self.look_at_devices();
+    }
+    /// The rings for batteries hear at once who comes and goes. What is left in them is read now and then, while they are seen.
+    fn look_at_devices(&mut self) {
+        let on = self.st.cfg.status.devices && self.visible;
+        if on != self.devices.watched {
+            (self.devices.watched, self.devices.next) = (on, Instant::now());
+            let _ = self.to.net.send(net::Cmd::WatchDevices(on));
+        }
+        if on && self.shows(|i| i == Island::Status) && !self.game {
+            self.at(Tick::Devices, self.devices.next);
+        } else {
+            self.cancel(Tick::Devices);
         }
     }
     /// See what the window in front is typed into with, if anybody can see the answer.
@@ -1280,6 +1315,8 @@ impl App {
                     }
                 }
             }
+            // One connection is reported many times.
+            Msg::Device => self.device_came(1500),
             Msg::Net(mut n) => {
                 if n.switched != self.switched {
                     n.keep_switches(&st.net);

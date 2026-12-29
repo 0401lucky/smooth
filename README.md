@@ -60,13 +60,14 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
-**Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area. The tiles can be chosen and
-put in order under *Settings → Quick settings*, where more of them wait: dark mode, airplane mode, hotspot, VPN, battery
-saver and muting the microphones.
+**Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, sound output, a volume for every app, brightness
+(external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
+The tiles can be chosen and put in order under *Settings → Quick settings*, where more of them wait: dark mode, airplane mode,
+hotspot, VPN, battery saver and muting the microphones.
 
 **The language of the keyboard** stands next to them as soon as you have more than one: a click opens the list, the wheel
-goes to the next.
+goes to the next. The clock can have seconds and other dates, the batteries of your Bluetooth devices can be small rings, and what
+you do not need can be hidden, all under *Settings → Islands*.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 

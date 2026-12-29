@@ -153,6 +153,14 @@ No message tells other programs of a change. The hook gives a hint after the key
 `HSHELL_LANGUAGE`, and another window in front is a reason too. Each time a thread of its own looks twice, 60 and 240 ms later. How an input
 method writes (あ or A) has to be asked of the other window; that waits 100 ms at most, and only happens for languages that have such a thing.
 
+## Batteries of devices
+
+Windows keeps the battery of a headset, and of anything with the battery service of Bluetooth, as a property of a device that its driver has made.
+Reading it asks nothing of the device itself. `core/bluetooth.rs` finds out which device that belongs to: both carry the same container number, and only
+without one the names decide. It is read when the quick settings open. While there are rings on the bar, Windows also tells when a device comes or
+goes, and the levels are read then and every ten minutes. Without the rings nothing listens. What makers send in their own way, mostly
+to a receiver in a USB port, is not known to Windows and not shown.
+
 ## Handing on the keyboard
 
 Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
