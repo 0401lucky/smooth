@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use crate::win;
+use smooth_core::agents::Maker;
 use smooth_core::config::{Island, Several, Tool, Tools};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -383,7 +384,14 @@ impl App {
                     self.st.toast = None;
                     self.dirty |= topic::NOTES;
                 }
-                if let Some(link) = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::link(&r, &id)) {
+                let session = self.st.agents.iter().flatten().find(|a| a.id == id && a.by == Maker::Copilot);
+                if let Some(a) = session {
+                    let (window, title) = (self.st.window(a).map(|w| w.hwnd), a.title.clone());
+                    match window {
+                        Some(h) => self.act(Act::Window(h), at),
+                        None => self.say(tr("Its window was not found"), &title),
+                    }
+                } else if let Some(link) = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::link(&r, &id)) {
                     self.act(Act::Url(link), at);
                 }
             }

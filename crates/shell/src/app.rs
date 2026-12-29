@@ -11,7 +11,7 @@ use crate::update::Answer;
 use crate::views::{self, topic};
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
-use smooth_core::agents::{Agent, Phase};
+use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::color::Color;
 use smooth_core::config::{
     Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Seat, Shows, StartButton, Symbol, TellOn, Theme, Tile,
@@ -158,6 +158,18 @@ const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
 
+/// Where the agents of a program come from.
+#[derive(Default)]
+struct AgentsOf {
+    /// When these were last written.
+    at: Vec<Option<(u64, SystemTime)>>,
+    /// The files that tell about the sessions of GitHub Copilot.
+    files: Vec<PathBuf>,
+    looked: Option<Instant>,
+    /// They could be read before, so what is different is news.
+    known: bool,
+}
+
 /// What must be written to disk.
 #[derive(Default)]
 pub struct Unsaved {
@@ -263,8 +275,7 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// The files with limits of one's own.
     sources: Vec<(String, Option<os::files::Watch>)>,
-    /// When T3 Code last wrote something.
-    agents_at: Option<(u64, std::time::SystemTime)>,
+    agents: [AgentsOf; Maker::ALL.len()],
     /// The app whose message was clicked, and the window that was in front then.
     pub unanswered: Option<(String, isize)>,
     // The pointer and the keyboard.
@@ -467,7 +478,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             sources: vec![],
-            agents_at: None,
+            agents: Default::default(),
             unanswered: None,
             hover: None,
             edge: None,
@@ -1066,17 +1077,11 @@ impl App {
                 jobs::limits(&self.link, &self.st.cfg.ai, by);
                 self.after(Tick::Limits, if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 });
             }
-            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
-                let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
-                if now != self.agents_at {
-                    self.agents_at = now;
-                    jobs::agents(&self.link);
-                }
-                self.after(Tick::Agents, self.pause());
-            }
             Tick::Agents => {
-                (self.agents_at, self.st.agents) = (None, None);
-                self.dirty |= topic::APPS | topic::PILL;
+                Maker::ALL.into_iter().for_each(|by| self.look_at_agents(by));
+                if self.st.cfg.alerts.any_agents() {
+                    self.after(Tick::Agents, self.pause());
+                }
             }
             Tick::Update => {
                 if self.st.cfg.general.updates {
@@ -1202,7 +1207,7 @@ impl App {
                 if on {
                     self.after(Tick::Display, 1500);
                     self.after(Tick::Look, 0);
-                    if self.st.cfg.alerts.agents != Agents::Off {
+                    if self.st.cfg.alerts.any_agents() {
                         self.after(Tick::Agents, 0);
                     }
                 }
@@ -1828,9 +1833,10 @@ impl App {
                 self.st.update.stage = Stage::Failed(e);
                 self.dirty |= topic::UPDATE;
             }
-            Msg::Agents(now) => {
-                if now != st.agents {
-                    self.agents(now);
+            Msg::Agents(by, now, files) => {
+                if st.cfg.alerts.of(by) != Agents::Off {
+                    self.agents[by as usize].files = files;
+                    self.agents(by, now);
                 }
             }
             Msg::Wallpaper(small, accent, blurred) => {
@@ -2896,8 +2902,8 @@ impl App {
         if again || self.told_by_shot(&n.aumid) {
             return;
         }
-        // The agents of T3 Code are told about by `agents`, which knows the thread.
-        if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
+        // Agents are told about by `agents`, which knows the thread.
+        if Maker::ALL.iter().any(|m| self.st.cfg.alerts.of(*m) != Agents::Off && self.st.app_by(*m).is_some_and(|a| a.id == self.st.sender(&n))) {
             return;
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -3113,23 +3119,58 @@ impl App {
             }
         }
     }
-    /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
-    fn agents(&mut self, now: Option<Vec<Agent>>) {
-        let was = std::mem::replace(&mut self.st.agents, now);
+    /// Asks for the agents of a program when it has written something, or forgets them when nobody wants to know.
+    fn look_at_agents(&mut self, by: Maker) {
+        /// How often to look for sessions of GitHub Copilot that are new, or whose program is gone without a word.
+        const AGAIN: Duration = Duration::from_secs(15);
+        let of = &mut self.agents[by as usize];
+        if self.st.cfg.alerts.of(by) == Agents::Off {
+            if of.looked.is_some() {
+                *of = Default::default();
+                self.agents(by, None);
+            }
+            return;
+        }
+        let at = match by {
+            Maker::T3 => vec![os::agents::root().and_then(|r| os::agents::stamp(&r))],
+            Maker::Copilot => os::copilot::stamp(&of.files),
+        };
+        if at != of.at || of.looked.is_none_or(|t| by != Maker::T3 && t.elapsed() > AGAIN) {
+            (of.at, of.looked) = (at, Some(Instant::now()));
+            jobs::agents(&self.link, by);
+        }
+    }
+    /// Agents have moved on. What matters most is told, unless the user is looking at it anyway.
+    fn agents(&mut self, by: Maker, now: Option<Vec<Agent>>) {
+        let known = std::mem::replace(&mut self.agents[by as usize].known, now.is_some());
+        let now = now.unwrap_or_default();
+        let all = self.st.agents.get_or_insert_default();
+        let was: Vec<Agent> = all.extract_if(.., |a| a.by == by).collect();
+        all.extend(now.iter().cloned());
+        all.sort_by_key(|a| a.by as u8);
+        if was == now {
+            return;
+        }
         self.dirty |= topic::APPS | topic::PILL;
-        let (Some(was), Some(now)) = (was, &self.st.agents) else { return };
-        let mut news = smooth_core::agents::news(&was, now);
-        news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
+        // What was there at the first look is no news.
+        if !known {
+            return;
+        }
+        let mut news = smooth_core::agents::news(&was, &now);
+        news.retain(|a| a.phase.wanted(self.st.cfg.alerts.of(by)));
         let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
-        let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
-        let looking = !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app);
+        let app = self.st.program(&a).map_or(String::new(), |a| a.id.clone());
+        let looking = match a.within[..] {
+            [] => !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app),
+            _ => self.st.window(&a).is_some_and(|w| w.hwnd == self.st.active),
+        };
         if looking || self.quiet() {
             return;
         }
         let body = [views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.say(&a.title, &body);
         if let Some(t) = &mut self.st.toast {
-            (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
+            (t.note.app, t.note.aumid, t.to) = (by.name().into(), app, To::Thread(a.id));
         }
     }
     // New versions.
@@ -3372,7 +3413,7 @@ impl App {
             self.apps_at = None;
             self.refresh_apps();
         }
-        if was.alerts.agents != now.alerts.agents {
+        if Maker::ALL.iter().any(|m| was.alerts.of(*m) != now.alerts.of(*m)) {
             self.after(Tick::Agents, 0);
         }
         if was.ai != now.ai {

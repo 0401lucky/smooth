@@ -1,6 +1,6 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use crate::ask::{self, Audience, Outcome, Who};
-use smooth_core::agents::Agent;
+use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
 use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
@@ -111,8 +111,8 @@ pub enum Msg {
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
-    /// The threads of T3 Code, if they could be read.
-    Agents(Option<Vec<Agent>>),
+    /// The agents of a program, if they could be read, and the files that tell about them where they are not always the same.
+    Agents(Maker, Option<Vec<Agent>>, Vec<PathBuf>),
     /// The desktop picture of every screen, the accent colour of the main one, and blurred pictures for the glass.
     Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>),
     /// The wallpaper may have changed.
@@ -517,15 +517,20 @@ pub struct Found {
     pub claude: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
+    /// GitHub Copilot has been used on this PC.
+    pub copilot: bool,
     /// What came of asking Claude Code and Codex.
     pub asked: [Outcome; 2],
 }
 
-pub fn agents(link: &Link) {
+pub fn agents(link: &Link, by: Maker) {
     let link = link.clone();
     thread("agents", move || {
-        let rows = os::agents::root().and_then(|r| os::agents::read(&r));
-        link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
+        let (all, files) = match by {
+            Maker::T3 => (os::agents::root().and_then(|r| os::agents::read(&r)).map(|r| smooth_core::agents::agents(&r)), vec![]),
+            Maker::Copilot => os::copilot::root().map(|r| os::copilot::read(&r)).map_or((None, vec![]), |(all, files)| (Some(all), files)),
+        };
+        link.send(Msg::Agents(by, all, files));
     });
 }
 /// Tells the limits, and asks the programs themselves if what they left is old and somebody would see the answer.
@@ -581,7 +586,15 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
     t3.retain(|p| p.seen > newest - 86400);
     let orca = orca_file().map(|f| if cfg.orca { orca(f) } else { vec![] });
-    let mut found = Found { codex_since, t3: files.map(|_| t3.len()), orca: orca.as_ref().map(Vec::len), claude, own: vec![], asked: [Who::Claude, Who::Codex].map(|w| ask::known(w).1) };
+    let mut found = Found {
+        codex_since,
+        t3: files.map(|_| t3.len()),
+        orca: orca.as_ref().map(Vec::len),
+        claude,
+        own: vec![],
+        copilot: os::copilot::root().is_some(),
+        asked: [Who::Claude, Who::Codex].map(|w| ask::known(w).1),
+    };
     all.extend(t3);
     all.extend(orca.into_iter().flatten());
     for s in &cfg.sources {

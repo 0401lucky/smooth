@@ -1,7 +1,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use crate::ui::Badge;
 use smooth_compose::Bitmap;
-use smooth_core::agents::{Agent, Phase};
+use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::color::{Color, Contrast, Palette};
 use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{countdown, minutes, Date};
@@ -1286,14 +1286,26 @@ impl State {
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
-        self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
+        self.app_by(Maker::T3)
+    }
+    /// The app agents of this kind belong to. One that is a command in a terminal has none.
+    pub fn app_by(&self, by: Maker) -> Option<&os::apps::App> {
+        self.apps.iter().find(|a| a.name.starts_with(by.name()))
+    }
+    /// The window an agent works in, if it is known which processes run it: an app of its own, or the terminal.
+    pub fn window(&self, a: &Agent) -> Option<&os::wins::Win> {
+        a.within.iter().find_map(|p| self.wins.iter().find(|w| w.pid == *p))
+    }
+    /// The app that stands for an agent.
+    pub fn program(&self, a: &Agent) -> Option<&os::apps::App> {
+        self.app_by(a.by).or_else(|| self.app(self.owner.get(&self.window(a)?.hwnd)?))
     }
     /// The agents that wait for the user, or else those at work, if that is of interest.
     pub fn busy_agents(&self) -> Vec<&Agent> {
         let all = || self.agents.iter().flatten();
         let waiting: Vec<_> = all().filter(|a| a.phase.waits()).collect();
-        if waiting.is_empty() && self.cfg.alerts.agents == Agents::All {
-            all().filter(|a| a.phase == Phase::Working).collect()
+        if waiting.is_empty() {
+            all().filter(|a| a.phase == Phase::Working && self.cfg.alerts.of(a.by) == Agents::All).collect()
         } else {
             waiting
         }
@@ -1314,7 +1326,11 @@ impl State {
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        let here = |a: &Agent| match a.within[..] {
+            [] => !t.windows.is_empty() && self.app_by(a.by).is_some_and(|p| p.id == t.id),
+            _ => self.window(a).is_some_and(|w| t.windows.contains(&w.hwnd)),
+        };
+        t.windows.iter().any(|w| self.attention.contains(w)) || self.agents.iter().flatten().any(|a| a.phase.waits() && here(a))
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {

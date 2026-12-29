@@ -1064,6 +1064,14 @@ fn alerts(l: &mut List) {
         if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
         picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
     );
+    if st.found.copilot || cfg.alerts.copilot != Agents::Off {
+        l.section("GitHub Copilot");
+        l.pick(
+            tr("Agents"),
+            tr("The pill tells, a click opens its window"),
+            picks!(cfg.alerts.copilot, alerts.copilot; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
+        );
+    }
     l.section(tr("From other programs"));
     for id in &cfg.alerts.muted {
         let k = id.clone();

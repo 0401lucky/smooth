@@ -82,6 +82,22 @@ fn releases() {
 }
 
 #[test]
+fn copilot_sessions() {
+    feed(
+        &[
+            r#"{"type":"assistant.message","data":{"content":"x","toolRequests":[{"name":"view"}]},"id":"a","agentId":"b"}"#,
+            r#"{"type":"tool.execution_start","data":{"toolCallId":"q","toolName":"ask_user"},"id":"c"}"#,
+        ],
+        |t| {
+            let mut s = copilot::Session::new(true);
+            t.lines().for_each(|l| s.read(l));
+            let _ = (s.phase(true), s.phase(false));
+        },
+    );
+    feed(&["name: |-\n  Dark theme\ncwd: C:\\notes\nrepository: 'me/notes'", "name: \"a\\n\"\ncwd: '"], |t| drop(copilot::about(t)));
+}
+
+#[test]
 fn plan_limits() {
     let look = |p: usage::Plan| {
         for w in &p.windows {

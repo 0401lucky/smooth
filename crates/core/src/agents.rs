@@ -1,6 +1,23 @@
-//! What the agents of T3 Code are doing, worked out from its own records.
+//! What agents are doing. Those of T3 Code are worked out from its own records here, those of GitHub Copilot in `copilot`.
 use crate::config::Agents;
 use serde_json::Value;
+
+/// The program an agent works in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Maker {
+    #[default]
+    T3,
+    Copilot,
+}
+impl Maker {
+    pub const ALL: [Maker; 2] = [Maker::T3, Maker::Copilot];
+    pub fn name(self) -> &'static str {
+        match self {
+            Maker::T3 => "T3 Code",
+            Maker::Copilot => "GitHub Copilot",
+        }
+    }
+}
 
 /// One thread the way T3 Code keeps it. What does not apply is empty.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -54,6 +71,9 @@ pub struct Agent {
     pub project: String,
     pub run: String,
     pub phase: Phase,
+    pub by: Maker,
+    /// The process that runs it and those that started that one, the nearest first, if they are known.
+    pub within: Vec<u32>,
 }
 
 /// The same rules T3 Code itself goes by.
@@ -82,8 +102,8 @@ fn phase(r: &Row) -> Phase {
 
 /// The threads the user has started. When a helper of one of them waits, the thread does.
 pub fn agents(rows: &[Row]) -> Vec<Agent> {
-    let mut out: Vec<Agent> =
-        rows.iter().filter(|r| r.parent.is_empty()).map(|r| Agent { id: r.id.clone(), title: r.title.trim().into(), project: r.project.clone(), run: r.run.clone(), phase: phase(r) }).collect();
+    let agent = |r: &Row| Agent { id: r.id.clone(), title: r.title.trim().into(), project: r.project.clone(), run: r.run.clone(), phase: phase(r), by: Maker::T3, within: vec![] };
+    let mut out: Vec<Agent> = rows.iter().filter(|r| r.parent.is_empty()).map(agent).collect();
     for r in rows.iter().filter(|r| !r.parent.is_empty()) {
         let asks = phase(r);
         if !asks.waits() {

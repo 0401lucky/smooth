@@ -8,6 +8,7 @@ pub mod ask;
 pub mod audio;
 pub mod badges;
 pub mod clipboard;
+pub mod copilot;
 mod counters;
 pub mod desks;
 pub mod downloads;

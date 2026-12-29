@@ -1,4 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
+use crate::agents::Maker;
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::stash::Stash;
@@ -80,7 +81,7 @@ choice!(
     Detail { Rings, Apart, Numbers, Marks, Names }
 );
 choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
+    /// Which news of the agents in a program the pill tells: none, only when one cannot go on alone, or also when one is done.
     Agents { Off, Needed, All }
 );
 choice!(
@@ -958,7 +959,10 @@ pub struct Alerts {
     /// Also over a video or a game.
     pub over_full: bool,
     pub seconds: u32,
+    /// Those of T3 Code.
     pub agents: Agents,
+    /// The sessions of GitHub Copilot.
+    pub copilot: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     /// So do files that were downloaded.
@@ -1188,6 +1192,17 @@ impl Default for SearchCfg {
         }
     }
 }
+impl Alerts {
+    pub fn of(&self, by: Maker) -> Agents {
+        match by {
+            Maker::T3 => self.agents,
+            Maker::Copilot => self.copilot,
+        }
+    }
+    pub fn any_agents(&self) -> bool {
+        Maker::ALL.iter().any(|m| self.of(*m) != Agents::Off)
+    }
+}
 impl Default for Alerts {
     fn default() -> Self {
         Self {
@@ -1202,6 +1217,7 @@ impl Default for Alerts {
             over_full: false,
             seconds: 6,
             agents: Agents::Off,
+            copilot: Agents::Off,
             shots: true,
             downloads: false,
             muted: vec![],
