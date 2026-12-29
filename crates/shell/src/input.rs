@@ -1590,12 +1590,14 @@ impl App {
                     let stacked: Vec<isize> = self.st.wins.iter().map(|w| w.hwnd).collect();
                     self.switch_all = smooth_core::tasks::by_use(&stacked, &self.recent);
                     self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
+                    let minimized = self.st.switch.first().is_some_and(|h| wins::minimized(*h));
+                    self.st.selected = smooth_core::tasks::begin(&self.st.switch, &self.recent, minimized, back);
                     self.st.drafts.remove(&Field::Filter);
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
+                } else {
+                    self.choose(if back { -1 } else { 1 });
                 }
-                self.choose(if back { -1 } else { 1 });
             }
             Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),

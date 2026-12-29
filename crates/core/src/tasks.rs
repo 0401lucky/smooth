@@ -94,6 +94,19 @@ pub fn by_use(windows: &[isize], recent: &[isize]) -> Vec<isize> {
     out
 }
 
+/// Which of the windows of `by_use` Alt+Tab begins with: the one that was in use before this one. The last one itself
+/// if it is not what is in front, because it was minimized or something without a place in the list is there, such as
+/// the desktop.
+pub fn begin(windows: &[isize], recent: &[isize], minimized: bool, back: bool) -> usize {
+    let n = windows.len().max(1);
+    let away = minimized || windows.first() != recent.first();
+    match (back, away) {
+        (true, _) => n - 1,
+        (false, true) => 0,
+        (false, false) => 1 % n,
+    }
+}
+
 /// Take window `gone` out of a list in which number `chosen` is selected. Returns the number that is selected now: the
 /// same window as before, or else the one that takes its place.
 pub fn leave(list: &mut Vec<isize>, chosen: usize, gone: isize) -> usize {
@@ -310,6 +323,16 @@ pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -
 mod tests {
     use super::*;
 
+    #[test]
+    fn alt_tab_goes_back_to_a_window_that_is_out_of_sight() {
+        let windows = [1, 2, 3];
+        let first = |recent: &[isize], minimized| windows[begin(&windows, recent, minimized, false)];
+        assert_eq!(first(&[1, 2, 3], false), 2, "the one before");
+        assert_eq!(first(&[1, 2, 3], true), 1, "it was minimized, and nothing else is in front");
+        assert_eq!(first(&[9, 1, 2, 3], false), 1, "the desktop is in front");
+        assert_eq!(windows[begin(&windows, &[1], false, true)], 3, "backwards");
+        assert_eq!((begin(&[1], &[1], false, false), begin(&[], &[], false, false)), (0, 0));
+    }
     #[test]
     fn closing_a_window_keeps_the_choice() {
         let left = |chosen, gone| {
