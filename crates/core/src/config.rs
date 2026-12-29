@@ -144,13 +144,27 @@ pub enum Tile {
     Screenshot,
     ColourPicker,
     NightLight,
+    DarkMode,
     Cast,
     Accessibility,
 }
 
 impl Tile {
-    pub const ALL: &'static [Tile] =
-        &[Tile::Network, Tile::Bluetooth, Tile::Sound, Tile::Power, Tile::Quiet, Tile::Focus, Tile::Theme, Tile::Screenshot, Tile::ColourPicker, Tile::NightLight, Tile::Cast, Tile::Accessibility];
+    pub const ALL: &'static [Tile] = &[
+        Tile::Network,
+        Tile::Bluetooth,
+        Tile::Sound,
+        Tile::Power,
+        Tile::Quiet,
+        Tile::Focus,
+        Tile::Theme,
+        Tile::Screenshot,
+        Tile::ColourPicker,
+        Tile::NightLight,
+        Tile::DarkMode,
+        Tile::Cast,
+        Tile::Accessibility,
+    ];
     /// The wide ones come first, and also say how things stand.
     pub fn wide(self) -> bool {
         matches!(self, Tile::Network | Tile::Bluetooth | Tile::Sound | Tile::Power)

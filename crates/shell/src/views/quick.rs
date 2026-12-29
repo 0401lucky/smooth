@@ -94,6 +94,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Screenshot => (g::PICTURE, tr("Screenshot")),
         Tile::ColourPicker => (g::PICKER, tr("Colour picker")),
         Tile::NightLight => (g::NIGHT, tr("Night light")),
+        Tile::DarkMode => (g::CONTRAST, tr("Dark mode")),
         Tile::Cast => (g::CAST, tr("Cast")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
     }
@@ -106,6 +107,7 @@ fn page(t: Tile) -> Act {
         Tile::Sound => "ms-settings:sound",
         Tile::Power => "ms-settings:powersleep",
         Tile::NightLight => "ms-settings:nightlight",
+        Tile::DarkMode => "ms-settings:personalization-colors",
         Tile::Accessibility => "ms-settings:easeofaccess",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
@@ -225,10 +227,12 @@ fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<boo
     let lit = on == Some(true);
     ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
     ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
-    let q = rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0);
+    let name = rect(r.x + 2.0, r.bottom() - 25.0, r.w - 4.0, 16.0);
     // The same name as in the settings, or a shorter one where a language has no room for it.
-    let short = if label == tr("Do not disturb") && ui.p.measure(label, 10.8, 400) > q.w { tr("Quiet") } else { label };
-    ui.center(short, q, 10.8, 400, if lit { c.on_accent } else { c.dim });
+    let short = if label == tr("Do not disturb") && ui.p.measure(label, 10.8, 400) > name.w { tr("Quiet") } else { label };
+    // Some languages need a little more room.
+    let size = (10.8 * name.w / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
+    ui.center(short, name, size, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
     s.alt = page(t);
     if let Some(v) = on {
@@ -301,6 +305,7 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
         Tile::ColourPicker => (None, Act::ColorPicker),
         Tile::NightLight => (st.night, st.night.map_or(page(t), |on| Act::Night(!on))),
+        Tile::DarkMode => (Some(st.all_dark), Act::AllDark(!st.all_dark)),
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
         Tile::Accessibility => (None, page(t)),
         _ => return,

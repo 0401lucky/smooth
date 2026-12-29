@@ -948,6 +948,10 @@ impl App {
                 if what == 0x14 {
                     self.wallpaper();
                 }
+                let dark = util::all_dark();
+                if std::mem::replace(&mut self.st.all_dark, dark) != dark {
+                    self.dirty |= topic::POWER;
+                }
                 let look = util::system_look();
                 if look != self.st.look {
                     self.st.look = look;
@@ -2055,6 +2059,7 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
+                        self.st.all_dark = util::all_dark();
                         // Until it is written down, our own change is the newer one.
                         if !self.waiting(Tick::Night) {
                             self.st.night = os::night::get();

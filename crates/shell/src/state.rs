@@ -225,6 +225,8 @@ pub enum Act {
     RefreshWifi,
     Bluetooth(bool),
     Night(bool),
+    /// Windows and the apps, not our own theme.
+    AllDark(bool),
     /// Connect a paired device, or let it go.
     Device(windows::core::GUID, bool),
     Connect(String, bool),
@@ -415,6 +417,8 @@ pub struct State {
     pub can_hibernate: bool,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
+    /// Whether Windows and the apps are dark.
+    pub all_dark: bool,
     /// Whether night light is on, if we can tell.
     pub night: Option<bool>,
     pub plans: Vec<os::power::Plan>,
@@ -563,6 +567,7 @@ impl State {
             can_hibernate: false,
             screens: vec![],
             mode: None,
+            all_dark: false,
             night: None,
             plans: vec![],
             in_use: Default::default(),
