@@ -2165,6 +2165,11 @@ impl App {
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.recent.retain(|h| wins::exists(*h));
+        for h in self.switch_all.clone() {
+            if !self.st.wins.iter().any(|w| w.hwnd == h) {
+                self.unlist(h);
+            }
+        }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {

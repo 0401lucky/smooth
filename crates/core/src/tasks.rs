@@ -94,6 +94,14 @@ pub fn by_use(windows: &[isize], recent: &[isize]) -> Vec<isize> {
     out
 }
 
+/// Take window `gone` out of a list in which number `chosen` is selected. Returns the number that is selected now: the
+/// same window as before, or else the one that takes its place.
+pub fn leave(list: &mut Vec<isize>, chosen: usize, gone: isize) -> usize {
+    let before = list.iter().position(|w| *w == gone).is_some_and(|i| i < chosen);
+    list.retain(|w| *w != gone);
+    (chosen - before as usize).min(list.len().saturating_sub(1))
+}
+
 /// What is left of `tasks` for a screen that shows only its own windows. `pins`: whether pinned apps stay without one.
 pub fn only(tasks: &[Task], pins: bool, here: impl Fn(isize) -> bool) -> Vec<Task> {
     let own = tasks.iter().map(|t| Task { id: t.id.clone(), windows: t.windows.iter().copied().filter(|w| here(*w)).collect(), pinned: t.pinned });
@@ -302,6 +310,18 @@ pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -
 mod tests {
     use super::*;
 
+    #[test]
+    fn closing_a_window_keeps_the_choice() {
+        let left = |chosen, gone| {
+            let mut v = vec![1, 2, 3, 4];
+            let n = leave(&mut v, chosen, gone);
+            v[n]
+        };
+        assert_eq!((left(2, 1), left(2, 4)), (3, 3), "another one: still the same window");
+        assert_eq!((left(1, 2), left(3, 4)), (3, 3), "itself: the next one, or at the end the one before");
+        assert_eq!(left(2, 9), 3, "one that is not there");
+        assert_eq!(leave(&mut vec![1], 0, 1), 0);
+    }
     #[test]
     fn one_click_can_replace_an_app_menu_but_not_reopen_it() {
         let discord = Some("discord");
