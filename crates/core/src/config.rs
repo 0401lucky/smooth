@@ -292,6 +292,8 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    /// The edge lights up under the pointer that calls the bar.
+    pub edge_glow: bool,
     /// A thin line stays at the edge while the bar is hidden.
     pub line: bool,
     /// Only while the bar never hides.
@@ -694,6 +696,7 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            edge_glow: true,
             line: false,
             reserve_space: true,
             distance: 8.0,
