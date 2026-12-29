@@ -97,6 +97,35 @@ impl Shared {
             self.widths.borrow_mut().clear();
         }
     }
+    /// The typefaces there are, by the names they have in the language of the texts. Those made of signs are left out, since
+    /// nobody could read anything in them.
+    pub fn families(&self) -> Vec<String> {
+        let name = |c: &IDWriteFontCollection, i: u32| -> Result<Option<String>> {
+            unsafe {
+                let f = c.GetFontFamily(i)?;
+                if f.GetFont(0)?.IsSymbolFont().as_bool() {
+                    return Ok(None);
+                }
+                let names = f.GetFamilyNames()?;
+                let (mut at, mut ok) = (0, BOOL(0));
+                for l in [&*self.locale.borrow(), h!("en-us")] {
+                    if !ok.as_bool() {
+                        names.FindLocaleName(l, &mut at, &mut ok)?;
+                    }
+                }
+                let at = if ok.as_bool() { at } else { 0 };
+                let mut text = vec![0; names.GetStringLength(at)? as usize + 1];
+                names.GetString(at, &mut text)?;
+                Ok(Some(String::from_utf16_lossy(&text[..text.len() - 1])))
+            }
+        };
+        let mut c = None;
+        let count = unsafe { self.dwrite.GetSystemFontCollection(&mut c, true).ok().and(c.as_ref()).map_or(0, |c| c.GetFontFamilyCount()) };
+        let mut all: Vec<String> = c.iter().flat_map(|c| (0..count).filter_map(|i| name(c, i).ok().flatten())).collect();
+        all.sort_by_cached_key(|n| n.to_lowercase());
+        all.dedup();
+        all
+    }
     pub fn has_family(&self, name: &str) -> bool {
         unsafe {
             let mut c = None;
@@ -322,6 +351,20 @@ impl<'a> Painter<'a> {
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
+    /// Closed outlines filled with a colour. One inside of another is a hole.
+    pub fn contours(&self, all: &[Vec<(f32, f32)>], col: Color) {
+        let g = self.path(|s| unsafe {
+            for o in all {
+                let Some((first, rest)) = o.split_first() else { continue };
+                s.BeginFigure(v2(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+                rest.iter().for_each(|p| s.AddLine(v2(p.0, p.1)));
+                s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
     #[allow(clippy::too_many_arguments)]

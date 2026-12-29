@@ -45,7 +45,7 @@ fn group(st: &mut State, list: &[(&str, &str)]) {
 }
 
 fn rows(st: &State, monitor: isize, menu: Menu) -> Vec<Item> {
-    items(st, monitor, &menu).into_iter().flatten().collect()
+    items(st, Ctx { monitor, ..crate::ui::tests::screen(1080.0) }, &menu).into_iter().flatten().collect()
 }
 
 fn normal(menu: &[Item]) -> Option<(&str, &str)> {
@@ -185,9 +185,9 @@ fn a_full_running_task_menu_still_reaches_its_last_action_on_a_scaled_screen() {
     let menu = Menu::App(pin.into());
     let small = Ctx { apps: 1, monitor: 1, w: 640., h: 360. }; // 1280 x 720 at 200%
     let large = Ctx { w: 1920., h: 1080., ..small };
-    let old_height = heights(large, &menu, &items(&st, 1, &menu)).1;
+    let old_height = heights(large, &menu, &items(&st, small, &menu)).1;
     app(&mut st, "Sample", "Sample", exe, true);
-    let entries = items(&st, 1, &menu);
+    let entries = items(&st, small, &menu);
     assert_eq!(entries.iter().flatten().count(), 10, "launch, location, all windows, pin and both close actions");
     let (row, h) = heights(small, &menu, &entries);
     assert!((22.0..ROW).contains(&row));
@@ -198,6 +198,27 @@ fn a_full_running_task_menu_still_reaches_its_last_action_on_a_scaled_screen() {
         assert!(r.x >= layout::MARGIN && r.right() <= small.w - layout::MARGIN && r.y >= layout::MARGIN && r.bottom() <= small.h - layout::MARGIN + 0.01);
     }
     assert_eq!(heights(large, &menu, &entries), (ROW, old_height + ROW));
+}
+
+#[test]
+fn app_jumps_keep_both_launch_actions_in_reach_and_overlong_menus_scroll() {
+    let mut st = state();
+    let exe = r"C:\Apps\Browser\chrome.exe";
+    app(&mut st, "Chrome", "Google Chrome", exe, true);
+    window(&mut st, "Chrome", "Chrome", exe, 1);
+    st.jumps = vec![jumps::Group { title: "Recent".into(), jumps: (0..12).map(|n| jumps::Jump { label: format!("Folder {n}"), exe: exe.into(), args: String::new() }).collect() }];
+    let m = Menu::App("Chrome".into());
+    let small = Ctx { apps: 1, monitor: 1, w: 640.0, h: 240.0 };
+    let entries = items(&st, small, &m);
+    let rows: Vec<_> = entries.iter().flatten().collect();
+    assert!(matches!(&rows[0].act, Act::Launch(id) if id == "Chrome"));
+    assert!(matches!(&rows[1].act, Act::NewWindow(id) if id == "Chrome"));
+    assert!(rows.iter().any(|i| matches!(i.act, Act::Jump(_, _))));
+    assert!(matches!(&rows.last().unwrap().act, Act::CloseApp(id) if id == "Chrome"));
+    assert!(scrolls(small, &m, &entries));
+    let (row, h) = heights(small, &m, &entries);
+    assert_eq!(row, ROW);
+    assert!(h <= small.h - 2.0 * crate::layout::MARGIN && h < height(&entries, row));
 }
 
 // The language list shares the menu renderer with running applications. A blank marker is

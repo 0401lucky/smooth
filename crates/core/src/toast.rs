@@ -99,17 +99,41 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
-/// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
-/// for the program that sent it.
-pub fn link(xml: &str) -> Option<String> {
-    let rest = &xml[xml.find("<toast")? + 6..];
-    let tag = &rest[..end_of_tag(rest)?];
-    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
-        return None;
-    }
-    attr(tag, "launch").filter(|l| is_link(l))
+/// Whether it waits for an answer, as a call, an alarm and a reminder do. That takes its buttons.
+pub fn asks(xml: &str) -> bool {
+    head(xml).and_then(|t| attr(t, "scenario")).is_some_and(|s| ["alarm", "reminder", "incomingCall"].iter().any(|a| s.eq_ignore_ascii_case(a)))
 }
-/// The same for a sender that says it only in the group of its notifications: the desktop app of Claude keeps
+/// What the first tag says about all of it.
+fn head(xml: &str) -> Option<&str> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
+}
+
+/// What a click on a notification does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Click {
+    /// It opens an address.
+    Open(String),
+    /// The program that sent it gets these words back, and only that one knows what they mean.
+    Tell(String),
+}
+/// What a click on it does, if it says so.
+pub fn click(xml: &str) -> Option<Click> {
+    let tag = head(xml)?;
+    let words = attr(tag, "launch").filter(|w| !w.is_empty())?;
+    match attr(tag, "activationType").unwrap_or_default().to_ascii_lowercase().as_str() {
+        "protocol" => is_link(&words).then_some(Click::Open(words)),
+        "" | "foreground" | "background" => Some(Click::Tell(words)),
+        _ => None,
+    }
+}
+/// The class that an app of a package names for such words, in the manifest of the package.
+pub fn listener(manifest: &str, app: &str) -> Option<String> {
+    let of = |s: &str, name| attr(&s[..end_of_tag(s)?], name);
+    let own = manifest.split("<Application").skip(1).find(|a| of(a, "Id").is_some_and(|id| id == app))?;
+    of(&own[own.find("ToastNotificationActivation")?..], "ToastActivatorCLSID")
+}
+/// An address for a sender that says it only in the group of its notifications: the desktop app of Claude keeps
 /// those of one session together, and has an address for every session.
 pub fn session(aumid: &str, group: &str) -> Option<String> {
     let id = group.strip_prefix("session-").filter(|_| aumid.starts_with("Claude_"))?;
@@ -123,6 +147,39 @@ fn is_link(s: &str) -> bool {
     // One letter is a drive.
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+}
+
+/// Those of one sender together, as places in the list, which has the newest first. Whoever sent something last comes first.
+pub fn groups<K: PartialEq>(from: &[K]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    for (i, k) in from.iter().enumerate() {
+        match out.iter_mut().find(|g| from[g[0]] == *k) {
+            Some(g) => g.push(i),
+            None => out.push(vec![i]),
+        }
+    }
+    out
+}
+
+/// Who sent all these: the one with the most first, and three at the most.
+pub fn callers(from: &[&str]) -> String {
+    let mut all = groups(from);
+    all.sort_by_key(|g| std::cmp::Reverse(g.len()));
+    let name = |g: &Vec<usize>| if g.len() > 1 { format!("{} {}", from[g[0]], g.len()) } else { from[g[0]].to_string() };
+    all.iter().take(3).map(name).collect::<Vec<_>>().join(" · ")
+}
+
+/// What to write on the badge of an app: its number, or nothing for a sign that only wants to be noticed. `None`: no badge.
+pub fn badge(xml: &str) -> Option<String> {
+    let rest = &xml[xml.find("<badge")? + 6..];
+    let v = attr(&rest[..end_of_tag(rest)?], "value")?;
+    match v.trim().parse::<u32>() {
+        Ok(0) => None,
+        Ok(n) if n > 99 => Some("99+".into()),
+        Ok(n) => Some(n.to_string()),
+        // The others tell how the app is doing, such as `available` or `playing`.
+        Err(_) => ["activity", "alarm", "alert", "attention", "error", "newMessage"].contains(&v.trim()).then(String::new),
+    }
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -193,6 +250,34 @@ fn decode(s: &str) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn names_those_who_wrote_the_most() {
+        assert_eq!(callers(&["Chat", "Mail", "Mail", "Shop", "News", "Mail"]), "Mail 3 · Chat · Shop");
+        assert_eq!(callers(&[]), "");
+    }
+    #[test]
+    fn puts_those_of_one_sender_together() {
+        assert_eq!(groups(&["mail", "build", "mail", "build", "build", "clock"]), [vec![0, 2], vec![1, 3, 4], vec![5]]);
+        assert!(groups::<&str>(&[]).is_empty());
+    }
+    #[test]
+    fn knows_what_waits_for_an_answer() {
+        for x in ["<toast scenario='alarm'>", r#"<toast launch="a>b" scenario="incomingCall"><visual/></toast>"#, "<toast scenario = 'Reminder'/>"] {
+            assert!(asks(x), "{x}");
+        }
+        for x in ["", "<toast", "<toast>", "<toast scenario='default'>", "<toast scenario='urgent'>", "<toasts scenario='alarm'>", "<toast><text scenario='alarm'/></toast>"] {
+            assert!(!asks(x), "{x}");
+        }
+    }
+    #[test]
+    fn badges() {
+        for (xml, text) in [(r#"<badge value="7"/>"#, "7"), (r#"<?xml version="1.0"?><badge version='1' value='250' />"#, "99+"), (r#"<badge value="newMessage"/>"#, "")] {
+            assert_eq!(badge(xml).as_deref(), Some(text));
+        }
+        for none in [r#"<badge value="0"/>"#, r#"<badge value="none"/>"#, r#"<badge value="available"/>"#, "<badge/>", "<badge", "", r#"<toast value="3"/>"#] {
+            assert_eq!(badge(none), None, "{none}");
+        }
+    }
+    #[test]
     fn reads_the_words() {
         let xml = &r#"<toast launch="a>b"><visual><binding template="ToastGeneric"><text hint-maxLines="1"> Ola &amp; Jan </text><text/><text></text>
             <image src="x"/><group><subgroup><text id='2' lang="a>b">1 &lt; 2 &#380;&#x142;&nbsp;</text></subgroup></group><text><![CDATA[a & b]]></text><text>c{end}d</text></binding></visual>
@@ -249,18 +334,17 @@ mod tests {
     }
     #[test]
     fn finds_where_a_click_leads() {
-        let to = |l: &str| Some(l.to_string());
-        assert_eq!(link(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
-        assert_eq!(link("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
+        let to = |l: &str| Some(Click::Open(l.to_string()));
+        assert_eq!(click(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
+        assert_eq!(click("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
         for x in [
             "",
             "<toast",
             "<toast>",
             "<toasts activationType=\"protocol\" launch=\"a-b:c\"/>",
-            // Only the program itself knows what this means.
-            r#"<toast launch="ms-settings:printers"/>"#,
-            r#"<toast activationType="foreground" launch="ms-settings:printers"/>"#,
             r#"<toast activationType="protocol"/>"#,
+            r#"<toast activationType="foreground" launch=""/>"#,
+            r#"<toast activationType="system" launch="dismiss"/>"#,
             // A button leads somewhere else than the notification.
             r#"<toast><actions><action activationType="protocol" launch="ms-settings:printers"/></actions></toast>"#,
             // Nothing that would start a program or open a file.
@@ -273,8 +357,22 @@ mod tests {
             r#"<toast activationType="protocol" launch=" ms-settings:printers"/>"#,
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
-            assert_eq!(link(x), None, "{x}");
+            assert_eq!(click(x), None, "{x}");
         }
+        // Only the program itself knows what this means.
+        let tell = |l: &str| Some(Click::Tell(l.to_string()));
+        assert_eq!(click(r#"<toast launch="ms-settings:printers"/>"#), tell("ms-settings:printers"));
+        assert_eq!(click(r#"<toast activationType="Foreground" launch="action=open&amp;chat=7"/>"#), tell("action=open&chat=7"));
+    }
+    #[test]
+    fn finds_who_hears_a_click() {
+        let m = r#"<Package><Applications><Application Id="Other" Executable="o.exe"><uap:VisualElements/></Application>
+            <Application Id="App" Executable="a.exe"><Extensions><desktop:Extension Category="windows.toastNotificationActivation">
+            <desktop:ToastNotificationActivation ToastActivatorCLSID="849d5497-0c74-4be8-a4e0-6f1b2a4f2c11"/></desktop:Extension></Extensions></Application></Applications></Package>"#;
+        assert_eq!(listener(m, "App").as_deref(), Some("849d5497-0c74-4be8-a4e0-6f1b2a4f2c11"));
+        assert_eq!(listener(m, "Third"), None);
+        assert_eq!(listener("<Application Id=\"App\"/>", "App"), None);
+        assert_eq!(listener("<Application Id=", "App"), None);
     }
     #[test]
     fn leads_to_the_session() {

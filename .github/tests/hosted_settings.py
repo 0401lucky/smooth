@@ -54,6 +54,12 @@ def run():
             for conf in (exported, imported):
                 if conf['general']['language'] != 'en' or conf['ai']['t3'] or conf['feeds']['clipboard']:
                     raise ValueError('Synthetic language or privacy settings changed')
+                if conf['look']['shadows'] != 35:
+                    raise ValueError('Appearance slider value did not survive export or import')
+                if (any(conf['ai'][k] for k in ('wsl','claude','claude_code','codex','ask_claude','ask_codex','orca'))
+                        or conf['pill']['lyrics'] or conf['search']['everything']
+                        or any(conf['alerts'][k] != 'off' for k in ('copilot','opencode'))):
+                    raise ValueError('A source not enabled in the fixture was activated')
         finally:
             try:
                 if proc.poll() is None:

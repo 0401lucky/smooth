@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::time::Duration;
 
 /// Files that were there but could be neither read nor moved out of the way.
 static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
@@ -65,7 +66,7 @@ fn keep_before_save(path: &Path) {
 /// The text of a file, or `None` if there is no such file. Recovery for stored data, not for live settings.
 pub fn read(path: &Path) -> Option<String> {
     for wait in [0, 50, 150, 400, 900] {
-        std::thread::sleep(std::time::Duration::from_millis(wait));
+        std::thread::sleep(Duration::from_millis(wait));
         match std::fs::read(path) {
             Ok(b) => {
                 if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
@@ -185,6 +186,9 @@ pub fn tidy(dir: &Path) {
     }
 }
 
+/// Weak so the emergency path cannot keep an obsolete writer alive. The shell owns one writer.
+static WRITER: Mutex<Weak<Mailbox>> = Mutex::new(Weak::new());
+
 /// Saves are whole snapshots of app-owned files. Retain only the latest pending snapshot per file:
 /// editing a slider while the disk is slow must not create a queue of obsolete copies.
 pub struct Writer {
@@ -240,6 +244,7 @@ impl Writer {
                 }
             })
             .ok();
+        *WRITER.lock().unwrap() = Arc::downgrade(&queue);
         Writer { queue, worker }
     }
     pub fn write(&self, path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
@@ -290,6 +295,22 @@ impl Drop for Writer {
         }
     }
 }
+/// Best effort on a fatal exit. Do not deadlock on a lock held by the panicking
+/// thread, and do not leave Explorer waiting if the disk is gone. Normal finish()
+/// is a stronger, lossless barrier used before an orderly restart, update or exit.
+pub fn finish_writing() {
+    let writer = WRITER.try_lock().ok().and_then(|slot| slot.upgrade());
+    if let Some(queue) = writer {
+        finish_within(&queue, Duration::from_secs(10));
+    }
+}
+fn finish_within(queue: &Mailbox, timeout: Duration) {
+    let Ok(mut state) = queue.state.try_lock() else { return };
+    state.flushes += 1;
+    let (mut state, _) = queue.changed.wait_timeout_while(state, timeout, |s| s.active || !s.todo.is_empty()).unwrap_or_else(|p| p.into_inner());
+    state.flushes -= 1;
+    queue.changed.notify_all();
+}
 
 /// A timer that outlives a restart of the program.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -304,9 +325,12 @@ pub struct KeptTimer {
     pub focus: bool,
 }
 impl KeptTimer {
-    /// Milliseconds left now, if it still runs.
+    /// Milliseconds left now, if it still runs, or passed for one that counts up.
     pub fn now(&self, utc: i64) -> Option<i64> {
         let gone = if self.paused { 0 } else { (utc - self.at).max(0) * 1000 };
+        if self.total == 0 && self.at > 0 {
+            return Some(self.left + gone);
+        }
         Some(self.left - gone).filter(|l| self.total > 0 && *l > 0)
     }
 }
@@ -340,6 +364,14 @@ impl ScreenTime {
     pub fn total(&self, day: Date) -> i64 {
         self.days.get(&day.key()).map_or(0, |d| d.values().sum())
     }
+    /// All apps, those of the last day first, and of each day the most used.
+    pub fn lately(&self) -> impl Iterator<Item = &str> {
+        self.days.values().rev().flat_map(|day| {
+            let mut v: Vec<_> = day.iter().collect();
+            v.sort_by_key(|a| std::cmp::Reverse(a.1));
+            v.into_iter().map(|a| a.0.as_str())
+        })
+    }
     pub fn top(&self, day: Date, n: usize) -> Vec<(String, i64)> {
         let mut v: Vec<_> = self.days.get(&day.key()).into_iter().flatten().map(|(a, s)| (a.clone(), *s)).collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -348,10 +380,14 @@ impl ScreenTime {
     }
 }
 
+mod claude;
+pub use claude::{claude_file, claude_files, forget_claude, read_claude, write_claude};
+
 /// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
 pub fn forget(dir: &Path) {
-    for f in ["claude.json", "crash.txt", "timer.json"] {
-        let _ = std::fs::remove_file(dir.join(f));
+    forget_claude(dir);
+    for f in ["crash.txt", "timer.json"].map(|f| dir.join(f)) {
+        let _ = std::fs::remove_file(f);
     }
     // Only this fork's update history belongs to the installed copy.
     let _ = std::fs::remove_file(dir.join(crate::release::memory_name()));
@@ -445,19 +481,54 @@ mod tests {
     }
 
     #[test]
+    fn emergency_flush_is_bounded_without_discarding_or_wedging_the_normal_queue() {
+        let mailbox = Mailbox::default();
+        {
+            let mut state = mailbox.state.lock().unwrap();
+            state.active = true;
+            finish_within(&mailbox, Duration::from_millis(20)); // held by this very thread
+            assert_eq!(state.flushes, 0);
+        }
+        let now = std::time::Instant::now();
+        finish_within(&mailbox, Duration::from_millis(20)); // a stalled worker
+        assert!(now.elapsed() < Duration::from_secs(5));
+        let mut state = mailbox.state.lock().unwrap();
+        assert_eq!(state.flushes, 0);
+        state.active = false;
+        drop(state);
+        let dir = std::env::temp_dir().join(format!("smooth-panic-barrier-{}", std::process::id()));
+        let target = dir.join("settings");
+        let w = Writer::new(|_| {});
+        w.write(target.clone(), b"synthetic last snapshot".to_vec()).unwrap();
+        // If the worker happens to be taking the lock on this tick, retry like a later normal flush.
+        for _ in 0..100 {
+            finish_within(&w.queue, Duration::from_millis(200));
+            if target.exists() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        assert_eq!(std::fs::read(&target).unwrap(), b"synthetic last snapshot");
+        drop(w);
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
     fn a_timer_goes_on() {
         let t = KeptTimer { total: 600, left: 90_000, at: 1000, paused: false, focus: true };
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
+        assert_eq!(KeptTimer { total: 0, ..t }.now(1002), Some(92_000), "a stopwatch has gone on");
     }
     #[test]
     fn forgets_only_what_is_not_the_users() {
         let dir = std::env::temp_dir().join(format!("smooth-forget-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("calendars")).unwrap();
-        for f in ["claude.json", "crash.txt", "timer.json", "calendars/a.ics", "config.toml", "todos.json"] {
+        for f in ["claude.json", "claude-work.json", "crash.txt", "timer.json", "calendars/a.ics", "config.toml", "todos.json"] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
+        std::fs::write(dir.join("claude.json"), r#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":5000}}}"#).unwrap();
         let ours = dir.join(crate::release::memory_name());
         let upstream = dir.join("update.json");
         std::fs::write(&ours, b"{\"ran\":\"0.5.1\"}").unwrap();
@@ -468,10 +539,30 @@ mod tests {
         assert!(!ours.exists(), "the fork's update history must be removed");
         let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
         left.sort();
-        assert_eq!(left, ["config.toml", "todos.json", "update.json"]);
+        assert_eq!(left, ["claude-work.json", "config.toml", "todos.json", "update.json"]);
         left.iter().for_each(|f| std::fs::remove_file(dir.join(f)).unwrap());
         forget(&dir);
         assert!(!dir.exists(), "an empty folder is of no use to anyone");
+    }
+    #[test]
+    fn finds_what_each_account_of_claude_told() {
+        let dir = std::env::temp_dir().join(format!("smooth-claude-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["claude-work.json", "claude.json", "claude-2.json", "claude-line.txt", "claude-work.tmp", "claudette.json", "claude-.json"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        std::fs::write(dir.join("claude.json"), r#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":5000}}}"#).unwrap();
+        assert_eq!(claude_files(&dir).into_iter().map(|f| f.0).collect::<Vec<_>>(), [""]);
+        for account in ["work", "2"] {
+            write_claude(&dir, account, r#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":5000}}}"#).unwrap();
+        }
+        assert_eq!(claude_files(&dir).into_iter().map(|f| f.0).collect::<Vec<_>>(), ["", "2", "work"]);
+        forget_claude(&dir);
+        assert!(claude_files(&dir).is_empty());
+        assert_eq!(std::fs::read(dir.join("claude-work.json")).unwrap(), b"x", "a user-named source is never our cache");
+        assert!(!dir.join("claude-accounts").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(claude_files(&dir).is_empty());
     }
     #[test]
     fn broken_file_is_kept() {

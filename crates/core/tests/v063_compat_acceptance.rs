@@ -44,7 +44,7 @@ fn assert_synthetic_profile(c: &Config) {
     let b = &c.bar;
     assert!(!b.all_screens);
     assert_eq!(b.pins.as_deref().unwrap(), ["A-APP", "B-APP"]);
-    assert_eq!(b.start_pins.as_deref().unwrap().len(), 0);
+    assert_eq!(b.start_pins.as_ref().unwrap().0.len(), 0);
     assert_eq!(b.tray_pins, ["guid:00000000-0000-0000-0000-000000000001", "app:sample:42"]);
     assert_eq!(b.icons.get("A-APP").unwrap(), "synthetic.png");
     assert_eq!(b.zone(Island::ShowDesktop), Some(Zone::Right));

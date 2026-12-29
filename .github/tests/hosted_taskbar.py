@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from native_trial import Desktop, winapi
-from native_attention import check_pixels, compile_fixture, fixture_settings, synthetic_environment
+from native_attention import check_pixels, compile_fixture, fixture_processes_gone, fixture_settings, synthetic_environment
 
 
 def state_query():
@@ -73,6 +73,7 @@ def run(exe, home):
     wait = winapi(kernel, 'WaitForSingleObject', W.DWORD, W.HANDLE, W.DWORD)
     close = winapi(kernel, 'CloseHandle', W.BOOL, W.HANDLE)
 
+    probe_failure = None
     for ending in ('quit', 'lost-process'):
         proc = subprocess.Popen([str(exe)], env=env)
         started = time.monotonic()
@@ -106,10 +107,19 @@ throw 'Missing unique watch process for this test'
             if ending == 'quit':
                 # Exercise the *same* shipped EXE during actual takeover, not just
                 # a separate trial or an offscreen renderer; then verify restoration.
-                check_pixels(fixture, proc.pid, env)
+                try:
+                    check_pixels(fixture, proc.pid, env, takeover=True)
+                except subprocess.CalledProcessError as error:
+                    # Still fail the job, but distinguish the original UI failure from
+                    # an independent recovery failure if the fixture is fully gone.
+                    if not fixture_processes_gone():
+                        raise RuntimeError('Failed attention probe left live fixture processes') from error
+                    probe_failure = error
+                    print('Attention probe FAILED; still verifying actual normal and abnormal restoration', flush=True)
                 if not taken() or flags() & 1 == 0:
                     raise RuntimeError('Desktop takeover was lost during the attention test')
-                print('Live attention/foreground probe passed before ordinary-mode quit', flush=True)
+                if probe_failure is None:
+                    print('Live attention/foreground probe passed before ordinary-mode quit', flush=True)
                 subprocess.run([str(exe), '--quit'], env=env, check=True, timeout=12)
             else:
                 if time.monotonic() - started > 45:
@@ -130,6 +140,9 @@ throw 'Missing unique watch process for this test'
                 proc.kill()
                 proc.wait(timeout=6)
             if watcher:
+                # Give the guardian its existing recovery deadline on failures too.
+                # Do not replace its work with an explicit restore while it is alive.
+                wait(watcher, 16000)
                 close(watcher)
             # Only the failed path may use the explicit recovery command; never
             # count this as a successful automatic restore. No direct writes to Explorer.
@@ -140,6 +153,8 @@ throw 'Missing unique watch process for this test'
                 if flags() != original:
                     raise RuntimeError('Explicit restore did not recover original flags')
                 raise RuntimeError('Test needed manual fallback restoration')
+    if probe_failure is not None:
+        raise RuntimeError('Attention probe failed despite successful automatic desktop recovery') from probe_failure
 
 
 if __name__ == '__main__':

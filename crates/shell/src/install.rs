@@ -2,7 +2,7 @@
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
 use smooth_core::i18n::tr;
-use smooth_core::store::write_atomic;
+use smooth_core::store::{self, write_atomic};
 use smooth_core::APP;
 use smooth_platform::{apps, taskbar, util};
 use std::io::{Read, Write};
@@ -14,7 +14,7 @@ use windows::core::{w, Error, HSTRING};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 type Done = windows::core::Result<()>;
@@ -31,9 +31,21 @@ fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
 }
 
+/// Whether what stands there still starts something.
+fn starts(entry: &str) -> bool {
+    let there = |p: &str| Path::new(p).is_file();
+    there(&smooth_core::removal::split(entry, there).0)
+}
 pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
+    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| starts(&e))
+}
+/// The copy that was to start with Windows is gone or lies elsewhere now: then it is this one. Another copy that is
+/// still there was chosen, and stays.
+pub fn mend_autostart() {
+    if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| !starts(&e)) {
+        let _ = util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()));
+    }
 }
 pub fn set_autostart(on: bool) -> Done {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
@@ -106,7 +118,9 @@ pub fn install() -> Done {
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
         }
-        Command::new(&to).spawn().map_err(wrong)?;
+        let spawn = |flags: u32| Command::new(&to).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
+        let base = CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0;
+        spawn(base | CREATE_BREAKAWAY_FROM_JOB.0).or_else(|_| spawn(base)).map_err(wrong)?;
     }
     Ok(())
 }
@@ -132,8 +146,10 @@ pub fn uninstall() -> Done {
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
-    if claude_undo().is_ok() {
-        // Both were only there to give the status line back.
+    // A custom SMOOTH_HOME may contain unrelated files. Uninstall does not mean clearing that directory.
+    let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
+    if restore_claude_hook().unwrap_or(false) && ours {
+        // Only remove the backups after actually restoring our own direct command.
         for f in [earlier_line(), before_us(&claude_settings())] {
             let _ = std::fs::remove_file(f);
         }
@@ -142,8 +158,6 @@ pub fn uninstall() -> Done {
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
-    // A folder chosen by a variable may hold more than our files.
-    let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
     } else if ours {
@@ -178,6 +192,12 @@ const FLAG: &str = "--claude-statusline";
 
 fn claude_settings() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", ".claude")).join("settings.json")
+}
+/// Whose limits a status line tells. Who has several accounts gives each a folder of its own; the usual one is where every program is sent.
+fn claude_account() -> String {
+    let usual = util::reg_text(HKEY_CURRENT_USER, "Environment", "CLAUDE_CONFIG_DIR").map_or_else(|| folder("USERPROFILE", ".claude"), PathBuf::from);
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).filter(|d| *d != usual);
+    dir.map_or(String::new(), |d| smooth_core::usage::claude_account(&d.to_string_lossy()))
 }
 /// How the settings of Claude Code were before Smooth first changed them.
 fn before_us(settings: &Path) -> PathBuf {
@@ -244,20 +264,42 @@ pub fn claude_setup() -> Result<(), String> {
     m.insert("statusLine".into(), line.into());
     write_settings(m)
 }
-/// Give the user their own status line back, and forget what Claude Code told.
-pub fn claude_undo() -> Result<(), String> {
-    let _ = std::fs::remove_file(crate::jobs::claude_file());
-    let mut m = read_settings()?;
-    if !line_of(&m).is_some_and(|c| c.contains(FLAG)) {
-        return Ok(());
+/// A compound command is the user's own, not a direct command that setup wrote.
+fn restore_line(m: &mut serde_json::Map<String, serde_json::Value>, previous: &Path) -> Result<bool, String> {
+    let direct = |line: &str| {
+        let Some((command, tail)) = line.split_once(FLAG) else { return false };
+        let arg = command.trim();
+        tail.trim().is_empty()
+            && command.ends_with(char::is_whitespace)
+            && (arg.starts_with('"') || !arg.chars().any(char::is_whitespace))
+            && copy(line).and_then(Path::extension).and_then(|s| s.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    };
+    if !line_of(m).is_some_and(direct) {
+        return Ok(false);
     }
-    match std::fs::read_to_string(earlier_line()) {
+    match std::fs::read_to_string(previous) {
         Ok(c) => m["statusLine"]["command"] = c.into(),
-        Err(_) => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             m.shift_remove("statusLine");
         }
+        // A locked or unreadable backup is not the same as no prior status line.
+        Err(e) => return Err(e.to_string()),
     }
-    write_settings(m)
+    Ok(true)
+}
+fn restore_claude_hook() -> Result<bool, String> {
+    let mut m = read_settings()?;
+    let changed = restore_line(&mut m, &earlier_line())?;
+    if changed {
+        write_settings(m)?;
+    }
+    Ok(changed)
+}
+/// An explicit disconnect clears only Smooth's snapshots after restoring the status line.
+pub fn claude_undo() -> Result<(), String> {
+    restore_claude_hook()?;
+    store::forget_claude(&util::data_dir());
+    Ok(())
 }
 
 /// Windows would look in its own folder first and find the `bash` of its Linux subsystem there.
@@ -272,13 +314,31 @@ fn git_bash() -> Option<PathBuf> {
     told.into_iter().chain(found.map(|d| d.join("bash.exe"))).find(|p| p.is_file())
 }
 
-/// The status line itself: remember the limits, then print what the user's own line prints.
+/// Do not replace an unreadable cache or use the default slot for an invalid account.
+fn remember_claude(dir: &Path, account: &str, json: &str) {
+    let Some(file) = store::claude_file(dir, account) else { return };
+    let old = match store::read_claude(&file) {
+        Some(old) if smooth_core::usage::claude(&old, 0).is_some() => old,
+        Some(_) => return, // A pre-existing user file is not ours just because its name matches.
+        None if file.try_exists().ok() == Some(false) => String::new(),
+        None => return,
+    };
+    if let Some(note) = smooth_core::usage::claude_note(&old, json) {
+        let _ = store::write_claude(dir, account, &note);
+    }
+}
+
+/// Keep the limits, then print what the user's own line prints.
 pub fn claude_line() {
-    let mut json = String::new();
-    let _ = std::io::stdin().read_to_string(&mut json);
-    let plan = smooth_core::usage::claude(&json, util::now());
+    // Bound what we inspect. Forward a larger input unchanged to an existing user status line.
+    const MAX_INPUT: usize = 1024 * 1024;
+    let mut input = std::io::stdin().lock();
+    let mut prefix = Vec::new();
+    let ready = (&mut input).take((MAX_INPUT + 1) as u64).read_to_end(&mut prefix).is_ok();
+    let json = if ready && prefix.len() <= MAX_INPUT { std::str::from_utf8(&prefix).unwrap_or("") } else { "" };
+    let plan = smooth_core::usage::claude(json, util::now());
     if plan.is_some() {
-        let _ = write_atomic(&crate::jobs::claude_file(), json.as_bytes());
+        remember_claude(&util::data_dir(), &claude_account(), json);
     }
     if let Ok(line) = std::fs::read_to_string(earlier_line()) {
         let bash = (std::env::var_os("MSYSTEM").is_some() || std::env::var_os("SHELL").is_some()).then(git_bash).flatten();
@@ -287,13 +347,15 @@ pub fn claude_line() {
         c.args(args).arg(line).stdin(Stdio::piped()).creation_flags(CREATE_NO_WINDOW.0);
         if let Ok(mut p) = c.spawn() {
             if let Some(mut i) = p.stdin.take() {
-                let _ = i.write_all(json.as_bytes());
+                if i.write_all(&prefix).is_ok() {
+                    let _ = std::io::copy(&mut input, &mut i);
+                }
             }
             let _ = p.wait();
             return;
         }
     }
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let cfg = smooth_core::config::Config::load(&crate::app::file("config.toml"));
     smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, util::display_language()));
     let ai = cfg.ai;
@@ -310,9 +372,70 @@ pub fn claude_line() {
 
 #[cfg(test)]
 mod tests {
-    use super::copy;
+    use super::{copy, remember_claude, restore_line, starts};
     use std::path::Path;
 
+    #[test]
+    fn status_line_uses_only_managed_accounts_and_keeps_a_user_quota_file() {
+        let dir = std::env::temp_dir().join(format!("smooth-status-cache-install-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let own = dir.join("claude-budget.json");
+        let budget = br#"{"name":"Budget","balance":12.40}"#;
+        std::fs::write(&own, budget).unwrap();
+        let report = r#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":2000000000}}}"#;
+        for account in ["", "budget", "../outside"] {
+            remember_claude(&dir, account, report);
+        }
+        for account in ["", "budget"] {
+            let f = smooth_core::store::claude_file(&dir, account).unwrap();
+            assert!(smooth_core::store::read_claude(&f).is_some_and(|s| smooth_core::usage::claude(&s, 0).is_some()));
+        }
+        assert_eq!(std::fs::read(&own).unwrap(), budget);
+        smooth_core::store::forget_claude(&dir);
+        assert_eq!(std::fs::read(&own).unwrap(), budget);
+        assert!(smooth_core::store::claude_files(&dir).is_empty());
+        let default = smooth_core::store::claude_file(&dir, "").unwrap();
+        std::fs::write(&default, budget).unwrap();
+        remember_claude(&dir, "", report);
+        assert_eq!(std::fs::read(default).unwrap(), budget);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_keeps_user_wrappers_and_unreadable_previous_lines() {
+        let dir = std::env::temp_dir().join(format!("smooth-status-restore-install-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let before = dir.join("original");
+        let settings = |cmd: &str| serde_json::json!({"other":42,"statusLine":{"command":cmd,"padding":3}}).as_object().unwrap().clone();
+        for command in ["bash -c 'C:/Apps/smooth.exe --claude-statusline | head -1'", "C:/Tools/status.ps1 --claude-statusline", "C:/Tools/wrapper.exe C:/Apps/smooth.exe --claude-statusline"] {
+            let mut user = settings(command);
+            let old = user.clone();
+            assert!(!restore_line(&mut user, &before).unwrap());
+            assert_eq!(user, old);
+        }
+
+        let direct = "C:/Apps/smooth.exe --claude-statusline";
+        let mut m = settings(direct);
+        assert!(restore_line(&mut m, &dir).is_err());
+        assert_eq!(m, settings(direct));
+        std::fs::write(&before, "my original status").unwrap();
+        assert!(restore_line(&mut m, &before).unwrap());
+        assert_eq!(m, settings("my original status"));
+        std::fs::remove_file(&before).unwrap();
+        let mut empty = settings(direct);
+        assert!(restore_line(&mut empty, &before).unwrap());
+        assert!(!empty.contains_key("statusLine") && empty["other"] == 42);
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn notices_that_the_copy_to_start_is_gone() {
+        let here = std::env::current_exe().unwrap().display().to_string();
+        assert!(starts(&format!("\"{here}\"")) && starts(&here) && starts(&format!("\"{here}\" --later")));
+        for gone in [format!("\"{here}.gone.exe\""), String::new(), r#""C:\Nowhere\smooth.exe"#.into()] {
+            assert!(!starts(&gone), "{gone}");
+        }
+    }
     #[test]
     fn knows_which_copy_a_status_line_runs() {
         assert_eq!(copy("C:/Apps/smooth.exe --claude-statusline"), Some(Path::new("C:/Apps/smooth.exe")));

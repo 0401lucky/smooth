@@ -1,10 +1,13 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, image, wins};
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 
 /// Pixels of an app icon; depends on how fine the screens are.
 pub static SIZE: AtomicI32 = AtomicI32::new(64);
+
+/// Do full squares get round corners?
+pub static ROUND: AtomicBool = AtomicBool::new(false);
 
 /// Pictures that came with notifications.
 pub const FACE: &str = "face:";
@@ -17,16 +20,17 @@ pub const BIG: &str = "big:";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
     pub px: i32,
+    pub round: bool,
     pub package_dark: Option<bool>,
     // Installed packages can change while workers still hold a previous version's art.
     pub packages: u64,
 }
 impl Appearance {
     pub fn current(package_dark: Option<bool>, packages: u64) -> Self {
-        Self { px: SIZE.load(Relaxed), package_dark, packages }
+        Self { px: SIZE.load(Relaxed), round: ROUND.load(Relaxed), package_dark, packages }
     }
     pub fn valid_for(self, key: &str, current: Self) -> bool {
-        self.px == current.px && (self == current || !smooth_core::app_icon::packaged_id(key))
+        self.px == current.px && self.round == current.round && (self == current || !smooth_core::app_icon::packaged_id(key))
     }
 }
 
@@ -51,14 +55,15 @@ pub fn load(key: &str, window: Option<isize>, appearance: Appearance) -> Option<
     if key.starts_with("tray:") || key.is_empty() {
         return None;
     }
+    let round = |p| if appearance.round { image::round_off(p) } else { p };
     let ext = std::path::Path::new(key).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     // An icon chosen by the user.
     if key.contains(":\\") && ["png", "jpg", "jpeg", "ico", "webp", "bmp"].contains(&ext.as_str()) {
-        return image::load(key, 96).ok();
+        return image::load(key, appearance.px.max(96) as u32).ok().map(round);
     }
     // Without an icon in the program Windows would only give a blank one.
-    let own = window.filter(|_| ext == "exe" && !apps::has_icon(key)).and_then(wins::icon);
-    own.or_else(|| apps::icon_with_theme(key, appearance.px, appearance.package_dark)).or_else(|| apps::sender_icon(key)).or_else(|| window.and_then(wins::icon))
+    let own = window.filter(|_| matches!(ext.as_str(), "exe" | "lnk") && !apps::has_icon(key)).and_then(wins::icon);
+    own.or_else(|| apps::icon_with_theme(key, appearance.px, appearance.package_dark)).or_else(|| apps::sender_icon(key)).or_else(|| window.and_then(wins::icon)).map(round)
 }
 
 #[cfg(test)]
@@ -76,13 +81,14 @@ mod tests {
     #[test]
     fn a_late_package_icon_cannot_overwrite_a_new_theme_or_size() {
         let app = "Fixture.App_xxxxxxxxxxxxx!App";
-        let dark = Appearance { px: 64, package_dark: Some(true), packages: 2 };
+        let dark = Appearance { px: 64, round: false, package_dark: Some(true), packages: 2 };
         let light = Appearance { package_dark: Some(false), ..dark };
         let accessible = Appearance { package_dark: None, ..dark };
         let bigger = Appearance { px: 96, ..dark };
+        let rounded = Appearance { round: true, ..dark };
         let upgraded = Appearance { packages: 3, ..dark };
         assert!(dark.valid_for(app, dark));
-        for other in [light, accessible, bigger, upgraded] {
+        for other in [light, accessible, bigger, upgraded, rounded] {
             assert!(!dark.valid_for(app, other));
             assert!(!other.valid_for(app, dark));
         }
@@ -90,6 +96,7 @@ mod tests {
             assert!(dark.valid_for(key, light));
             assert!(dark.valid_for(key, upgraded));
             assert!(!dark.valid_for(key, bigger));
+            assert!(!dark.valid_for(key, rounded));
         }
     }
 }

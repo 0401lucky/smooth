@@ -212,7 +212,7 @@ fn old_config_keeps_appearance_pin_order_and_privacy_choices() {
     // The existing app IDs, including deliberate empty Start pins, must keep
     // their exact order/case and not fall back to Windows taskbar pins.
     assert_eq!(config.bar.pins.as_deref().unwrap(), ["app.synthetic.notes", "app.synthetic.files"]);
-    assert_eq!(config.bar.start_pins, Some(vec![]));
+    assert_eq!(config.bar.start_pins, Some(Default::default()));
     assert_eq!(config.bar.order, [Island::Apps, Island::Memory, Island::Status, Island::Pill, Island::Network, Island::Tray,]);
     // Show desktop is a new, opt-in island, not an automatic rearrangement.
     assert!(!config.bar.order.contains(&Island::ShowDesktop));
