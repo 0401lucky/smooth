@@ -1009,6 +1009,8 @@ pub struct Alerts {
     /// So do files that were downloaded.
     pub downloads: bool,
     pub muted: Vec<String>,
+    /// Apps whose flashing means nothing. Their notifications still count.
+    pub no_flash: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1273,6 +1275,7 @@ impl Default for Alerts {
             shots: true,
             downloads: false,
             muted: vec![],
+            no_flash: vec![],
         }
     }
 }

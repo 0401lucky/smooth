@@ -113,6 +113,8 @@ pub enum Menu {
     /// How much of the limits is on the bar.
     Limits,
     Stash(u64),
+    /// Whoever sent a notification, or only flashed.
+    Sender(String, bool),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// The virtual desktops.
@@ -281,6 +283,8 @@ pub enum Act {
     CloseDesktop,
     TaskView,
     EmptyRecycleBin,
+    /// Say nothing more about that app, or only not when it flashes; or do it again.
+    Hush(String, bool),
     /// Let go of the drive with that number, so that it can be pulled out.
     Eject(u32),
     CloseWindow(isize),
@@ -466,6 +470,8 @@ pub struct Toast {
 pub enum To {
     /// Whoever sent it.
     Sender,
+    /// The same, but it only flashed.
+    Flash,
     /// A thread of T3 Code.
     Thread(String),
     /// A file that was downloaded.
@@ -1053,6 +1059,11 @@ impl State {
     pub fn sender(&self, n: &os::notify::Note) -> String {
         self.sender_of(&n.aumid, &n.app)
     }
+    /// Is nothing to be said about it?
+    pub fn mutes(&self, n: &os::notify::Note) -> bool {
+        let muted = &self.cfg.alerts.muted;
+        muted.contains(&n.aumid) || !muted.is_empty() && muted.contains(&self.sender(n))
+    }
     pub fn sender_of(&self, id: &str, name: &str) -> String {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
@@ -1483,7 +1494,7 @@ pub mod tests {
     }
     #[test]
     fn a_message_is_known_again_by_its_words_and_its_sender() {
-        let st = with(["Mail", "Chat"].map(|id| os::apps::App { id: id.into(), name: id.into(), ..Default::default() }).into());
+        let mut st = with(["Mail", "Chat"].map(|id| os::apps::App { id: id.into(), name: id.into(), ..Default::default() }).into());
         let note = |id, aumid: &str, body: &str, at| os::notify::Note {
             id,
             app: String::new(),
@@ -1500,6 +1511,9 @@ pub mod tests {
         let balloon = note(0, "Mail", "there", 100);
         let filed = [note(1, "Mail", "there", 101), note(2, "Some.Program", "there", 100), note(3, "Chat", "there", 100), note(4, "Mail", "you", 100), note(5, "Mail", "there", 90)];
         assert_eq!(filed.map(|n| st.same_message(&balloon, &n)), [true, true, false, false, false]);
+        // An app is quiet with all of its senders, and one that is in no list goes by its own name.
+        st.cfg.alerts.muted = vec!["Mail".into(), "Some.Program".into()];
+        assert_eq!(["Mail", "Mail.Work", "Some.Program", "Chat"].map(|a| st.mutes(&note(1, a, "", 0))), [true, true, true, false]);
     }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {

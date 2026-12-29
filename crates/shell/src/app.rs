@@ -2980,7 +2980,7 @@ impl App {
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
-                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.mutes(n)).cloned().collect();
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
                 }
@@ -3044,10 +3044,14 @@ impl App {
     /// Whoever only flashes says nothing, but can be named.
     fn flashes(&mut self, id: &str) {
         let told = self.st.toast.as_ref().is_some_and(|t| self.st.sender(&t.note) == id);
-        if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.iter().any(|m| m == id) {
+        let alerts = &self.st.cfg.alerts;
+        if alerts.flashing && !told && !alerts.muted.iter().chain(&alerts.no_flash).any(|m| m == id) {
             let app = self.st.app_name(id);
             let body = tr("Wants your attention").into();
             self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
+            if let Some(t) = self.st.toast.as_mut().filter(|t| t.note.aumid == id) {
+                t.to = To::Flash;
+            }
         }
     }
     /// An icon in the notification area went blank. Some messengers let it blink when somebody writes.
@@ -3448,7 +3452,7 @@ impl App {
         }
         // Nothing was said of them while they came.
         let since = util::now() - t.total;
-        let missed = self.st.notes.iter().filter(|n| t.focus && n.at >= since && !self.st.cfg.alerts.muted.contains(&n.aumid));
+        let missed = self.st.notes.iter().filter(|n| t.focus && n.at >= since && !self.st.mutes(n));
         let missed = smooth_core::toast::callers(&missed.map(|n| n.app.as_str()).collect::<Vec<_>>());
         if !missed.is_empty() {
             body = tr("Meanwhile: {}").replace("{}", &missed);

@@ -1105,7 +1105,11 @@ fn alerts(l: &mut List) {
     l.section(tr("From other programs"));
     for id in &cfg.alerts.muted {
         let k = id.clone();
-        l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
+        l.button(&st.app_name(id), tr("New ones wait quietly in the home panel"), tr("Remove"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
+    }
+    for id in &cfg.alerts.no_flash {
+        let k = id.clone();
+        l.button(&st.app_name(id), tr("Ignore when it flashes"), tr("Remove"), Act::Set(Rc::new(move |c| c.alerts.no_flash.retain(|x| *x != k))));
     }
     if st.notes_denied {
         l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
@@ -1416,6 +1420,7 @@ mod tests {
             "search.own",
             "search.hidden",
             "alerts.muted",
+            "alerts.no_flash",
             "weather.town",
             "feeds.github",
             "feeds.calendars",
