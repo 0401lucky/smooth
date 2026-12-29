@@ -453,11 +453,13 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.over_full",
             "alerts.seconds",
             "alerts.agents",
+            "alerts.copilot",
+            "alerts.opencode",
             "alerts.shots",
             "alerts.downloads",
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
-        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.number", "ai.count", "ai.detail", "ai.warn"],
+        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -1076,7 +1078,7 @@ fn alerts(l: &mut List) {
         l.section("OpenCode");
         l.pick(
             tr("Agents"),
-            tr("Questions and results. It does not write down when it asks for permission"),
+            tr("Cannot tell when it asks for permission"),
             picks!(cfg.alerts.opencode, alerts.opencode; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
         );
     }
@@ -1206,8 +1208,12 @@ fn ai(l: &mut List) {
     if !st.accounts.is_empty() {
         l.section(tr("Accounts"));
         for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
-            let used = p.shown(&cfg.ai, utc(st)).iter().map(|w| limit(&cfg.ai, w.used)).collect::<Vec<_>>().join(" · ");
-            let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
+            let left = match &p.shown(&cfg.ai, utc(st))[..] {
+                [] => p.balance.as_ref().map_or(String::new(), |b| tr("{} left").replace("{}", &b.text())),
+                [w] => limit(&cfg.ai, w.used),
+                all => all.iter().map(|w| super::bar::percent(cfg.ai.shown(w.used / 100.0))).collect::<Vec<_>>().join(" · "),
+            };
+            let sub = [&p.maker, &left].into_iter().filter(|s| !s.is_empty() && **s != p.name).cloned().collect::<Vec<_>>().join(", ");
             let to = |s: Seat| -> Change {
                 let id = p.id.clone();
                 Rc::new(move |c: &mut Config| {

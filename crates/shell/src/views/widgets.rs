@@ -475,13 +475,13 @@ fn group(ui: &mut Ui, r: Rect, group: &[&Plan]) {
     let (mut head, mut q) = service(ui, r, &group[0].maker);
     let named = named(group);
     if !named {
-        rest(ui, &mut head, group[0]);
+        rest(ui, &mut head, group[0], 14.0);
     }
     ui.text(&group[0].maker, head, 14.0, 600, c.text);
     for p in group {
         if named {
             let mut l = q.cut_top(LINE);
-            rest(ui, &mut l, p);
+            rest(ui, &mut l, p, 13.0);
             ui.text(&p.name, l, 13.0, 600, c.text);
         }
         for pair in p.windows.chunks(2) {
@@ -504,13 +504,17 @@ fn group(ui: &mut Ui, r: Rect, group: &[&Plan]) {
         q.cut_top(NEXT);
     }
 }
-/// What there is to say about an account besides its limits, at the end of its line.
-fn rest(ui: &Ui, line: &mut Rect, p: &Plan) {
+/// What there is to say about an account besides its limits, at the end of its line, as far as its name leaves room.
+fn rest(ui: &Ui, line: &mut Rect, p: &Plan, size: f32) {
+    let name = ui.p.measure(&p.name, size, 600) + 8.0;
     let c = &ui.c;
     let balance = p.balance.as_ref().map(|b| (b.text(), if b.amount > 0.0 { c.text } else { c.bad }));
     let spare = (p.spare > 0).then(|| (plural(p.spare as u64, "reset left to use", "resets left to use"), c.dim));
     for (t, col) in [balance, spare, old(p, utc(ui.st)).map(|t| (t, c.faint))].into_iter().flatten() {
         let w = ui.p.measure(&t, 12.0, 400) + 4.0;
+        if line.w < name + w {
+            break;
+        }
         ui.right(&t, line.cut_right(w), 12.0, 400, col);
         line.cut_right(8.0);
     }

@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
-use smooth_core::color::{Color, Contrast, Palette, rgb};
+use smooth_core::color::{rgb, Color, Contrast};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, Seat, Several, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
@@ -496,6 +496,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("pill", mode)) => {
                 if !mode.starts_with("music") {
                     st.track = None;
+                }
+                if mode.starts_with("agent") {
+                    // An event that soon begins comes first.
+                    st.events.clear();
+                    st.own.clear();
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
