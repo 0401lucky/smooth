@@ -238,6 +238,20 @@ also starts Claude Code and Codex now and then, hidden, to ask them how much is 
 and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
+A program in the place of the taskbar sees more than most. None of this leaves your computer:
+
+- **Keys.** To answer <kbd>Win</kbd>, <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Win</kbd>+<kbd>V</kbd> and the volume keys before Windows does, every key passes through
+  [a hook](crates/platform/src/keys.rs), which some virus scanners warn about. It knows which keys are down, picks out its shortcuts and lets the rest through;
+  only while the window switcher is open it takes what you type there. It is gone once the Windows key, Alt+Tab, the volume keys, Win+V and *Small changes*
+  are switched off. The colour picker has one of its own while you choose.
+- **Sound.** While the wave of the music is on the screen, Smooth measures what the speakers play. Nothing is kept but the height of five bars. It never
+  records a microphone or a camera, and only asks Windows which programs do.
+- **Screen.** Windows draws the previews of windows itself, without giving Smooth the pictures. Only the colour picker looks at the screen, at the one point
+  under the pointer.
+- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
+  what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
+  file beside it, and the shortcut to a recent file that you take off the list.
+
 ## Several accounts of Claude Code
 
 If you keep them apart with `CLAUDE_CONFIG_DIR`, each account shows up on its own, named after its folder: `.claude-work` is *Claude work*.
