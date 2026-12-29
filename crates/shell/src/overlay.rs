@@ -222,6 +222,8 @@ pub struct Overlay {
     unseen: bool,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
+    /// Every click on this screen ends up with us.
+    covers: bool,
     /// Pixels at the right end of that edge which are left to the buttons of a window.
     spared: i32,
     /// What a tray icon has opened, while this is to stay below it.
@@ -306,6 +308,7 @@ impl Overlay {
             alone: false,
             unseen: false,
             kept_off: covered,
+            covers: false,
             spared: 0,
             guest: 0,
             hide_at: None,
@@ -934,6 +937,9 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
+        if self.covers {
+            v.push((0, 0, self.m.w, self.m.h, 0));
+        }
         if self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
             let strip = self.strip();
@@ -1169,6 +1175,16 @@ impl Overlay {
             self.mask(st);
         }
         news
+    }
+    /// Take the clicks of the whole screen, or only those on what is there. At once, and not with the next picture: what
+    /// lies below must never be out of reach for longer than there is something to close.
+    pub fn cover(&mut self, st: &State, on: bool) {
+        if std::mem::replace(&mut self.covers, on) != on {
+            if on {
+                self.lift_up(self.input);
+            }
+            self.mask(st);
+        }
     }
     /// The part of the strip at the top that lies over the buttons of a window in the right corner.
     pub fn corner(&self) -> (i32, i32, i32, i32) {

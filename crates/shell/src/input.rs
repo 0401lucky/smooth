@@ -57,6 +57,8 @@ pub enum Grab {
     Island(Island, f32),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// Pressed beside the switcher, which is gone. Whoever lies there is not to get the release alone.
+    Beside,
     /// The settings, taken where there is nothing to click: where the pointer was, and how far from the middle they were.
     Sheet((f32, f32), (f32, f32)),
 }
@@ -234,7 +236,7 @@ impl App {
                 }
             }
             Grab::Island(i, grip) => self.drag_island(n, *i, x - grip),
-            Grab::Window => {}
+            Grab::Window | Grab::Beside => {}
             Grab::Sheet(from, was) => {
                 let by = (was.0 + x - from.0, was.1 + y - from.1);
                 self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
@@ -536,6 +538,12 @@ impl App {
                 return self.leave_menu();
             }
         }
+        if beside(self.panel(), hit) {
+            self.end_switch(true);
+            win::capture(Some(h));
+            self.grab = Grab::Beside;
+            return;
+        }
         // Dismiss only the top layer. The click must not launch an app behind the folder.
         if self.shown.menu.is_none() && self.st.start_folder.is_some() && !matches!(hit, Some((Slot::Sheet, _))) {
             return self.show_folder(None);
@@ -756,7 +764,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) => {}
+            Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
     }
 
@@ -1859,6 +1867,11 @@ fn opens_result(act: &Act, role: Role, selected: usize) -> bool {
     role == Role::Button && matches!(act, Act::Result(i) if *i == selected)
 }
 
+/// A click beside the switcher only closes it, on the bar too.
+fn beside(open: Option<&What>, hit: Option<(Slot, Option<Place>)>) -> bool {
+    open == Some(&What::Switcher) && !matches!(hit, Some((Slot::Sheet, _)))
+}
+
 /// The window a button is about.
 fn window_of(act: &Act) -> Option<isize> {
     match act {
@@ -1966,6 +1979,13 @@ mod tests {
         assert_eq!(answer(Some((&clips, 1)), &clips, 2, false), Answer::Move);
     }
 
+    #[test]
+    fn a_click_beside_the_switcher_closes_it() {
+        let switcher = Some(&What::Switcher);
+        assert!(beside(switcher, None) && beside(switcher, Some((Slot::Bar(Island::Apps), Some(Place::Chrome(0))))));
+        assert!(!beside(switcher, Some((Slot::Sheet, None))), "between two windows of the list");
+        assert!(!beside(None, None) && !beside(Some(&What::Start), None));
+    }
     #[test]
     fn switcher_ignores_still_cursor_until_it_moves() {
         let mut origin = Some((500, 300));

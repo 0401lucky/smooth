@@ -2425,6 +2425,7 @@ impl App {
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        self.cover();
         // Before the keyboard: a hidden window cannot have it.
         self.leave_to_game();
         self.passing = None;
@@ -2568,6 +2569,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.cover();
         match p.what {
             What::Switcher => self.clear_switch(),
             What::Start => self.theirs.closed(),
@@ -2592,6 +2594,14 @@ impl App {
         }
         self.before = 0;
         self.leave_to_game();
+    }
+    /// While the switcher is open a click anywhere is about it, on every screen. It has no focus to lose that would tell of
+    /// a click beside it.
+    fn cover(&mut self) {
+        let on = self.panel() == Some(&What::Switcher);
+        for s in &mut self.screens {
+            s.cover(&self.st, on);
+        }
     }
     /// On the screen of a game nothing of ours takes clicks, unless it was called there. The bar on another screen
     /// still does: a click that went through it would hit whatever is behind, and take the game's screen for nothing.
