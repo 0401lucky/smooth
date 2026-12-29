@@ -210,7 +210,7 @@ fn card(ui: &mut Ui, r: Rect, g: &Gpu) {
     let mut q = r.inset(14.0, 10.0);
     let mut t = q.cut_top(20.0);
     if let Some(v) = g.celsius {
-        ui.right(&celsius(v), t.cut_right(52.0), 13.0, 600, c.text);
+        ui.right(&temperature(ui.st, v), t.cut_right(60.0), 13.0, 600, c.text);
     }
     ui.text(&g.name, t, 13.0, 600, c.text);
     t = q.cut_top(20.0);
