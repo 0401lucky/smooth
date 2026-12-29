@@ -166,8 +166,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
-        "notes" => {
+        "notes" | "notes-many" | "notes-open" => {
             st.tab = Tab::Notes;
+            if name != "notes" {
+                let first = st.notes[0].clone();
+                st.notes.extend([(3, "Ola Nowak", "The photos are in the shared folder now"), (4, "Newsletter", "Five walks for a rainy weekend")].map(|(id, title, body)| os::notify::Note {
+                    id,
+                    title: title.into(),
+                    body: body.into(),
+                    at: first.at - 900 * id as i64,
+                    ..first.clone()
+                }));
+            }
+            if name == "notes-open" {
+                st.unfolded = st.note_rows()[0].group.clone();
+            }
             What::Home
         }
         "start" => What::Start,

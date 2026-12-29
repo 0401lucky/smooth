@@ -409,8 +409,8 @@ fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
         Tab::Todo => st.todos.len(),
-        Tab::Notes => st.notes.len(),
         Tab::Lyrics => st.lyrics.as_ref().map_or(0, |l| l.len()),
+        Tab::Notes => st.note_rows().len(),
     }
 }
 fn row_height(t: Tab) -> f32 {
@@ -502,18 +502,39 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => {
-            for n in &st.notes {
+            let rows = st.note_rows();
+            if let Some(first) = rows.iter().position(|r| r.open) {
+                let n = rows.iter().filter(|r| r.open).count();
+                ui.p.fill(rect(a.x, a.y + first as f32 * h + 1.0, a.w, n as f32 * h - 2.0), 12.0, c.card);
+            }
+            for row in rows {
+                let n = &st.notes[row.i];
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 ui.spot(hit, &format!("{}: {}. {}", n.whole_sender(), n.title, n.body), 12.0, Act::NoteOpen(n.id));
                 r.cut_left(8.0);
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                let close = r.cut_right(30.0).center(28.0, 28.0);
+                if row.open || row.behind.is_empty() {
+                    ui.icon_button(close, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                } else {
+                    ui.icon_button(close, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(std::iter::once(n.id).chain(row.behind.iter().copied()).collect()));
+                }
                 ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
                 ui.headline(&n.title, n.source.as_deref(), rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0);
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+                let mut words = rect(r.x, r.y + 25.0, r.w, 32.0);
+                if let Some(from) = row.group {
+                    let b = words.cut_right(60.0);
+                    let b = rect(b.x + 4.0, b.y + 3.0, 54.0, 24.0);
+                    let label = if row.open { tr("Only the newest") } else { tr("Show all of them") };
+                    ui.p.fill(b, 12.0, c.card);
+                    ui.p.icon(if row.open { g::UP } else { g::DOWN }, rect(b.right() - 24.0, b.y, 20.0, b.h), 10.0, c.dim);
+                    ui.right(&format!("+{}", row.behind.len()), rect(b.x, b.y, b.w - 26.0, b.h), 11.5, 600, c.dim);
+                    ui.spot(b, label, 12.0, Act::Unfold(from)).detail = n.app.clone();
+                }
+                ui.p.text(&body, words, smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
         }
     }
@@ -640,6 +661,21 @@ mod tests {
         let (list, total) = out.body.unwrap();
         assert!(clear(&out).unwrap().y >= list.bottom());
         assert!(clear(&easel.draw(&st, ctx, (list.w, total), body)).is_none(), "one is enough");
+    }
+    #[test]
+    fn older_ones_of_a_sender_wait_behind_the_newest() {
+        let easel = Easel::new();
+        let (ctx, mut st) = (screen(1080.0), state());
+        st.tab = Tab::Notes;
+        st.notes = notes(5);
+        assert_eq!(st.note_rows().len(), 5, "one sender needs no group");
+        st.notes[1].app = "Clock".into();
+        let shown = |st: &State| easel.draw(st, ctx, (420.0, 400.0), body).spots.iter().filter_map(|s| if let Act::NoteOpen(id) = s.act { Some(id) } else { None }).collect::<Vec<_>>();
+        assert_eq!(shown(&st), [1, 2]);
+        let all = easel.draw(&st, ctx, (420.0, 400.0), body).spots.into_iter().find_map(|s| if let Act::NotesDismiss(ids) = s.act { Some(ids) } else { None });
+        assert_eq!(all, Some(vec![1, 3, 4, 5]), "what cannot be seen goes as well");
+        st.unfolded = st.note_rows()[0].group.clone();
+        assert_eq!(shown(&st), [1, 3, 4, 5, 2]);
     }
     #[test]
     fn the_list_grows_with_what_waits_in_it() {

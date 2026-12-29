@@ -262,6 +262,9 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    NotesDismiss(Vec<u32>),
+    /// Show all notifications of a sender, or only the newest again.
+    Unfold(String),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -532,6 +535,8 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// The sender whose notifications are all listed.
+    pub unfolded: Option<String>,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
@@ -650,6 +655,17 @@ impl Display {
     }
 }
 
+/// A row in the list of notifications.
+pub struct NoteRow {
+    /// Which one it is.
+    pub i: usize,
+    /// The older ones of the same sender.
+    pub behind: Vec<u32>,
+    /// What unfolds them, on the newest one.
+    pub group: Option<String>,
+    /// All of that sender are listed.
+    pub open: bool,
+}
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
@@ -701,6 +717,7 @@ impl State {
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            unfolded: None,
             toast: None,
             code: None,
             shot: None,
@@ -827,6 +844,27 @@ impl State {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+    }
+    /// The list of notifications: the newest of each sender with the others behind it. With one sender there is nothing
+    /// to keep apart.
+    pub fn note_rows(&self) -> Vec<NoteRow> {
+        let from: Vec<_> = self.notes.iter().map(|n| format!("{}\n{}\n{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""))).collect();
+        let groups = smooth_core::toast::groups(&from);
+        let row = |i| NoteRow { i, behind: vec![], group: None, open: false };
+        if groups.len() < 2 {
+            return (0..from.len()).map(row).collect();
+        }
+        let mut out = vec![];
+        for g in groups {
+            let key = &from[g[0]];
+            let open = self.unfolded.as_ref() == Some(key);
+            let behind = g[1..].iter().map(|i| self.notes[*i].id).collect();
+            out.push(NoteRow { behind, group: (g.len() > 1).then(|| key.clone()), open, ..row(g[0]) });
+            if open {
+                out.extend(g[1..].iter().map(|i| NoteRow { open, ..row(*i) }));
+            }
+        }
+        out
     }
     /// Is `filed` what Windows made of `balloon`, a message that came with a tray icon? Another app with the same words
     /// is not meant; a sender that is no app has no name to borrow.

@@ -2492,6 +2492,7 @@ impl App {
                     self.st.tab = Tab::Stash;
                 }
                 self.st.day = self.st.today();
+                self.st.unfolded = None;
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {

@@ -134,6 +134,18 @@ fn is_link(s: &str) -> bool {
     named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
+/// Those of one sender together, as places in the list, which has the newest first. Whoever sent something last comes first.
+pub fn groups<K: PartialEq>(from: &[K]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    for (i, k) in from.iter().enumerate() {
+        match out.iter_mut().find(|g| from[g[0]] == *k) {
+            Some(g) => g.push(i),
+            None => out.push(vec![i]),
+        }
+    }
+    out
+}
+
 fn attr(tag: &str, name: &str) -> Option<String> {
     let mut at = 0;
     loop {
@@ -201,6 +213,11 @@ fn decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn puts_those_of_one_sender_together() {
+        assert_eq!(groups(&["mail", "build", "mail", "build", "build", "clock"]), [vec![0, 2], vec![1, 3, 4], vec![5]]);
+        assert!(groups::<&str>(&[]).is_empty());
+    }
     #[test]
     fn knows_what_waits_for_an_answer() {
         for x in ["<toast scenario='alarm'>", r#"<toast launch="a>b" scenario="incomingCall"><visual/></toast>"#, "<toast scenario = 'Reminder'/>"] {

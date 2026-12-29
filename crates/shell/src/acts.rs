@@ -353,6 +353,11 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
+            Act::Unfold(from) => {
+                self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));
+                self.dirty |= topic::NOTES;
+            }
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
