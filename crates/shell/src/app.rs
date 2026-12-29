@@ -2096,6 +2096,7 @@ impl App {
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
             self.st.badges.clear();
+            self.st.progress.clear();
         }
         self.reserve();
     }
@@ -2948,6 +2949,10 @@ impl App {
             }
             tray::Event::Badges(all) => {
                 self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                self.dirty |= topic::APPS;
+            }
+            tray::Event::Progress(all) => {
+                self.st.progress = all;
                 self.dirty |= topic::APPS;
             }
             tray::Event::Balloon { hwnd, title, body, icon } => {

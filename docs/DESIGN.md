@@ -351,7 +351,7 @@ that screen go right below it. A window the taskbar would show does not have tha
 of tasks. Ours carries a small window of our own there, `SmoothTasks`, which looks at the badges and passes everything on, so Explorer has them too. Explorer's
 taskbar gets the same property, since some versions of Windows keep it in front of ours. What was there is noted next to it and comes back when Smooth
 ends, and with `taskbar::restore` after a crash; without the noted window nothing is touched. A program that asked before Smooth was there keeps
-talking to Explorer until it is started again.
+talking to Explorer until it is started again. How far a program is with something, such as Explorer with a copy, comes the same way.
 
 The numbers of apps from the Store are not sent to any window. They are in the database that notifications are read from, and `badges.rs` waits for
 changes there the same way.

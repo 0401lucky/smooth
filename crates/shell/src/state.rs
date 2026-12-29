@@ -554,6 +554,8 @@ pub struct State {
     pub attention: HashSet<isize>,
     /// What programs put on their taskbar buttons, by window.
     pub badges: HashMap<isize, Rc<Bitmap>>,
+    /// How far programs are with something, by window.
+    pub progress: HashMap<isize, os::tray::Progress>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
     pub tasks: Vec<Task>,
@@ -754,6 +756,7 @@ impl State {
             active: 0,
             attention: Default::default(),
             badges: Default::default(),
+            progress: Default::default(),
             numbers: Default::default(),
             agents: None,
             tasks: vec![],
@@ -1132,6 +1135,10 @@ impl State {
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
         picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).map(Badge::Number))
     }
+    /// How far an app is with something; of several windows the one that will take longest.
+    pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
+        t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
+    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
@@ -1436,6 +1443,17 @@ pub mod tests {
         assert!(st.badge(&task("Shop.Chat_x!App", &[])) == Some(Badge::Number("3".into())));
         st.cfg.bar.badges = false;
         assert!(st.badge(&task("Shop.Chat_x!App", &[])).is_none() && st.badge(&task("a", &[11])).is_none(), "switched off");
+    }
+    #[test]
+    fn an_app_shows_the_work_that_will_take_longest() {
+        let mut st = with(vec![]);
+        let at = |percent| os::tray::Progress { percent, pace: os::tray::Pace::Going };
+        st.progress = [(2, at(98)), (3, at(12)), (9, at(5))].into();
+        let mut of = |windows: &[isize], on| {
+            st.cfg.bar.badges = on;
+            st.progress(&Task { id: "a".into(), windows: windows.to_vec(), pinned: false }).map(|p| p.percent)
+        };
+        assert_eq!((of(&[1, 2, 3], true), of(&[1, 2], true), of(&[1], true), of(&[2], false)), (Some(12), Some(98), None, None));
     }
     #[test]
     fn a_holiday_lasts_all_day() {

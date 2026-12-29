@@ -69,6 +69,8 @@ pub enum Event {
     Icons(Vec<Icon>),
     /// The small pictures programs put on their taskbar buttons, most often a number.
     Badges(Badges),
+    /// How far they are with something, by window.
+    Progress(HashMap<isize, Progress>),
     /// An old-style balloon: icon owner, title, text.
     Balloon {
         hwnd: isize,
@@ -81,6 +83,19 @@ pub enum Event {
 
 /// By window.
 pub type Badges = HashMap<isize, Arc<Pixels>>;
+
+/// How far a program is, such as with copying files, as it tells its taskbar button.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Progress {
+    pub percent: u8,
+    pub pace: Pace,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    Going,
+    Paused,
+    Failed,
+}
 
 /// One request to add, change or remove an icon, as it travels between processes.
 #[derive(Clone, Debug, PartialEq)]
@@ -331,9 +346,29 @@ fn put_badge(all: &mut Badges, window: isize, image: Option<Pixels>) -> bool {
     }
 }
 
+/// Keep what a window says about its progress. Says whether anything changed that can be seen.
+fn put_progress(all: &mut HashMap<isize, Progress>, window: isize, m: u32, l: isize) -> bool {
+    let was = all.get(&window).copied();
+    let now = match (m, TBPFLAG(l as i32)) {
+        // A number alone starts it, too.
+        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map_or(Pace::Going, |p| p.pace) }),
+        (_, TBPF_NORMAL) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Going }),
+        (_, TBPF_PAUSED) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Paused }),
+        (_, TBPF_ERROR) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Failed }),
+        // Finished, or at work without knowing for how long.
+        _ => None,
+    };
+    match now {
+        Some(p) => all.insert(window, p),
+        None => all.remove(&window),
+    };
+    was != now
+}
+
 struct Host {
     icons: Vec<Icon>,
     badges: Badges,
+    progress: HashMap<isize, Progress>,
     post: Post<Event>,
     restart: Restart,
     asked: Asked,
@@ -481,6 +516,10 @@ const OURS: &str = "SmoothTasks";
 static LIST: AtomicIsize = AtomicIsize::new(0);
 /// `ITaskbarList3::SetOverlayIcon`: a window and its icon. Like the icons themselves, not documented.
 const OVERLAY: u32 = WM_USER + 79;
+/// How far it is, out of `WHOLE`, and how it is going (`SetProgressValue`, `SetProgressState`).
+const DONE: u32 = WM_USER + 64;
+const PACE: u32 = WM_USER + 65;
+const WHOLE: isize = 65534;
 
 /// A list of tasks that is there and not ours, nor that of a copy before.
 unsafe fn foreign(h: HANDLE) -> Option<HWND> {
@@ -536,6 +575,15 @@ pub fn return_tasks() {
 unsafe extern "system" fn tasks_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if m < WM_USER {
         return unsafe { DefWindowProcW(h, m, w, l) };
+    }
+    if let DONE | PACE = m {
+        let news = HOST.with_borrow_mut(|host| {
+            let host = host.as_mut()?;
+            put_progress(&mut host.progress, w.0 as isize, m, l.0).then(|| (host.post.clone(), host.progress.clone()))
+        });
+        if let Some((post, all)) = news {
+            post(Event::Progress(all));
+        }
     }
     if m == OVERLAY {
         // The icon belongs to the program and may be gone once it has its answer.
@@ -666,9 +714,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 stand_in(LIST.load(Relaxed));
                 badges(|all| {
                     let n = all.len();
-                    all.retain(|w, _| IsWindow(Some(hwnd(*w))).as_bool());
+                    all.retain(|w, _| crate::wins::exists(*w));
                     n != all.len()
                 });
+                HOST.with_borrow_mut(|host| host.iter_mut().for_each(|host| host.progress.retain(|w, _| crate::wins::exists(*w))));
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 let mut first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
                 let mut back = false;
@@ -724,7 +773,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], badges: Badges::new(), post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
+        HOST.set(Some(Host { icons: vec![], badges: Badges::new(), progress: HashMap::new(), post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
@@ -1141,6 +1190,17 @@ mod tests {
         assert!(!put_badge(&mut all, 7, number(1)), "the same one again, nothing to draw");
         assert!(put_badge(&mut all, 7, number(2)) && all[&7].bgra[0] == 2);
         assert!(put_badge(&mut all, 7, None) && all.is_empty());
+    }
+    #[test]
+    fn progress_grows_pauses_and_ends() {
+        let mut all = HashMap::new();
+        let mut go = |m, l| (put_progress(&mut all, 7, m, l), all.get(&7).map(|p| (p.percent, p.pace)));
+        assert_eq!(go(PACE, TBPF_INDETERMINATE.0 as isize), (false, None), "no number to show");
+        assert_eq!(go(DONE, WHOLE / 2), (true, Some((50, Pace::Going))));
+        assert_eq!(go(DONE, WHOLE / 2 + 1), (false, Some((50, Pace::Going))), "less than one per cent more");
+        assert_eq!(go(PACE, TBPF_PAUSED.0 as isize), (true, Some((50, Pace::Paused))));
+        assert_eq!(go(DONE, WHOLE * 9), (true, Some((100, Pace::Paused))));
+        assert_eq!(go(PACE, 0), (true, None));
     }
     #[test]
     fn rubbish_is_refused() {
