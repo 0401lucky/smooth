@@ -533,7 +533,11 @@ pub fn month(m: u8) -> &'static str {
 }
 /// `December 2026`.
 pub fn month_year(d: crate::date::Date) -> String {
-    current().head().month_year.replace("{month}", month(d.m)).replace("{year}", &d.y.to_string())
+    month_and_year(month(d.m), &d.y.to_string())
+}
+/// The same with the month and the year of another calendar.
+pub fn month_and_year(month: &str, year: &str) -> String {
+    current().head().month_year.replace("{month}", month).replace("{year}", year)
 }
 /// Polish names of days are written small, but not at the beginning of a line.
 pub fn capital(s: &str) -> String {
@@ -547,9 +551,12 @@ pub fn first_day() -> &'static str {
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
     let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
-    let head = current().head();
-    let day = if d.d == 1 { head.first_day.to_string() } else { d.d.to_string() };
-    head.long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &day).replace("{month}", month)
+    weekday_and_day(d.weekday(), &d.d.to_string(), month)
+}
+/// The same with the day and the month of another calendar.
+pub fn weekday_and_day(w: usize, day: &str, month: &str) -> String {
+    let day = if day == "1" { first_day() } else { day };
+    current().head().long_date.replace("{weekday}", weekday(w)).replace("{day}", day).replace("{month}", month)
 }
 
 pub fn span(secs: i64) -> String {
@@ -735,6 +742,7 @@ mod tests {
         assert_eq!([plural(0, "day", "days"), plural(1, "day", "days"), plural(2, "day", "days")], ["0 jour", "1 jour", "2 jours"].map(String::from));
         assert_eq!((long_date(crate::date::Date::new(2027, 1, 1)), pair("Wi-Fi", 1)), ("vendredi 1er janvier".into(), "Wi-Fi\u{a0}: 1".into()));
         assert_eq!(crate::calendars::Day::read("1|rajab|rajab|1448|1 rajab|1/7/1448").unwrap().full, "1er rajab");
+        assert_eq!(weekday_and_day(4, "1", "farvardin"), "vendredi 1er farvardin");
         set_language("en");
     }
     #[test]

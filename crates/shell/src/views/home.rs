@@ -4,7 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{countdown, minutes, part, Part};
-use smooth_core::i18n::{capital, long_date, pair, tr, weekday_short};
+use smooth_core::i18n::{capital, pair, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
@@ -39,9 +39,9 @@ fn weeks(st: &State) -> usize {
     if !st.month {
         return 1;
     }
-    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
+    let (first, len) = st.month_of(st.day);
     let start = first.week_start(st.first_day());
-    ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
+    ((first.days() - start.days() + len) as usize).div_ceil(7)
 }
 
 /// What there is room for.
@@ -149,7 +149,7 @@ pub fn draw(ui: &mut Ui) {
     ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
     head.cut_right(10.0);
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    let mut date = capital(&long_date(st.today()));
+    let mut date = capital(&st.long_date(st.today()));
     if let Some(d) = st.second(st.today()) {
         date += &format!(" · {}", d.full);
     }
@@ -591,7 +591,7 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
     if st.day != today {
         ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
-    let title = smooth_core::i18n::month_year(st.day);
+    let title = st.month_year(st.day);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
     let mut t = head.cut_left(w);
     if fixed.is_none() {
@@ -605,7 +605,8 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
         ui.text(&d.full, head, 12.0, 400, c.faint);
     }
 
-    let first = if whole { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(st.first_day());
+    let (from, len) = st.month_of(st.day);
+    let first = if whole { from } else { st.day }.week_start(st.first_day());
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
@@ -622,7 +623,7 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
             }
             let col = if on {
                 c.on_accent
-            } else if whole && d.m != st.day.m {
+            } else if whole && !(0..len).contains(&(d.days() - from.days())) {
                 c.faint
             } else {
                 c.text
@@ -646,12 +647,12 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
                 ui.center(short, rect(r.x, q.y + 18.0, r.w, 12.0), 9.0, 400, color);
                 detail = o.full.clone();
             }
-            ui.center(&d.d.to_string(), number, 13.5, 600, col);
+            ui.center(&st.day_number(d), number, 13.5, 600, col);
             let n = st.count(d, 3);
             for k in 0..n {
                 ui.p.circle(q.cx() + (k as f32 - (n as f32 - 1.0) / 2.0) * 5.0, dots, 1.7, if on { c.on_accent } else { c.accent });
             }
-            let spot = ui.spot(q, &long_date(d), 12.0, Act::Day(d));
+            let spot = ui.spot(q, &st.long_date(d), 12.0, Act::Day(d));
             spot.role = Role::Radio(on);
             spot.detail = detail;
         }

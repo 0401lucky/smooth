@@ -197,6 +197,12 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Calendar => {
+            let line = |of: Calendar| {
+                i(if st.cfg.general.calendar == of { g::CHECK } else { NONE }, super::settings::calendar_name(of), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.general.calendar = of)))
+            };
+            Calendar::MAIN.map(line).into()
+        }
         Menu::SecondCalendar => {
             let line = |of: Calendar| {
                 i(
@@ -205,7 +211,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                     Act::Set(std::rc::Rc::new(move |c: &mut Config| c.general.second_calendar = of)),
                 )
             };
-            Calendar::ALL.iter().filter(|of| **of != Calendar::Gregorian).map(|of| line(*of)).collect()
+            Calendar::ALL.iter().filter(|of| **of != st.cfg.general.calendar).map(|of| line(*of)).collect()
         }
         Menu::Fonts => {
             let now = st.cfg.look.font.as_str();

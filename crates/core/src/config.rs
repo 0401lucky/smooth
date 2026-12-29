@@ -154,9 +154,13 @@ choice!(
     Week { Auto, Monday, Saturday, Sunday }
 );
 choice!(
-    /// The calendars a day can be shown in.
+    /// The calendars a day can be shown in. `Off` is only for the second one.
     Calendar { Off, Gregorian, Persian, Islamic, Hebrew, Chinese, Vietnamese, Korean }
 );
+impl Calendar {
+    /// Those whose months can be the ones on show.
+    pub const MAIN: [Self; 4] = [Self::Gregorian, Self::Persian, Self::Islamic, Self::Hebrew];
+}
 choice!(Units { Celsius, Fahrenheit });
 choice!(
     /// How Start shows all apps: as tiles, or as a list under letters.
@@ -418,6 +422,8 @@ pub struct General {
     pub search_key: bool,
     pub clock: Clock,
     pub week: Week,
+    /// What months, days and years are counted by.
+    pub calendar: Calendar,
     /// Another one, whose days stand below those of the month.
     pub second_calendar: Calendar,
     pub welcomed: bool,
@@ -1093,6 +1099,7 @@ impl Default for General {
             search_key: true,
             clock: Clock::Auto,
             week: Week::Auto,
+            calendar: Calendar::Gregorian,
             second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
@@ -1401,6 +1408,9 @@ impl Config {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
+        if !Calendar::MAIN.contains(&self.general.calendar) {
+            self.general.calendar = Calendar::Gregorian;
+        }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
         self.bar.repair();
@@ -1597,6 +1607,12 @@ mod tests {
         let week = |t: &str| Config::parse(t).general.week;
         assert_eq!([week(""), week("[general]\nweek_starts_monday = true"), week("[general]\nweek_starts_monday = false")], [Week::Auto, Week::Monday, Week::Sunday]);
         assert_eq!(week("[general]\nweek_starts_monday = true\nweek = \"saturday\""), Week::Saturday, "what was chosen since counts");
+    }
+    #[test]
+    fn not_every_calendar_can_be_the_main_one() {
+        let of = |main: &str| Config::parse(&format!("[general]\ncalendar = \"{main}\"\nsecond_calendar = \"chinese\"")).general;
+        let read = ["persian", "chinese", "off", "maya"].map(|c| (of(c).calendar, of(c).second_calendar));
+        assert_eq!(read, [Calendar::Persian, Calendar::Gregorian, Calendar::Gregorian, Calendar::Gregorian].map(|c| (c, Calendar::Chinese)));
     }
     #[test]
     fn a_file_of_another_program_holds_no_settings() {

@@ -1,5 +1,5 @@
-//! Other calendars than the Gregorian one: the days of a second one stand below those of the month. All of this is only
-//! about what is shown, a `Date` stays what it is.
+//! Other calendars than the Gregorian one: the days of a second one stand below those of the month, and some can take its place. All of
+//! this is only about what is shown, a `Date` stays what it is.
 //!
 //! Windows knows them, in its ICU, and is asked with a `locale` and a pattern. One more needs its name in `Calendar`, in `locale` and in the
 //! settings.
@@ -72,6 +72,21 @@ pub fn locale(of: Calendar, tag: &str) -> Option<String> {
         Calendar::Korean => ("ko", "dangi", "latn"),
     };
     Some(format!("{}@calendar={calendar};numbers={numbers}", language.replace('-', "_")))
+}
+
+/// The first day of the month a day is in, and how many days that has. `number`: which day of the month a day is.
+pub fn month(day: Date, number: impl Fn(Date) -> Option<i64>) -> Option<(Date, i64)> {
+    let first = day.add(1 - number(day)?);
+    (28..=31).find(|n| number(first.add(*n)) == Some(1)).map(|n| (first, n))
+}
+/// The same day so many months further, or the last one where a month has fewer.
+pub fn further(day: Date, months: i64, number: impl Fn(Date) -> Option<i64>) -> Option<Date> {
+    let (mut first, mut len) = month(day, &number)?;
+    let at = day.days() - first.days();
+    for _ in 0..months.abs() {
+        (first, len) = month(first.add(if months > 0 { len } else { -1 }), &number)?;
+    }
+    Some(first.add(at.min(len - 1)))
 }
 
 /// A day of the lunar calendar of Vietnam, the way it is written there: an `N` stands for a leap month.
@@ -181,6 +196,23 @@ mod tests {
         assert_eq!(["pl", "zh-TW", "ja"].map(|l| locale(Calendar::Chinese, l).unwrap()[..2].to_string()), ["zh", "zh", "ja"]);
         assert_eq!(locale(Calendar::Off, "pl"), None);
     }
+    #[test]
+    fn months_are_found_and_turned() {
+        let number = |d: Date| Some(d.d as i64);
+        for (y, m, d) in [(2026, 1, 31), (2024, 2, 29), (2027, 2, 1), (2026, 12, 24)] {
+            let day = Date::new(y, m, d);
+            assert_eq!(month(day, number), Some((Date::new(y, m, 1), day.month_len() as i64)));
+            for n in [-14, -1, 0, 1, 12] {
+                assert_eq!(further(day, n as i64, number), Some(day.add_months(n)), "{day:?} {n}");
+            }
+        }
+        assert_eq!(month(Date::new(2026, 1, 1), |_| None), None);
+        // Months of 29 and 30 days in turn.
+        let moons = |d: Date| Some((d.days().rem_euclid(59)) % 30 + 1);
+        assert_eq!(month(Date::from_days(59 + 40), moons), Some((Date::from_days(59 + 30), 29)));
+        assert_eq!(further(Date::from_days(59 + 29), 1, moons), Some(Date::from_days(59 + 58)));
+    }
+
     fn on(y: i32, m: u8, d: u8) -> String {
         vietnamese(Date::new(y, m, d)).full
     }
