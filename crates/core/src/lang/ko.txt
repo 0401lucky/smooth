@@ -467,6 +467,7 @@ With %s where your words go = 검색어가 들어갈 자리에 %s
 This is not an address with %s in it = %s가 들어 있는 주소가 아닙니다
 Find files = 파일 검색
 Uses the index Windows already keeps = Windows에서 만든 검색 색인을 사용합니다.
+While that program is running, it finds the files, on all disks = 이 프로그램이 실행 중이면 모든 디스크에서 파일을 찾습니다
 Show recent files = 최근 파일 표시
 Show pinned apps = 고정된 앱 표시
 Where Start opens = 시작이 열리는 위치

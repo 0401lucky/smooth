@@ -466,6 +466,7 @@ With %s where your words go = С %s на месте ваших слов
 This is not an address with %s in it = Это не адрес с %s внутри
 Find files = Искать файлы
 Uses the index Windows already keeps = Использует существующий индекс Windows
+While that program is running, it finds the files, on all disks = Пока эта программа запущена, файлы ищет она, на всех дисках
 Show recent files = Показывать недавние файлы
 Show pinned apps = Показывать закреплённые приложения
 Where Start opens = Где открывается «Пуск»

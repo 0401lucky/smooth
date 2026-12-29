@@ -695,6 +695,8 @@ pub struct SearchCfg {
     /// The address of a search of one's own, with `%s` in it.
     pub own: String,
     pub files: bool,
+    /// Ask the program Everything for them while it is running.
+    pub everything: bool,
     pub start_at: StartAt,
     pub start_size: StartSize,
     pub pinned: bool,
@@ -861,6 +863,7 @@ impl Default for SearchCfg {
             engine: Engine::Google,
             own: String::new(),
             files: true,
+            everything: false,
             start_at: StartAt::Pill,
             start_size: StartSize::Normal,
             pinned: true,

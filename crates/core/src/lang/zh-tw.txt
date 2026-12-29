@@ -468,6 +468,7 @@ With %s where your words go = 用 %s 代表要搜尋的內容
 This is not an address with %s in it = 這不是包含 %s 的網址
 Find files = 尋找檔案
 Uses the index Windows already keeps = 使用 Windows 現有的索引
+While that program is running, it finds the files, on all disks = 該程式執行時由它尋找檔案，涵蓋所有磁碟
 Show recent files = 顯示最近使用的檔案
 Show pinned apps = 顯示已釘選的應用程式
 Where Start opens = 「開始」在哪裡開啟

@@ -472,6 +472,7 @@ With %s where your words go = Con %s donde van sus palabras
 This is not an address with %s in it = No es una dirección que contenga %s
 Find files = Buscar archivos
 Uses the index Windows already keeps = Usa el índice que Windows ya mantiene
+While that program is running, it finds the files, on all disks = Mientras ese programa está abierto, busca los archivos en todos los discos
 Show recent files = Mostrar archivos recientes
 Show pinned apps = Mostrar las aplicaciones ancladas
 Where Start opens = Dónde se abre Inicio

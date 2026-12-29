@@ -468,6 +468,7 @@ With %s where your words go = 検索する言葉の場所に %s を入れます
 This is not an address with %s in it = %s を含むアドレスではありません
 Find files = ファイルを検索する
 Uses the index Windows already keeps = Windowsの検索インデックスを使います
+While that program is running, it finds the files, on all disks = このプログラムの実行中は、すべてのディスクのファイルを検索します
 Show recent files = 最近使ったファイルを表示
 Show pinned apps = ピン留めしたアプリを表示
 Where Start opens = スタートを開く場所

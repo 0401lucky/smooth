@@ -464,6 +464,7 @@ With %s where your words go = Z %s w miejscu szukanych słów
 This is not an address with %s in it = To nie jest adres zawierający %s
 Find files = Szukaj plików
 Uses the index Windows already keeps = Korzysta z indeksu, który Windows i tak prowadzi
+While that program is running, it finds the files, on all disks = Gdy ten program działa, to on szuka plików, na wszystkich dyskach
 Show recent files = Pokazuj ostatnie pliki
 Show pinned apps = Pokazuj przypięte aplikacje
 Where Start opens = Gdzie otwiera się Start
