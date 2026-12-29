@@ -389,6 +389,8 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// The menu of an app has what the app offers there: recent folders, things to do.
+    pub jumps: bool,
     /// Show a window whole while pointing at its preview.
     pub peek: bool,
     pub disk: DiskShows,
@@ -825,6 +827,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            jumps: true,
             peek: false,
             disk: DiskShows::Free,
             pins: None,

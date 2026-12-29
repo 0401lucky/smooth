@@ -9,6 +9,7 @@ use smooth_core::feeds::{Town, Weather};
 use smooth_core::habits::Habits;
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::jumps::Group;
 use smooth_core::lyrics::{self, Line};
 use smooth_core::release::{Release, Version};
 use smooth_core::start::{Folder, StartPins, Tile};
@@ -204,6 +205,8 @@ pub enum Act {
     Windows(String),
     Launch(String),
     Admin(String),
+    /// Something the app itself offers in its menu: a program and what it is given.
+    Jump(String, String),
     NewWindow(String),
     Pin(String),
     Unpin(String),
@@ -484,6 +487,8 @@ pub struct State {
     pub active: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
+    /// What the app whose menu is open offers in it.
+    pub jumps: Vec<Group>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
@@ -654,6 +659,7 @@ impl State {
             attention: Default::default(),
             agents: None,
             tasks: vec![],
+            jumps: vec![],
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
