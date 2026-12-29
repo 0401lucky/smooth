@@ -45,12 +45,9 @@ pub fn cols(st: &State, folder: bool) -> usize {
     }
 }
 /// The apps listed below the pins.
-fn listed(st: &State) -> &[smooth_platform::apps::App] {
-    if st.cfg.search.all_apps {
-        &st.apps
-    } else {
-        &[]
-    }
+fn listed(st: &State) -> Vec<&smooth_platform::apps::App> {
+    let s = &st.cfg.search;
+    st.apps.iter().filter(|a| s.all_apps && !s.hidden.contains(&a.id)).collect()
 }
 /// The same as a list.
 fn rows(st: &State) -> Vec<Row> {
@@ -388,6 +385,7 @@ pub fn body(ui: &mut Ui) {
 
 fn list(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let all = listed(st);
     for row in rows(st) {
         let r = a.cut_top(row_height(&row)).inset(2.0, 1.0);
         let (pic, text) = (rect(r.x + 10.0, r.cy() - 13.0, 26.0, 26.0), rect(r.x + 48.0, r.y, r.w - 60.0, r.h));
@@ -404,7 +402,7 @@ fn list(ui: &mut Ui, mut a: Rect) {
                 ui.text(&name, rect(text.x, r.y, text.w - 80.0, r.h), 13.0, 400, c.text);
             }
             Row::App { at, inside } => {
-                let app = &listed(st)[at];
+                let app = all[at];
                 let by = if inside { 32.0 } else { 0.0 };
                 let r = rect(r.x + by, r.y, r.w - by, r.h);
                 ui.spot(r, &app.name, 12.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
@@ -527,6 +525,8 @@ mod tests {
         st.cfg.search.apps_as = AppsAs::List;
         assert_eq!(letters(&st)[1], ('B', top + LETTER + APP));
         assert_eq!(list_height(&st), top + 7.0 * LETTER + 8.0 * APP);
+        st.cfg.search.hidden = vec!["Alpha".into()];
+        assert_eq!(letters(&st)[0], ('B', top));
         (st.cfg.search.pinned, st.cfg.search.all_apps) = (false, false);
         assert_eq!(list_height(&st), 0.0);
     }

@@ -719,6 +719,8 @@ pub struct SearchCfg {
     pub apps_as: AppsAs,
     /// The list has the folders of the Start menu of Windows.
     pub folders: bool,
+    /// App ids that are not among them; the search still finds those.
+    pub hidden: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -889,6 +891,7 @@ impl Default for SearchCfg {
             all_apps: true,
             apps_as: AppsAs::Grid,
             folders: false,
+            hidden: vec![],
         }
     }
 }
