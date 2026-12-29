@@ -26,7 +26,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keyboard, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, badges, keyboard, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -204,6 +204,8 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
+    /// The same for the numbers on the icons.
+    pub badges: Option<Sender<notify::Cmd>>,
     pub keyboard: Option<Sender<keyboard::Ask>>,
     pub desks: Option<os::desks::Watch>,
     pub light: Sender<power::Cmd>,
@@ -423,6 +425,7 @@ impl App {
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
+            badges: st.cfg.bar.badges.then(|| badges::start(link.post(Msg::Numbers))),
             keyboard: None,
             desks: None,
             light: power::brightness(link.post(Msg::Screens)),
@@ -1540,6 +1543,10 @@ impl App {
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
+            Msg::Numbers(n) => {
+                st.numbers = n;
+                self.dirty |= topic::APPS;
+            }
             Msg::NotSaved(p) => self.not_saved(&p),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
@@ -2088,6 +2095,7 @@ impl App {
             self.tray_hover.end();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
+            self.st.badges.clear();
         }
         self.reserve();
     }
@@ -2938,6 +2946,10 @@ impl App {
                 self.tray_pictures();
                 self.dirty |= topic::TRAY;
             }
+            tray::Event::Badges(all) => {
+                self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                self.dirty |= topic::APPS;
+            }
             tray::Event::Balloon { hwnd, title, body, icon } => {
                 // Its icon may be one from before we started, which nobody told us about.
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
@@ -3216,6 +3228,13 @@ impl App {
             self.st.notes_denied = false;
         }
         self.banners();
+        if was.bar.badges != now.bar.badges {
+            if let Some(old) = self.to.badges.take() {
+                let _ = old.send(notify::Cmd::Stop);
+            }
+            self.to.badges = now.bar.badges.then(|| badges::start(self.link.post(Msg::Numbers)));
+            self.st.numbers.clear();
+        }
         if was.status.keyboard != now.status.keyboard {
             self.look_at_keyboard();
         }

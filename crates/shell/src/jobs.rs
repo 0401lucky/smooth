@@ -64,6 +64,7 @@ pub enum Msg {
     Desks(os::desks::Desks),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
+    Numbers(os::badges::Numbers),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),

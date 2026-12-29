@@ -703,6 +703,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
+            if let Some(b) = &s.badge {
+                b.draw(p, b.place(s.r));
+            }
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
@@ -883,6 +886,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.left_out = vec![("MSEdge".into(), Aside::ClickThrough), ("Notes".into(), Aside::Asked)];
     st.active = 21;
     st.attention.insert(61);
+    // A red dot, the plainest badge there is.
+    let round: Vec<u8> = (0..1024i32).flat_map(|i| if (i % 32 * 2 - 31).pow(2) + (i / 32 * 2 - 31).pow(2) < 900 { [60, 60, 230, 255] } else { [0; 4] }).collect();
+    st.badges.insert(61, Bitmap::new(32, 32, round));
+    st.numbers.insert(st.apps[1].id.to_lowercase(), "3".into());
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;
     let mut cover = vec![];
