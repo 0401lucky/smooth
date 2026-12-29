@@ -2,7 +2,7 @@
 use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{Color, Contrast, Palette};
 use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{Date, countdown, minutes};
 use smooth_core::edit::TextBox;
@@ -566,6 +566,8 @@ impl TrayDrag {
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
+    /// While a contrast theme is on in Windows, its colours are the ones to use.
+    pub contrast: Option<Contrast>,
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
@@ -788,6 +790,7 @@ impl State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,
+            contrast: None,
             accent,
             now,
             user: String::new(),
@@ -923,14 +926,19 @@ impl State {
     }
     /// The colours for everything.
     pub fn colour(&mut self, dark: bool, accent: Color) {
+        if let Some(c) = self.contrast {
+            self.pal = Palette::contrast(c);
+            return;
+        }
         let look = &self.cfg.look;
         self.pal = Palette::new(dark, accent, look.tint);
-        self.pal.rim = match look.border {
-            Border::Normal => self.pal.rim,
+        let line = match look.border {
+            Border::Normal => return,
             Border::Clear if dark => Color::WHITE.alpha(0.45),
             Border::Clear => Color::BLACK.alpha(0.30),
-            Border::Off => self.pal.rim.alpha(0.0),
+            Border::Off => Color::WHITE.alpha(0.0),
         };
+        self.pal.rim = (line, line.alpha(line.a * 0.6));
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)

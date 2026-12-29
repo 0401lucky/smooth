@@ -56,6 +56,9 @@ cheapest that still looks like glass) and *solid* (also used when Windows is tol
 While power is saved (`State::saving`, by default while Windows saves energy), the wallpaper takes the place of live glass, the springs are
 the calm ones, and nothing moves without end: no sound wave, no title that scrolls by. Windows says when that begins and ends; nobody asks it.
 
+In a contrast theme (`State::contrast`) every colour is one of the theme, the glass is solid and has no shadow, and `Palette::edge` is set:
+`Ui::plate` and `Ui::chosen` draw an outline then, where a faint fill would not be seen.
+
 The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
 blur between backdrop and tint that takes care of those (`Glass::over`).
 

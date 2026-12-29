@@ -336,6 +336,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LINES.set(None);
                 push(Ev::Settings(w.0 as u32));
             }
+            // Another contrast theme, after the setting itself.
+            WM_SYSCOLORCHANGE => push(Ev::Settings(0)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),

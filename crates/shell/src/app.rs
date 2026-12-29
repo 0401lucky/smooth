@@ -417,6 +417,7 @@ impl App {
         st.stash.most = Some(st.cfg.feeds.remember);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
+        st.contrast = util::contrast();
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -1148,9 +1149,9 @@ impl App {
                 if std::mem::replace(&mut self.st.all_dark, dark) != dark {
                     self.dirty |= topic::POWER;
                 }
-                let look = util::system_look();
-                if look != self.st.look {
-                    self.st.look = look;
+                let (look, contrast) = (util::system_look(), util::contrast());
+                if (look, contrast) != (self.st.look, self.st.contrast) {
+                    (self.st.look, self.st.contrast) = (look, contrast);
                     self.look();
                     self.restyle();
                     self.wallpaper();
@@ -1857,14 +1858,15 @@ impl App {
             reduced: !self.st.moves(),
         };
         self.st.colour(dark, accent);
+        let dark = self.st.pal.dark;
         if (crate::icons::LIGHT.swap(!dark, Relaxed) == dark) | (crate::icons::ROUND.swap(cfg.bar.round_icons, Relaxed) != cfg.bar.round_icons) {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
         self.tray_pictures();
     }
-    /// Without transparency in Windows there is nothing to blur.
+    /// Without transparency in Windows there is nothing to blur, and a contrast theme wants a plain background.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        !self.st.look.transparency || self.st.contrast.is_some() || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::win11() || self.st.saving()))

@@ -1,4 +1,5 @@
 //! Small helpers shared by the other modules.
+use smooth_core::color::{rgb, Contrast};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Time::*;
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
@@ -213,6 +215,22 @@ pub fn set_all_dark(dark: bool) {
     unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None) };
 }
 
+/// The colours of the contrast theme, while one is on.
+pub fn contrast() -> Option<Contrast> {
+    unsafe {
+        let mut h = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, h.cbSize, Some(&mut h as *mut _ as _), Default::default()).ok()?;
+        // Kept as 0x00bbggrr.
+        let c = |i| rgb(GetSysColor(i).swap_bytes() >> 8);
+        h.dwFlags.contains(HCF_HIGHCONTRASTON).then(|| Contrast {
+            window: c(COLOR_WINDOW),
+            text: c(COLOR_WINDOWTEXT),
+            highlight: c(COLOR_HIGHLIGHT),
+            highlight_text: c(COLOR_HIGHLIGHTTEXT),
+            link: c(COLOR_HOTLIGHT),
+        })
+    }
+}
 pub fn system_look() -> SystemLook {
     unsafe {
         let mut anim = BOOL(1);
