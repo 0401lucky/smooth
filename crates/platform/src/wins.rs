@@ -407,6 +407,43 @@ pub fn resize(h: isize, up: bool) {
         }
     }
 }
+/// Win+Left and Win+Right: over one half of its screen. Waits for the window, so not for the interface.
+pub fn halve(h: isize, right: bool) {
+    unsafe {
+        let w = hwnd(h);
+        if GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 == 0 || hung(h) || fullscreen(h).is_some() {
+            return;
+        }
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut i).as_bool() {
+            return;
+        }
+        if IsZoomed(w).as_bool() {
+            let _ = ShowWindow(w, SW_RESTORE);
+        }
+        let mut r = RECT::default();
+        if let (Ok(_), Some(q)) = (GetWindowRect(w, &mut r), seen(w)) {
+            let (work, middle) = (i.rcWork, (i.rcWork.left + i.rcWork.right) / 2);
+            let (left, end) = if right { (middle, work.right) } else { (work.left, middle) };
+            // With its invisible edges around that.
+            let (x, y) = (left - (q.left - r.left), work.top - (q.top - r.top));
+            let _ = SetWindowPos(w, None, x, y, end + r.right - q.right - x, work.bottom + r.bottom - q.bottom - y, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+/// Win+Shift+Left and Win+Shift+Right: to the next screen on that side, and after the last to the first.
+pub fn next_screen(h: isize, right: bool) {
+    let all = crate::util::monitors();
+    if let Some(l) = beside(&all, monitor_of(h), right).and_then(|m| landing(h, m.x + m.w / 2, m.y + m.h / 2)) {
+        move_to(h, &l);
+    }
+}
+fn beside(all: &[crate::util::Monitor], from: isize, right: bool) -> Option<&crate::util::Monitor> {
+    let mut all: Vec<_> = all.iter().collect();
+    all.sort_by_key(|m| (m.x, m.y));
+    let at = all.iter().position(|m| m.id == from)?;
+    (all.len() > 1).then(|| all[(at + if right { 1 } else { all.len() - 1 }) % all.len()])
+}
 pub fn close(h: isize) {
     unsafe {
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
@@ -884,6 +921,16 @@ mod tests {
         // As measured at 175 %.
         assert!(banner_wide(693, 168) && !banner_wide(630, 168) && !banner_wide(1, 168));
         assert!(banner_wide(396, 96) && banner_wide(495, 120) && !banner_wide(360, 96));
+    }
+    #[test]
+    fn the_next_screen_goes_round() {
+        let at = |id: isize, x: i32| crate::util::Monitor { id, name: String::new(), x, y: 0, w: 1920, h: 1080, scale: 1.0, primary: x == 0 };
+        // The one on the left was plugged in last.
+        let all = [at(1, 0), at(2, 1920), at(3, -1920)];
+        let to = |from, right| beside(&all, from, right).map(|m| m.id);
+        assert_eq!([to(3, true), to(1, true), to(2, true)], [Some(1), Some(2), Some(3)]);
+        assert_eq!([to(3, false), to(1, false), to(9, false)], [Some(2), Some(3), None]);
+        assert_eq!(beside(&all[..1], 1, true), None, "nowhere to go");
     }
     #[test]
     fn a_window_shows_the_icon_it_was_given() {

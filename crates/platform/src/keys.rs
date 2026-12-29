@@ -396,9 +396,9 @@ fn may_change_language(vk: u16, down: bool, h: Held, modes: bool) -> bool {
 /// The shortcuts of Windows that the shell can carry out by itself.
 fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
     if shift {
-        v == VK_S
+        matches!(v, VK_S | VK_LEFT | VK_RIGHT)
     } else {
-        matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN)
+        matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT)
     }
 }
 
@@ -675,6 +675,20 @@ mod tests {
         }
         let v = run(&mut Machine::default(), &On { deaf: true, ..ALL }, &[(LWIN, true), (0x33, true), (0x33, false), (LWIN, false)]);
         assert_eq!((v[1].key, v[3].key), (Some(Key::App(2, false)), None));
+        // To a side, and with Shift to the next screen, whichever of the two is let go first.
+        for arrow in [VK_LEFT.0, VK_RIGHT.0] {
+            let on = On { deaf: true, ..ALL };
+            let v = run(&mut Machine::default(), &on, &[(LWIN, true), (arrow, true), (arrow, true), (LWIN, false), (arrow, false), (arrow, true)]);
+            assert_eq!((v[1].key, v[2].key, v[3].key), (Some(Key::Native(arrow, false)), None, None));
+            assert!(v[..5].iter().all(|v| v.swallow) && v[5] == Verdict::default());
+            let shift = VK_LSHIFT.0;
+            let v = run(&mut Machine::default(), &on, &[(LWIN, true), (shift, true), (arrow, true), (shift, false), (arrow, false), (LWIN, false)]);
+            assert_eq!((v[2].key, v[5].key), (Some(Key::Native(arrow, true)), None));
+            assert!([0, 2, 4, 5].iter().all(|n| v[*n].swallow) && !v[1].swallow && !v[3].swallow, "Windows knows Shift and needs its release");
+            // Where Windows takes our keys, it does all of it by itself.
+            let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (arrow, true), (arrow, false), (LWIN, false)]);
+            assert!(v.iter().all(|v| *v == Verdict::default()));
+        }
         // Win left to Windows stays with Windows, whatever becomes of our keys.
         let v = run(&mut Machine::default(), &On { deaf: true, win: false, ..ALL }, &[(LWIN, true), (LWIN, false)]);
         assert!(v.iter().all(|v| !v.swallow && v.key.is_none()));
