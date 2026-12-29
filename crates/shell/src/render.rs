@@ -6,9 +6,9 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
-use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::color::{Color, Palette, rgb};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, Several, StartButton, StartSize};
-use smooth_core::date::{minutes, Date};
+use smooth_core::date::{Date, minutes};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::i18n::tr;
@@ -53,6 +53,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 None => eprintln!("no such setting: {change}"),
             }
         }
+        st.colour(st.pal.dark, st.accent);
         if !st.cfg.status.names_keyboard(&[1, 2]) {
             st.keyboard = Default::default();
         }
@@ -669,7 +670,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -811,20 +812,20 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], screen: (f32, f32), scale: f3
                     let r = r.offset(0.0, h - ctx.h + if whole { layout::sink(st) } else { 0.0 });
                     let what = What::Island(i);
                     if !whole {
-                        glass(p, st, r, views::radius(&what, r.h));
+                        glass(p, st, r, views::radius(st, &what, r.h));
                     }
                     view(p, st, ctx, &what, r, 0.0);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                glass(p, st, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r, scroll);
                 if let Some(f) = st.start_folder().filter(|_| *x == What::Start) {
                     let sheet = What::StartFolder(f.id);
                     let (w, h) = views::start::folder_size(st, ctx);
                     let folder = r.center(w, h);
-                    let radius = views::radius(&sheet, h);
+                    let radius = views::radius(st, &sheet, h);
                     p.fill(folder, radius, st.pal.tint.0.alpha(1.0));
                     glass(p, st, folder, radius);
                     view(p, st, ctx, &sheet, folder, scroll);
@@ -870,7 +871,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
         st.desktops.insert(1, Bitmap::new(p.w, p.h, p.bgra));
     }
-    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.colour(dark, st.accent);
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),

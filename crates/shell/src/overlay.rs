@@ -322,8 +322,9 @@ impl Overlay {
         }
         Ok(o)
     }
-    fn shadow(st: &State) -> f32 {
-        st.cfg.look.shadows / 100.0 * if st.pal.dark { 1.0 } else { 0.55 }
+    /// How strong the shadows are, and how round.
+    fn shadow(st: &State) -> (f32, f32) {
+        (st.cfg.look.shadows / 100.0 * if st.pal.dark { 1.0 } else { 0.55 }, st.cfg.look.corners / 100.0)
     }
     fn glow(st: &State) -> Color {
         st.pal.accent.alpha(0.55)
@@ -969,7 +970,7 @@ impl Overlay {
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
-            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
         if v != self.region {
             let bounds = smooth_core::layout::input_bounds(&v, self.m.w, self.m.h);

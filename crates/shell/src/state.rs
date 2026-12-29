@@ -3,8 +3,8 @@ use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, AtRest, Config, Corner, DateShows, Hide, Island, Previews, Profile, Several, Tool, TrayDrop};
-use smooth_core::date::{countdown, minutes, Date};
+use smooth_core::config::{Agents, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Several, Tool, TrayDrop};
+use smooth_core::date::{Date, countdown, minutes};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::habits::Habits;
@@ -174,6 +174,7 @@ pub enum Slide {
     Seek,
     Tint,
     Shadows,
+    Corners,
     IconSize,
     Growth,
     Recent,
@@ -900,6 +901,17 @@ impl State {
             installed: false,
             settings_at: (0.0, 0.0),
         }
+    }
+    /// The colours for everything.
+    pub fn colour(&mut self, dark: bool, accent: Color) {
+        let look = &self.cfg.look;
+        self.pal = Palette::new(dark, accent, look.tint);
+        self.pal.rim = match look.border {
+            Border::Normal => self.pal.rim,
+            Border::Clear if dark => Color::WHITE.alpha(0.45),
+            Border::Clear => Color::BLACK.alpha(0.30),
+            Border::Off => self.pal.rim.alpha(0.0),
+        };
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
