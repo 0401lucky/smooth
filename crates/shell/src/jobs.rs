@@ -104,8 +104,8 @@ pub enum Msg {
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
-    /// One of the programs has answered.
-    Asked,
+    /// One of the programs has answered, or a file with limits was written.
+    MoreLimits,
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -546,7 +546,7 @@ pub fn limits(link: &Link, cfg: &Ai, by: Audience) {
             }
         }
         if new {
-            link.send(Msg::Asked);
+            link.send(Msg::MoreLimits);
         }
     });
 }
@@ -594,6 +594,19 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     }
     // A slow custom source may have kept this worker alive across an account switch.
     (since() == codex_since).then(|| (usage::in_order(usage::merge(all)), found))
+}
+/// Tells when a file with limits of one's own changes, for as long as the answer is kept. Others may be written all the time next to it.
+pub fn watch_source(link: &Link, path: &str) -> Option<os::files::Watch> {
+    let (link, path) = (link.clone(), PathBuf::from(path));
+    let dir = path.parent()?.to_path_buf();
+    let written = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let mut last = written(&path);
+    os::files::watch(&dir, move || {
+        let now = written(&path);
+        if now != std::mem::replace(&mut last, now) {
+            link.send(Msg::MoreLimits);
+        }
+    })
 }
 /// A page that was asked for before.
 struct Page {

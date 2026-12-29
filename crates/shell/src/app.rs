@@ -261,6 +261,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// The files with limits of one's own.
+    sources: Vec<(String, Option<os::files::Watch>)>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     /// The app whose message was clicked, and the window that was in front then.
@@ -464,6 +466,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            sources: vec![],
             agents_at: None,
             unanswered: None,
             hover: None,
@@ -552,7 +555,10 @@ impl App {
             os::downloads::watch(a.link.post(Msg::Downloaded));
         }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
-        os::files::watch(&util::data_dir(), a.link.post(|()| Msg::DataChanged));
+        let link = a.link.clone();
+        // To the very end.
+        std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
+        a.watch_sources();
         a.refresh_apps();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         a.wallpaper();
@@ -1801,7 +1807,8 @@ impl App {
                 }
                 self.limits();
             }
-            Msg::Asked => self.after(Tick::Limits, 0),
+            // Not at once, as many write in pieces.
+            Msg::MoreLimits => self.after(Tick::Limits, 1000),
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -3369,6 +3376,7 @@ impl App {
             self.after(Tick::Agents, 0);
         }
         if was.ai != now.ai {
+            self.watch_sources();
             self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
@@ -3403,6 +3411,15 @@ impl App {
         self.dirty = topic::ALL;
     }
 
+    fn watch_sources(&mut self) {
+        let files: Vec<&String> = self.st.cfg.ai.sources.iter().filter(|s| !s.starts_with("https://")).collect();
+        self.sources.retain(|w| files.contains(&&w.0));
+        for f in files {
+            if !self.sources.iter().any(|w| w.0 == *f) {
+                self.sources.push((f.clone(), jobs::watch_source(&self.link, f)));
+            }
+        }
+    }
     /// Take over what somebody else wrote into the settings file, and leave the file as it is. What was changed in the program
     /// and is not written yet comes first.
     fn reread(&mut self) {
