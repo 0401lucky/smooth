@@ -403,6 +403,8 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
+    /// How dark the shadows are, in per cent. At 0 there are none.
+    pub shadows: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -985,6 +987,7 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
+            shadows: 100.0,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -1236,6 +1239,8 @@ impl Config {
             pins.repair();
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        let part = &mut self.look.shadows;
+        *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -1639,6 +1644,8 @@ mod tests {
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        let shadows = |v: &str| Config::parse(&format!("[look]\nshadows = {v}")).look.shadows;
+        assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(shadows), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 }

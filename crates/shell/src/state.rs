@@ -173,6 +173,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Shadows,
     IconSize,
     Growth,
     Recent,

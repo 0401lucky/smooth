@@ -323,11 +323,7 @@ impl Overlay {
         Ok(o)
     }
     fn shadow(st: &State) -> f32 {
-        if st.pal.dark {
-            1.0
-        } else {
-            0.55
-        }
+        st.cfg.look.shadows / 100.0 * if st.pal.dark { 1.0 } else { 0.55 }
     }
     fn glow(st: &State) -> Color {
         st.pal.accent.alpha(0.55)
