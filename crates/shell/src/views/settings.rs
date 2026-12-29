@@ -564,6 +564,13 @@ fn islands(l: &mut List) {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));
         }
     }
+    if Island::ALL.iter().any(|i| i.meter() && cfg.bar.zone(*i).is_some()) {
+        l.pick(
+            tr("Meters"),
+            tr("Memory, processor and the like"),
+            picks!(cfg.bar.meters, bar.meters; tr("Full") => Meters::Full, tr("Compact") => Meters::Compact, tr("Only the number") => Meters::Number),
+        );
+    }
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
     l.toggle(tr("An arrow for the other tray icons"), tr("Opens them next to the bar instead of in quick settings"), cfg.bar.tray_arrow, |c| {
         c.bar.tray_arrow ^= true;

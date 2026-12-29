@@ -96,6 +96,10 @@ choice!(
     GpuShows { Load, Memory, Temperature }
 );
 choice!(
+    /// How much the meters say: all, a ring with one number, or only the number.
+    Meters { Full, Compact, Number }
+);
+choice!(
     /// What the pill shows while nothing is going on. `Weather` is the date until there is a forecast. `Nothing`: the pill is not on
     /// the bar until there is something to say.
     AtRest { Greeting, Date, Weather, Words, Dot, Nothing }
@@ -227,6 +231,10 @@ impl Island {
         Island::Desktops,
         Island::ShowDesktop,
     ];
+    /// Those that measure the computer.
+    pub fn meter(self) -> bool {
+        matches!(self, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network)
+    }
     /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -489,6 +497,7 @@ pub struct Bar {
     pub previews: Previews,
     /// Show a window whole while pointing at its preview.
     pub peek: bool,
+    pub meters: Meters,
     pub disk: DiskShows,
     pub desktops: Desks,
     pub scrolling: Scrolling,
@@ -1060,6 +1069,7 @@ impl Default for Bar {
             badges: true,
             previews: Previews::Always,
             peek: false,
+            meters: Meters::Full,
             disk: DiskShows::Free,
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,

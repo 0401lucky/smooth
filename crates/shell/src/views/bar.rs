@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Percentage, Several, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -98,6 +98,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
+            // What was left out, and which number it is.
+            i if i.meter() && st.cfg.bar.meters != Meters::Full => Some(format!("{} · {}", s.label, s.detail)),
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot && st.pill(ctx.monitor) == Pill::Idle => Some(s.label.clone()),
             _ => None,
         };
@@ -113,7 +115,11 @@ pub fn meters(st: &State) -> [(u32, String); 5] {
 /// Those with a curve. It moves on even then.
 pub fn curves(st: &State) -> u32 {
     use super::topic::*;
-    CPU | if gpu(st).1 == GpuShows::Load { GPU } else { 0 }
+    match st.cfg.bar.meters {
+        Meters::Full if gpu(st).1 == GpuShows::Load => CPU | GPU,
+        Meters::Full => CPU,
+        _ => 0,
+    }
 }
 /// The graphics card, and what there is to tell about it. Not every one knows its temperature.
 fn gpu(st: &State) -> (Option<&Gpu>, GpuShows) {
@@ -447,9 +453,23 @@ fn desks(f: &mut Flow, st: &State) {
     f.gap(8.0);
 }
 
+/// One number with a ring around the sign, or all by itself. Then its colour has to say when it is too much.
+fn short(f: &mut Flow, form: Meters, glyph: char, v: f32, says: &str, like: &str) {
+    let c = f.c;
+    if form == Meters::Number {
+        let w = f.wide(says, 13.0, 600).max(f.wide(like, 13.0, 600)).ceil() + 1.0;
+        return f.add(w, |ui, r| ui.center(says, r, 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text }));
+    }
+    gauge(f, v, glyph);
+    f.gap(6.0);
+    f.sized(says, like, 13.0, 600, c.text);
+}
 /// How much of some memory is taken.
-fn filled(f: &mut Flow, glyph: char, used: u64, total: u64) {
+fn filled(f: &mut Flow, form: Meters, glyph: char, used: u64, total: u64) {
     let (c, v) = (f.c, part(used, total));
+    if form != Meters::Full {
+        return short(f, form, glyph, v, &percent(v), &percent(1.0));
+    }
     gauge(f, v, glyph);
     f.gap(8.0);
     f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
@@ -459,11 +479,14 @@ fn filled(f: &mut Flow, glyph: char, used: u64, total: u64) {
     f.sized(&bytes(used), &bytes(total / GB * GB + GB * 4 / 5), 12.5, 400, c.dim);
 }
 /// How hard something works, now and lately. `None`: nobody knows.
-fn busy(f: &mut Flow, glyph: char, load: Option<f32>, lately: &std::collections::VecDeque<f32>) {
-    let c = f.c;
+fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std::collections::VecDeque<f32>) {
+    let (c, says) = (f.c, load.map_or("–".into(), percent));
+    if form != Meters::Full {
+        return short(f, form, glyph, load.unwrap_or(0.0), &says, &percent(1.0));
+    }
     f.add(17.0, |ui, r| sign(ui, glyph, r, 15.0, c.dim));
     f.gap(7.0);
-    f.sized(&load.map_or("–".into(), percent), &percent(1.0), 13.0, 600, c.text);
+    f.sized(&says, &percent(1.0), 13.0, 600, c.text);
     f.gap(8.0);
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
 }
@@ -586,27 +609,36 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(10.0);
+    let form = if i.meter() { st.cfg.bar.meters } else { Meters::Full };
+    // A ring is as far from the round end as from the edges.
+    let (before, after) = match form {
+        Meters::Full => (10.0, 14.0),
+        Meters::Compact if i != Island::Network => (8.0, 11.0),
+        _ => (12.0, 12.0),
+    };
+    f.gap(before);
     match i {
-        Island::Memory => {
-            let s = &st.stats;
-            filled(f, g::MEMORY, s.mem_used, s.mem_total);
-        }
-        Island::Cpu => busy(f, g::CPU, Some(st.stats.cpu), &st.cpu),
+        Island::Memory => filled(f, form, g::MEMORY, st.stats.mem_used, st.stats.mem_total),
+        Island::Cpu => busy(f, form, g::CPU, Some(st.stats.cpu), &st.cpu),
         Island::Gpu => match gpu(st) {
-            (Some(g), GpuShows::Memory) => filled(f, CARD, g.used, g.total),
+            (Some(g), GpuShows::Memory) => filled(f, form, CARD, g.used, g.total),
             (Some(Gpu { celsius: Some(t), .. }), GpuShows::Temperature) => {
-                f.add(17.0, |ui, r| sign(ui, CARD, r, 15.0, c.dim));
-                f.gap(7.0);
+                if form != Meters::Number {
+                    f.gap(12.0 - before);
+                    f.add(17.0, |ui, r| sign(ui, CARD, r, 15.0, c.dim));
+                    f.gap(7.0);
+                }
                 f.sized(&celsius(*t), &celsius(88.0), 13.0, 600, c.text);
             }
-            (g, _) => busy(f, CARD, g.map(|g| g.load), &st.gpu),
+            (g, _) => busy(f, form, CARD, g.map(|g| g.load), &st.gpu),
         },
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
+            let v = if d.total > 0 { 1.0 - part(d.free, d.total) } else { 0.0 };
             match st.cfg.bar.disk {
+                DiskShows::Free if form != Meters::Full => short(f, form, g::DISK, v, &bytes(d.free), ""),
+                DiskShows::Activity if form != Meters::Full => short(f, form, g::DISK, d.busy, &percent(d.busy), &percent(1.0)),
                 DiskShows::Free => {
-                    let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     gauge(f, v, g::DISK);
                     f.gap(8.0);
                     f.text(&bytes(d.free), 13.0, 600, c.text);
@@ -619,6 +651,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&percent(d.busy), &percent(1.0), 13.0, 600, c.text);
                 }
             }
+        }
+        // One above the other, and the one that comes in at the bottom.
+        Island::Network if form != Meters::Full => {
+            let lines = [('↑', st.stats.up, -14.5), ('↓', st.stats.down, 0.5)].map(|(way, v, y)| (way.to_string(), speed(v), y));
+            let w = lines.iter().map(|l| f.wide(&l.1, 11.5, 400)).fold(f.wide("88.8 MB/s", 11.5, 400), f32::max).ceil() + 1.0;
+            f.add(13.0 + w, |ui, r| {
+                for (way, v, y) in &lines {
+                    let l = rect(r.x, r.cy() + y, r.w, 14.0);
+                    ui.text(way, l, 11.5, 600, c.accent);
+                    ui.text(v, rect(l.x + 13.0, l.y, w, l.h), 11.5, 400, c.text);
+                }
+            });
         }
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
@@ -698,7 +742,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(14.0);
+    f.gap(after);
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
@@ -1341,6 +1385,28 @@ mod tests {
         let now = meters(&st);
         assert_ne!(now[0], was[0]);
         assert_eq!(now[1..], was[1..]);
+    }
+
+    #[test]
+    fn less_to_say_takes_less_room() {
+        use super::*;
+        use smooth_core::config::GpuShows;
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), plain());
+        st.stats.gpus = vec![Gpu { celsius: Some(50.0), total: 8 << 30, ..Default::default() }];
+        for shows in GpuShows::ALL {
+            st.cfg.bar.gpu = *shows;
+            for i in Island::ALL.iter().copied().filter(|i| i.meter()) {
+                let mut width = |form| {
+                    st.cfg.bar.meters = form;
+                    size(&st, &sh, ctx, i).0
+                };
+                let [full, compact, number] = [Meters::Full, Meters::Compact, Meters::Number].map(&mut width);
+                assert!(compact < full || *shows == GpuShows::Temperature && i == Island::Gpu, "{i:?} {compact} {full}");
+                assert!(number < compact || i == Island::Network, "{i:?} {number} {compact}");
+            }
+        }
     }
 
     #[test]
