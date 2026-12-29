@@ -79,7 +79,7 @@ fn app_hit(st: &State, app: &App, score: i32) -> Hit {
 }
 /// Where the program of an app is.
 pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
-    app_place(id, st.app(id))
+    app_place(id, st.app(st.profile(id).map_or(id, |p| &p.app)))
 }
 fn app_place(id: &str, a: Option<&App>) -> Option<(char, &'static str, Act)> {
     let act = match a {

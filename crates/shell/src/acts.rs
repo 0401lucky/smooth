@@ -178,9 +178,13 @@ impl App {
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
-                    v.push(id);
+                    v.push(id.clone());
                 }
-                self.set(|c| c.bar.pins = Some(v));
+                let profile = self.st.profile(&id).cloned();
+                self.set(|c| {
+                    c.bar.pins = Some(v);
+                    c.bar.profiles.extend(profile.map(|p| (id, p)));
+                });
             }
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();
@@ -225,7 +229,13 @@ impl App {
                     jobs::uninstall(&self.link, a);
                 }
             }
-            Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
+            Act::HideApp(id) => {
+                let profile = self.st.profile(&id).cloned();
+                self.set(|c| {
+                    c.bar.hidden_apps.push(id.clone());
+                    c.bar.profiles.extend(profile.map(|p| (id, p)));
+                });
+            }
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
@@ -746,7 +756,12 @@ impl App {
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
-        let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
+        let of = |mine: &dyn Fn(&str) -> bool| self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| mine(o))).map(|w| w.hwnd).collect::<Vec<_>>();
+        let mut all = of(&|o| o == id);
+        if all.is_empty() {
+            // A browser does not say which of its profiles it was.
+            all = of(&|o| smooth_core::tasks::is_profile(o, id));
+        }
         self.bring(id, smooth_core::tasks::to_show(&all, self.st.active));
     }
     fn bring(&mut self, id: &str, window: Option<isize>) {
@@ -761,8 +776,14 @@ impl App {
         self.expect();
         self.close(false);
         self.starts(&id);
+        let profile = self.st.profile(&id).cloned();
         util::thread("launch", move || {
-            apps::launch(&id, admin);
+            if let Some(p) = profile {
+                let (program, args) = p.start();
+                util::run(&program, &args, admin);
+            } else {
+                apps::launch(&id, admin);
+            }
         });
     }
     /// Files were dropped on an app: it opens them.
@@ -771,9 +792,11 @@ impl App {
         self.close(false);
         self.starts(&id);
         let exe = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.exe.clone()).unwrap_or_default();
-        let (link, name) = (self.link.clone(), self.st.app_name(&id));
+        let (link, name, profile) = (self.link.clone(), self.st.app_name(&id), self.st.profile(&id).cloned());
         util::thread("open", move || {
-            if !apps::open_files(&id, &exe, &files) {
+            let opened =
+                if let Some((program, own)) = profile.map(|p| p.start()) { util::run(&program, &smooth_core::tasks::arguments(&own, &files), false) } else { apps::open_files(&id, &exe, &files) };
+            if !opened {
                 link.send(crate::jobs::Msg::NotOpened(name));
             }
         });

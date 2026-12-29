@@ -268,9 +268,10 @@ pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a
         return exact.all(|id| id == first).then_some(first);
     }
     let file = source.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("exe"));
-    let mut by_exe = windows.filter_map(|(task, _, exe)| (same(exe) || file && exe.rsplit('\\').next().is_some_and(same)).then_some(task));
-    let first = by_exe.next()?;
-    by_exe.all(|id| id == first).then_some(first)
+    // A browser may speak for all its profiles.
+    let mut others = windows.filter_map(|(task, app, exe)| (is_profile(app, source) || same(exe) || file && exe.rsplit('\\').next().is_some_and(same)).then_some(task));
+    let first = others.next()?;
+    others.all(|id| id == first).then_some(first)
 }
 
 /// Which installed app is playing, when it has no window? Some players give only their file name.
@@ -356,6 +357,18 @@ pub fn stands_for(s: &Shortcut, apps: &[(&str, &str)], shared: &[&str]) -> Strin
 pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &str)]) -> Option<&'a str> {
     let s = shortcuts.iter().find(|s| !aumid.is_empty() && s.id.eq_ignore_ascii_case(aumid))?;
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
+}
+
+/// Whether an id is that of one profile of the browser `app`: they add the profile to their own id, after a dot. The first
+/// profile goes by the id of the browser.
+pub fn is_profile(id: &str, app: &str) -> bool {
+    !app.is_empty() && id.get(..app.len()).is_some_and(|a| a.eq_ignore_ascii_case(app)) && id[app.len()..].starts_with('.')
+}
+
+/// The file in the name of an icon: `C:\Icons\a.ico,0`.
+pub fn icon_file(icon: &str) -> &str {
+    let file = icon.rsplit_once(',').filter(|(_, n)| n.trim().parse::<i32>().is_ok()).map_or(icon, |(f, _)| f);
+    file.trim().trim_matches('"')
 }
 
 /// The pin an app is on the bar as. It can be the file of a shortcut that has the name of the app, and then its windows
@@ -635,6 +648,18 @@ mod tests {
         assert_eq!(ids(&arrange(&mut o, &pins, &w, &[])), "abcx");
     }
     #[test]
+    fn a_profile_is_named_after_its_browser() {
+        assert!(is_profile("Browser.UserData.Profile3", "Browser") && is_profile("browser.Profile 2", "Browser"));
+        for (id, app) in [("Browser", "Browser"), ("BrowserBeta", "Browser"), ("BrowserBeta.Profile1", "Browser"), ("", "Browser"), ("Browser.Profile1", ""), ("é", "x")] {
+            assert!(!is_profile(id, app), "{id} {app}");
+        }
+    }
+    #[test]
+    fn icons_are_files_with_a_number() {
+        let all = [(r"C:\P 3\b.ico,0", r"C:\P 3\b.ico"), (r"C:\b.exe,-12", r"C:\b.exe"), (r"C:\a, b\c.ico", r"C:\a, b\c.ico"), ("", "")];
+        assert!(all.iter().all(|(icon, file)| icon_file(icon) == *file));
+    }
+    #[test]
     fn media_owner_needs_one_task_even_with_several_windows() {
         let work = ("work.lnk", "Browser.Work", r"C:\Apps\Browser.exe");
         let home = ("home.lnk", "Browser.Home", work.2);
@@ -644,6 +669,8 @@ mod tests {
         assert_eq!(media_owner(work.2, windows.into_iter()), None);
         assert_eq!(media_owner("BROWSER.exe", [work, work].into_iter()), Some("work.lnk"));
         assert_eq!(media_owner("", [("task", "", "")].into_iter()), None);
+        assert_eq!(media_owner("Browser", [work].into_iter()), Some("work.lnk"), "its only profile");
+        assert_eq!(media_owner("Browser", windows.into_iter()), None);
     }
 
     #[test]

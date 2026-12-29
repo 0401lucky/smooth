@@ -1408,7 +1408,8 @@ impl App {
             self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
         }
-        self.used.0 = self.st.owner.get(&h).cloned().unwrap_or_default();
+        // The time goes to the browser, not to a profile that may be gone tomorrow.
+        self.used.0 = self.st.owner.get(&h).map(|id| self.st.profile(id).map_or(id, |p| &p.app).clone()).unwrap_or_default();
     }
 
     fn track(&mut self, t: Option<media::Track>) {
@@ -2187,8 +2188,16 @@ impl App {
         for (w, _) in &all {
             let was = st.owner.get(&w.hwnd).map_or("", |o| o);
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
+            // The profiles of a browser stay apart, as soon as they say what they are.
+            let mut profile = |app: &str| {
+                if smooth_core::tasks::is_profile(&w.aumid, app) && !st.profiles.contains_key(&w.aumid) {
+                    st.profiles.extend(wins::profile(w.hwnd, app).map(|p| (w.aumid.clone(), p)));
+                }
+                st.profiles.contains_key(&w.aumid)
+            };
             let id = own.unwrap_or_else(|| {
                 let app = match smooth_core::tasks::match_window(&w.aumid, &w.exe, &w.title, was, &apps, &shared) {
+                    Some(i) if profile(apps[i].0) => &w.aumid,
                     Some(i) => apps[i].0,
                     // A pinned program that is not in the app list goes by its path.
                     None if !w.exe.is_empty() => &w.exe,

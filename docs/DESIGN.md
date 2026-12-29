@@ -265,6 +265,13 @@ there is no strip, and without the setting it is not even built.
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 
+## The profiles of a browser
+
+A window can have an app id of its own. Browsers give the windows of every profile but the first the id of the browser and something after a
+dot, and next to it the name, the picture and the command of the profile (`RelaunchCommand` and its siblings among the properties of the
+window). `wins::profile` reads those, and such a window goes to a button of its own. One that is pinned or hidden is kept in `bar.profiles`,
+as nobody can be asked while it has no window. Screen time counts for the browser.
+
 ## Windows that are left out
 
 A program can take its window off the taskbar with `ITaskbarList::DeleteTab`, which also puts the property `ITaskList_Deleted` on it. Explorer

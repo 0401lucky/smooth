@@ -450,6 +450,8 @@ pub struct Bar {
     /// Apps whose windows are shown even if they ask to be left out.
     pub always_show: Vec<String>,
     pub icons: BTreeMap<String, String>,
+    /// The profiles of browsers among the pins and `hidden_apps`, for when they have no window to ask.
+    pub profiles: BTreeMap<String, Profile>,
     /// Start follows the bar until its first edit.
     pub start_button: StartButton,
     pub start_pins: Option<crate::start::StartPins>,
@@ -619,8 +621,30 @@ impl Bar {
             s.without.retain(|i| *i != Island::Pill);
         }
         self.screens.retain(|_, s| *s != OnScreen::default());
+        let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
+        self.profiles.retain(|id, _| pins.iter().flatten().chain(hidden).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id)));
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+    }
+}
+
+/// A browser as one of its profiles, in the words of the windows of that profile.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    /// The browser.
+    pub app: String,
+    pub name: String,
+    /// The file of its icon, if it has one.
+    pub icon: String,
+    /// The command line that opens a window of this profile.
+    pub command: String,
+}
+
+impl Profile {
+    /// The program that opens it, and what to tell it.
+    pub fn start(&self) -> (String, String) {
+        crate::removal::split(&self.command, |p| Path::new(p).is_file())
     }
 }
 
@@ -928,6 +952,7 @@ impl Default for Bar {
             always_show: vec![],
             icons: BTreeMap::new(),
             start_button: StartButton::Smooth,
+            profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
         }
@@ -1280,11 +1305,14 @@ mod tests {
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
+        c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.pins = Some(vec![]);
+        assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.profiles.is_empty(), "nobody needs it any more");
     }
 
     #[test]
