@@ -1219,8 +1219,8 @@ impl App {
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
-            Ev::Drop(h, files, text) => self.dropped(h, files, text),
-            Ev::Drag(h, at) => self.dragged(h, at),
+            Ev::Drop(h, load, at, files, text) => self.dropped(h, load, at, files, text),
+            Ev::Drag(h, load, at) => self.dragged(h, load, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
             e => self.input(e),
         }
@@ -1602,6 +1602,8 @@ impl App {
             Msg::Downloaded(d) => self.downloaded(d),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
+            Msg::NotOpened(name) => self.say(tr("That did not work"), &name),
+            Msg::Dropped(all, after) => self.pin_dropped(&all, after.as_deref()),
             Msg::Icon(k, p) => {
                 // Whatever is still in use will be asked for again.
                 if st.icons.borrow().len() > 500 {
@@ -2152,6 +2154,25 @@ impl App {
         }
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
+    }
+
+    /// Pin what was dropped between the apps to that place.
+    fn pin_dropped(&mut self, all: &[smooth_core::tasks::Shortcut], after: Option<&str>) {
+        let st = &mut self.st;
+        let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let shared = shared(&st.apps);
+        let mut ids: Vec<String> = vec![];
+        for id in all.iter().map(|s| smooth_core::tasks::stands_for(s, &apps, &shared)) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        smooth_core::tasks::put(&mut st.order, &ids, after);
+        let pins = st.order.iter().filter(|o| ids.contains(o) || st.pins().contains(o)).cloned().collect();
+        self.set(|c| {
+            c.bar.pins = Some(pins);
+            c.bar.hidden_apps.retain(|h| !ids.contains(h));
+        });
     }
 
     /// Read the list of windows and match them with apps.

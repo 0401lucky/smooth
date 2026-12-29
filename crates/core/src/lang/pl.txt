@@ -265,6 +265,7 @@ File manager = Menedżer plików
 The one that comes with Windows = Ten z Windows
 Open window = Otwarte okno
 Open in the browser = Otwórz w przeglądarce
+Open with {} = Otwórz za pomocą: {}
 Search with {} = Szukaj w {}
 Display = Ekran
 Bluetooth and devices = Bluetooth i urządzenia

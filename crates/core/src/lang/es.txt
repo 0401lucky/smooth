@@ -273,6 +273,7 @@ File manager = Gestor de archivos
 The one that comes with Windows = El de Windows
 Open window = Ventana abierta
 Open in the browser = Abrir en el navegador
+Open with {} = Abrir con {}
 Search with {} = Buscar con {}
 Display = Pantalla
 Bluetooth and devices = Bluetooth y dispositivos

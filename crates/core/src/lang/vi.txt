@@ -271,6 +271,7 @@ File manager = Trình quản lý tệp
 The one that comes with Windows = Của Windows
 Open window = Cửa sổ đang mở
 Open in the browser = Mở trong trình duyệt
+Open with {} = Mở bằng {}
 Search with {} = Tìm kiếm với {}
 Display = Màn hình
 Bluetooth and devices = Bluetooth và các thiết bị

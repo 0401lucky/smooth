@@ -270,6 +270,7 @@ File manager = Gerenciador de arquivos
 The one that comes with Windows = O do Windows
 Open window = Janela aberta
 Open in the browser = Abrir no navegador
+Open with {} = Abrir com {}
 Search with {} = Pesquisar com {}
 Display = Tela
 Bluetooth and devices = Bluetooth e dispositivos

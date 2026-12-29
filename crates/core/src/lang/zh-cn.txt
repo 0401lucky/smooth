@@ -269,6 +269,7 @@ File manager = 文件管理器
 The one that comes with Windows = Windows 自带
 Open window = 已打开的窗口
 Open in the browser = 在浏览器中打开
+Open with {} = 使用 {} 打开
 Search with {} = 搜索引擎 {}
 Display = 显示
 Bluetooth and devices = 蓝牙和设备

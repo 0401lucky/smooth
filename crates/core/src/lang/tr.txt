@@ -271,6 +271,7 @@ File manager = Dosya yöneticisi
 The one that comes with Windows = Windows'unki
 Open window = Açık pencere
 Open in the browser = Tarayıcıda aç
+Open with {} = {} ile aç
 Search with {} = Arama motoru: {}
 Display = Ekran
 Bluetooth and devices = Bluetooth ve cihazlar
