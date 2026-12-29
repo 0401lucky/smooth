@@ -127,10 +127,10 @@ goes to the next, and a right click opens a menu to add or close one.
 If an open window is missing from the bar and Alt+Tab, look under *Settings → Apps and windows → Always show*. Apps that ask to be left out are listed
 there, and so are overlays that let clicks through. Switch one on to see its windows.
 
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
+To keep a notification-area icon on the bar, open quick settings and drag it there, or choose *Pin icons* beside *In the background*.
 You can also use *Settings → Islands → Tray icons*, where icons you never need can be hidden. Pinned icons appear together while their
 apps are running.
-Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
+Drag them to change their order or to take one off the bar, and the rim of the group to move it. When space runs out, select the count to see the rest in quick settings.
 
 If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,
 switch on *Hide the banners of Windows*. To keep the banners, set *Show new ones* to *Off*. If you turn off the banners of an app in Windows itself,

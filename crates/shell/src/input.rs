@@ -11,7 +11,7 @@ use crate::ui::{g, Role};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
-use smooth_core::config::{Bar, General, Island, Scrolling, Wheel};
+use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::tr;
@@ -56,6 +56,8 @@ pub enum Grab {
         slot: Slot,
         icon: Option<DragIcon>,
     },
+    /// A tray icon on the pointer. `State::tray_drag` knows more.
+    Tray,
     /// Pressed on an island where it has no button.
     Rim(Island, f32, f32),
     /// An island being moved, and how far from its middle it is held.
@@ -230,6 +232,17 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.squeeze(n, slot, false);
+                        self.feel(n, slot, place, None);
+                        self.point(n, None);
+                        self.grab = Grab::Tray;
+                        self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray), to: TrayDrop::Keep });
+                        self.dirty |= topic::TRAY;
+                        self.drag_tray();
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && self.can_drag(n, *i) => {
                         let (i, place, px) = (*i, *place, *px);
                         self.squeeze(n, Slot::Bar(i), false);
@@ -273,10 +286,52 @@ impl App {
             }
             Grab::Island(i, grip) => self.drag_island(n, *i, x - grip),
             Grab::Window | Grab::Beside => {}
+            Grab::Tray => self.drag_tray(),
             Grab::Sheet(from, was) => {
                 let by = (was.0 + x - from.0, was.1 + y - from.1);
                 self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
             }
+        }
+    }
+
+    /// The tray icon on the pointer follows it, and the others make room where it would go.
+    fn drag_tray(&mut self) {
+        let Some(d) = &self.st.tray_drag else { return };
+        let (sx, sy) = self.last;
+        let on = self.screens.iter().find(|s| (s.m.x..s.m.x + s.m.w).contains(&sx) && (s.m.y..s.m.y + s.m.h).contains(&sy));
+        let to = on.map_or(TrayDrop::Keep, |s| s.tray_drop(&self.st, s.desktop_point(sx, sy), &d.key, d.pinned));
+        let picture = self.st.tray.iter().position(|t| t.pin_key == d.key).and_then(|i| self.st.icon(&format!("tray:{i}")));
+        if let Some(b) = picture {
+            for s in &mut self.screens {
+                let _ = s.hold(self.motion, &b, (24.0, 24.0), self.last, 0.0);
+            }
+        }
+        // The one that has made room is under the pointer now, and is not asked to go back.
+        let mine = matches!(&to, TrayDrop::Among(k) if *k == d.key);
+        if let Some(d) = self.st.tray_drag.as_mut().filter(|d| d.to != to && !mine) {
+            d.to = to;
+            self.dirty |= topic::TRAY;
+        }
+    }
+    fn drop_tray(&mut self, keep: bool) {
+        for s in &mut self.screens {
+            s.let_go(self.motion, true);
+        }
+        self.dirty |= topic::TRAY;
+        let row: Vec<String> = self.st.tray_icons().into_iter().map(|i| self.st.tray[i].pin_key.clone()).collect();
+        let Some(d) = self.st.tray_drag.take().filter(|_| !keep) else { return };
+        self.set(|c| {
+            d.pins(&mut c.bar);
+            if matches!(d.to, TrayDrop::Among(_)) {
+                c.bar.tray_order = smooth_core::layout::reorder(&c.bar.tray_order, &row);
+            }
+        });
+    }
+    /// Icons have come or gone, and the one on the pointer may be among them.
+    pub fn check_tray(&mut self) {
+        if self.st.tray_drag.as_ref().is_some_and(|d| !self.st.tray.iter().any(|t| t.available() && t.pin_key == d.key)) {
+            win::capture(None);
+            self.let_go();
         }
     }
 
@@ -557,7 +612,7 @@ impl App {
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         self.dropping = false;
-        if matches!(self.grab, Grab::Window | Grab::Start { .. }) {
+        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. }) {
             // Any other button means "never mind".
             win::capture(None);
             return self.let_go();
@@ -673,11 +728,14 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
+                // Next to its icons the island of the tray is taken itself. What is below them is the edge of the screen and counts as the icon.
+                let beside = slot == Slot::Bar(Island::Tray) && r.contains(x, y) && !r.center(24.0, 24.0).contains(x, y);
+                let drag = spot.drag.clone().filter(|_| !beside);
                 let pin = match &spot.act {
                     Act::StartTile(tile) => Some(tile.clone()),
                     _ => None,
                 };
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), window: window_of(&spot.act), button, shift: win::held(VK_SHIFT), x, y, drag: spot.drag.clone(), pin, take: spot.take }
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), window: window_of(&spot.act), button, shift: win::held(VK_SHIFT), x, y, drag, pin, take: spot.take }
             }
         };
     }
@@ -708,7 +766,7 @@ impl App {
     fn release(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         // A fast drag can arrive as a press and a release without an intervening move.
-        if matches!(self.grab, Grab::Window | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
+        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
             self.moved(h, sx, sy);
         }
         let (x, y) = self.screens[n].desktop_point(sx, sy);
@@ -783,6 +841,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Tray => self.drop_tray(false),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -822,6 +881,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Tray => self.drop_tray(true),
             Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
     }

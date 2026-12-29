@@ -637,6 +637,9 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         if self.dirty != 0 {
+            if self.dirty & topic::TRAY != 0 {
+                self.check_tray();
+            }
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
@@ -1951,6 +1954,7 @@ impl App {
         self.st.pin_drag = None;
         self.st.start_folder = None;
         self.cancel(Tick::StartGroup);
+        self.st.tray_drag = None;
         self.gfx.recover();
         if self.build().is_ok() {
             if self.failed >= GIVE_BACK {

@@ -475,6 +475,8 @@ pub struct Bar {
     pub start_pins: Option<crate::start::StartPins>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// The others the way somebody has put them. New ones come last.
+    pub tray_order: Vec<String>,
     /// Those that nobody wants to see.
     pub tray_hidden: Vec<String>,
 }
@@ -621,9 +623,7 @@ impl Bar {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
-            self.tray_pins.push(key.to_owned());
-            self.tray_hidden.retain(|k| k != key);
-            self.place_tray();
+            self.drop_tray(key, &TrayDrop::Pin(None));
         }
     }
     pub fn toggle_tray_hidden(&mut self, key: &str) {
@@ -632,6 +632,20 @@ impl Bar {
         } else {
             self.tray_pins.retain(|k| k != key);
             self.tray_hidden.push(key.to_owned());
+        }
+    }
+    /// What letting go of a dragged tray icon does to the pins. The order in the panels is up to `tray_order`.
+    pub fn drop_tray(&mut self, key: &str, to: &TrayDrop) {
+        match to {
+            TrayDrop::Keep | TrayDrop::Among(_) => return,
+            TrayDrop::Pin(Some(before)) if before == key => return,
+            _ => self.tray_pins.retain(|k| k != key),
+        }
+        if let TrayDrop::Pin(before) = to {
+            let at = before.as_ref().and_then(|b| self.tray_pins.iter().position(|k| k == b)).unwrap_or(self.tray_pins.len());
+            self.tray_pins.insert(at, key.to_owned());
+            self.tray_hidden.retain(|k| k != key);
+            self.place_tray();
         }
     }
     fn repair(&mut self) {
@@ -657,6 +671,20 @@ impl Bar {
         self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
     }
+}
+
+/// Where a tray icon on the pointer would go.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum TrayDrop {
+    /// Letting go changes nothing.
+    #[default]
+    Keep,
+    /// Onto the bar, before that pin or last.
+    Pin(Option<String>),
+    /// Off the bar.
+    Out,
+    /// In a panel, to the place of that one.
+    Among(String),
 }
 
 /// A browser as one of its profiles, in the words of the windows of that profile.
@@ -1000,6 +1028,7 @@ impl Default for Bar {
             profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_order: vec![],
             tray_hidden: vec![],
         }
     }
@@ -1367,6 +1396,24 @@ mod tests {
         let mut c = Config::default();
         (c.pill.at_rest, c.pill.words) = (AtRest::Words, "Back at two".into());
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn tray_icons_stay_where_they_are_dropped() {
+        let mut b = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]").bar;
+        let before = |k: &str| TrayDrop::Pin(Some(k.into()));
+        b.drop_tray("a", &TrayDrop::Pin(None));
+        assert!(b.tray_pins == ["a"] && b.zone(Island::Tray).is_some());
+        b.drop_tray("b", &before("a"));
+        b.drop_tray("c", &before("a"));
+        b.drop_tray("a", &before("b"));
+        assert_eq!(b.tray_pins, ["a", "b", "c"], "a pin moves");
+        for nothing in [TrayDrop::Keep, before("c"), TrayDrop::Among("a".into())] {
+            b.drop_tray("c", &nothing);
+        }
+        b.drop_tray("x", &TrayDrop::Out);
+        assert_eq!(b.tray_pins, ["a", "b", "c"]);
+        b.drop_tray("a", &TrayDrop::Out);
+        assert_eq!(b.tray_pins, ["b", "c"]);
     }
     #[test]
     fn a_tray_icon_is_pinned_or_hidden() {
