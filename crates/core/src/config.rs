@@ -1334,6 +1334,23 @@ impl Config {
         }
         Some(Config::parse(&t.to_string()))
     }
+    /// The same with these keys as they are at first. They are written like `bar.hide`.
+    pub fn reset(&self, keys: &[&str]) -> Config {
+        let (Ok(mut t), Ok(first)) = (toml::Table::try_from(self), toml::Table::try_from(Config::default())) else { return self.clone() };
+        for (section, key) in keys.iter().filter_map(|k| k.split_once('.')) {
+            let Some(part) = t.get_mut(section).and_then(|s| s.as_table_mut()) else { continue };
+            match first.get(section).and_then(|s| s.get(key)) {
+                Some(v) => part.insert(key.into(), v.clone()),
+                None => part.remove(key),
+            };
+        }
+        let mut c = Config::parse(&t.to_string());
+        if keys.contains(&"bar.order") {
+            // What is pinned stays, and has to be somewhere.
+            c.bar.place_tray();
+        }
+        c
+    }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
         if t.parse::<toml::Table>().is_err() {
@@ -1354,6 +1371,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_reset_touches_only_what_it_names() {
+        let mut c = Config::default();
+        c.bar.pins = Some(vec!["a".into()]);
+        c.bar.tray_pins = vec!["vpn".into()];
+        (c.bar.hide, c.bar.icon_size, c.look.tint) = (Hide::Always, 30.0, 0.9);
+        let new = c.reset(&["bar.hide", "look.tint"]);
+        assert_eq!(new, Config { look: Look { tint: Look::default().tint, ..c.look.clone() }, bar: Bar { hide: Bar::default().hide, ..c.bar.clone() }, ..c.clone() });
+        assert_eq!(c.reset(&["bar.pins", "bar.none", "none.at_all"]).bar.pins, None);
+        assert_eq!((c.bar.zone(Island::Tray), c.reset(&["bar.order"]).bar.zone(Island::Tray)), (None, Some(Zone::Middle)));
+    }
     #[test]
     fn timers_of_ones_own_stay_sensible() {
         let c = Config::parse("[home]\nbreak_minutes = 999\ntimers = [0, 45]\n");

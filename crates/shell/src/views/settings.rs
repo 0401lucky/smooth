@@ -308,7 +308,174 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
+/// The keys whose settings are on a page.
+fn keys_of(p: Page) -> &'static [&'static str] {
+    match p {
+        Page::General => &[
+            "general.language",
+            "general.size",
+            "general.clock",
+            "general.week_starts_monday",
+            "general.replace_taskbar",
+            "games.step_aside",
+            "tools.task_manager",
+            "tools.file_manager",
+            "tools.settings",
+        ],
+        Page::Look => &[
+            "look.theme",
+            "look.glass",
+            "look.tint",
+            "look.shadows",
+            "look.corners",
+            "look.border",
+            "look.accent",
+            "look.font",
+            "look.animations",
+            "look.style",
+            "look.speed",
+            "look.marquee",
+            "look.saving",
+            "look.album_colour",
+        ],
+        Page::Bar => &[
+            "bar.edge",
+            "bar.all_screens",
+            "bar.screens",
+            "bar.apps_on",
+            "bar.floating_panels",
+            "bar.hide",
+            "bar.edge_glow",
+            "bar.line",
+            "bar.reserve_space",
+            "bar.distance",
+            "bar.backing",
+            "bar.locked",
+            "bar.scrolling",
+        ],
+        Page::Islands => &[
+            "bar.order",
+            "bar.left",
+            "bar.right",
+            "bar.meters",
+            "bar.disk",
+            "bar.drive",
+            "bar.adapter",
+            "bar.bits",
+            "bar.gpu",
+            "bar.desktops",
+            "bar.tray_arrow",
+            "status.seconds",
+            "status.date",
+            "status.two_lines",
+            "status.calendar",
+            "status.hidden",
+            "status.battery_percent",
+            "status.devices",
+            "status.keyboard",
+            "status.keyboard_pill",
+            "pill.at_rest",
+            "pill.brightness",
+            "pill.changes",
+            "pill.music",
+            "pill.keys",
+            "pill.progress",
+            "pill.player",
+            "pill.lyrics",
+            "home.new_songs",
+        ],
+        Page::Apps => &[
+            "bar.icon_size",
+            "bar.magnify",
+            "bar.growth",
+            "bar.hop",
+            "bar.round_icons",
+            "bar.recycle_bin",
+            "bar.middle_click_closes",
+            "bar.several",
+            "bar.wheel",
+            "bar.marks",
+            "bar.recent",
+            "bar.titles",
+            "bar.labels",
+            "bar.jumps",
+            "bar.badges",
+            "bar.previews",
+            "bar.peek",
+            "switcher.place",
+            "switcher.by_click",
+            "switcher.this_screen",
+        ],
+        Page::Home => &[
+            "home.media",
+            "home.timer",
+            "home.stash",
+            "home.todo",
+            "home.notifications",
+            "home.calendar",
+            "home.focus_minutes",
+            "home.break_minutes",
+            "home.timers",
+            "home.remind_minutes",
+            "home.ring",
+        ],
+        Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime"],
+        Page::Search => &[
+            "search.engine",
+            "search.files",
+            "search.everything",
+            "search.windows_start",
+            "search.start_at",
+            "search.start_size",
+            "search.pinned",
+            "search.recent",
+            "search.places",
+            "search.all_apps",
+            "search.apps_as",
+            "search.folders",
+            "bar.start_button",
+        ],
+        Page::Alerts => &[
+            "alerts.do_not_disturb",
+            "alerts.quiet_shared",
+            "alerts.in_pill",
+            "alerts.card",
+            "alerts.only_ours",
+            "alerts.flashing",
+            "alerts.screen",
+            "alerts.codes",
+            "alerts.over_full",
+            "alerts.seconds",
+            "alerts.agents",
+            "alerts.shots",
+            "alerts.downloads",
+        ],
+        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
+        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.number", "ai.count", "ai.detail", "ai.warn"],
+        Page::Feeds => &["weather.units", "weather.air"],
+        Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
+        Page::About => &["general.updates"],
+    }
+}
+/// What starts over with a page and what that is called. With About it is everything that is on a page.
+pub fn reset(p: Page) -> (&'static str, Vec<&'static str>) {
+    match p {
+        Page::About => (tr("Reset all settings"), Page::ALL.into_iter().flat_map(keys_of).copied().collect()),
+        p => (tr("Reset this page"), keys_of(p).into()),
+    }
+}
+
 fn rows(l: &mut List, p: Page) {
+    page_rows(l, p);
+    let (what, keys) = reset(p);
+    let cfg = &l.ui.st.cfg;
+    // While something is looked for this is done for every page, and then only what is found is worth the time.
+    if l.find.is_some() || cfg.reset(&keys) != *cfg {
+        l.a.cut_top(8.0);
+        l.button(what, tr("What you pinned, hid or named stays"), tr("Reset"), Act::Open(What::Menu(Menu::Reset(p))));
+    }
+}
+fn page_rows(l: &mut List, p: Page) {
     match p {
         Page::General => general(l),
         Page::Look => look(l),
@@ -1137,5 +1304,54 @@ fn short_url(u: &str) -> String {
     match u.split_once("://") {
         Some((_, rest)) => format!("{}/…", rest.split('/').next().unwrap_or(rest)),
         None => u.rsplit('\\').next().unwrap_or(u).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_setting_is_on_one_page_or_stays_when_all_start_over() {
+        // What people have put together themselves, or what is not on a page at all.
+        let stays = [
+            "general.name",
+            "general.welcomed",
+            "games.exes",
+            "bar.pins",
+            "bar.start_pins",
+            "bar.hidden_apps",
+            "bar.always_show",
+            "bar.icons",
+            "bar.profiles",
+            "bar.tray_pins",
+            "bar.tray_order",
+            "bar.tray_hidden",
+            "pill.words",
+            "pill.quiet",
+            "search.own",
+            "search.hidden",
+            "alerts.muted",
+            "weather.town",
+            "feeds.github",
+            "feeds.calendars",
+            "ai.sources",
+            "ai.accounts",
+        ];
+        let on_pages = reset(Page::About).1;
+        let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();
+        all.sort();
+        assert!(all.windows(2).all(|w| w[0] != w[1]), "twice: {all:?}");
+        let first = serde_json::to_value(Config::default()).unwrap();
+        for (section, keys) in first.as_object().unwrap() {
+            for key in keys.as_object().unwrap().keys() {
+                let name = format!("{section}.{key}");
+                assert!(all.contains(&name.as_str()), "{name} is on no page, see keys_of");
+            }
+        }
+        // A key that was renamed would not be reset any more.
+        for name in on_pages {
+            let (section, key) = name.split_once('.').unwrap();
+            assert!(!first[section][key].is_null(), "{name}");
+        }
     }
 }

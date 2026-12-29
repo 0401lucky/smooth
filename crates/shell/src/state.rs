@@ -106,6 +106,8 @@ pub enum Menu {
     /// The network adapters to measure.
     Adapter,
     RecycleBin,
+    /// The question before a page of the settings starts over, or with About all of them.
+    Reset(Page),
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
