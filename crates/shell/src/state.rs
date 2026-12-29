@@ -28,6 +28,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// The music card of Home on its own.
+    Player,
     Start,
     Code,
     /// What was copied, to choose from.

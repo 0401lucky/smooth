@@ -24,7 +24,7 @@ fn tabs(st: &State) -> Vec<Tab> {
     [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 fn has_lyrics(st: &State) -> bool {
-    st.cfg.pill.lyrics && st.cfg.home.media && st.music().is_some()
+    st.cfg.pill.lyrics && st.music().is_some()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -108,6 +108,27 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
 }
 
+pub fn player_size(st: &State) -> (f32, f32) {
+    (W, PAD * 2.0 + 116.0 + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
+}
+pub fn draw_player(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(PAD, PAD);
+    media(ui, a.cut_top(116.0));
+    a.cut_top(10.0);
+    if tab(ui.st) == Some(Tab::Lyrics) {
+        match rows(ui.st, Tab::Lyrics) {
+            0 => no_words(ui, a),
+            n => ui.out.body = Some((a, n as f32 * row_height(Tab::Lyrics))),
+        }
+    }
+}
+fn no_words(ui: &mut Ui, list: Rect) {
+    let st = ui.st;
+    // Until there is an answer it only says whose words they are going to be.
+    let title = if st.lyrics.is_some() { tr("No lyrics for this song") } else { st.track.as_ref().map_or("", |t| &t.title) };
+    ui.empty(list, g::TEXT, title, tr("They come from lrclib.net"));
+}
+
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let parts = parts(st, ui.ctx);
@@ -176,10 +197,7 @@ pub fn draw(ui: &mut Ui) {
                     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
                 }
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-                Tab::Lyrics => {
-                    let title = if st.lyrics.is_some() { tr("No lyrics for this song") } else { st.track.as_ref().map_or("", |t| &t.title) };
-                    ui.empty(list, g::TEXT, title, tr("They come from lrclib.net"));
-                }
+                Tab::Lyrics => no_words(ui, list),
             }
         } else {
             let extra = if on == Tab::Stash { 34.0 } else { 0.0 };

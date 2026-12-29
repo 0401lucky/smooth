@@ -143,10 +143,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.pill.at_rest = AtRest::Nothing;
             return Some(vec![]);
         }
-        "home" => {
+        "home" | "player" => {
             st.apps.iter_mut().find(|a| a.id == "MSEdge")?.target = r"C:\Apps\msedge.exe".into();
             st.sound.sessions.push(os::audio::Session { exe: r"C:\Apps\msedge.exe".into(), volume: 0.65, muted: false, playing: true });
-            What::Home
+            if name == "player" {
+                What::Player
+            } else {
+                What::Home
+            }
         }
         "month" => {
             st.month = true;
@@ -299,6 +303,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Vpn)
         }
         "sound" => What::Quick(Quick::Sound),
+        "player-lyrics" => {
+            sing(st);
+            st.tab = Tab::Lyrics;
+            What::Player
+        }
         "lyrics" => {
             sing(st);
             st.tab = Tab::Lyrics;

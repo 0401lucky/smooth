@@ -710,6 +710,7 @@ impl App {
             Some(What::Quick(Quick::Sound)) => true,
             Some(What::Quick(Quick::Main)) => self.st.mixer,
             Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
+            Some(What::Player) => true,
             _ => false,
         };
         if mixing != std::mem::replace(&mut self.mixing, mixing) {
@@ -725,13 +726,13 @@ impl App {
         }
         self.sings = sings;
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let card = self.music_card();
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if (home || self.progress()) && playing {
+        } else if (card || self.progress()) && playing {
             self.after(Tick::Second, 1000);
         }
         let light = self.tells_brightness();
@@ -802,7 +803,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                let song = self.progress() || self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+                let song = self.progress() || self.music_card();
                 self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
@@ -1353,7 +1354,8 @@ impl App {
             }
             None => st.cover = None,
         }
-        if let Some(d) = st.song_news(t.as_ref()) {
+        // Whoever points at the pill sees the song, and it is not to jump under the pointer.
+        if let Some(d) = st.song_news(t.as_ref()).filter(|_| st.keys.is_none()) {
             st.song_until = Some(Instant::now() + d);
             for s in &self.screens {
                 s.land(Island::Pill, self.motion);
@@ -1363,6 +1365,9 @@ impl App {
         st.track = t;
         self.dirty |= topic::MEDIA;
         self.lyrics();
+        if self.st.track.is_none() && self.panel() == Some(&What::Player) {
+            self.close(false);
+        }
     }
 
     pub fn message(&mut self, m: Msg) {
@@ -1875,8 +1880,12 @@ impl App {
         }
         self.lyrics();
     }
+    /// Whether a panel with the music card is open.
+    pub fn music_card(&self) -> bool {
+        matches!(self.panel(), Some(What::Home | What::Player))
+    }
     fn sings(&self) -> bool {
-        let read = self.panel() == Some(&What::Home) && self.st.tab == Tab::Lyrics;
+        let read = self.music_card() && self.st.tab == Tab::Lyrics;
         let shown = self.sees_pill() && self.st.pill() == Pill::Media && crate::views::singing(&self.st);
         (read || shown) && self.st.music().is_some_and(|t| t.playing)
     }
@@ -2395,6 +2404,10 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Home => {
+                // Without the music card there would be no button to leave them.
+                if !self.st.cfg.home.media && self.st.tab == Tab::Lyrics {
+                    self.st.tab = Tab::Stash;
+                }
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }

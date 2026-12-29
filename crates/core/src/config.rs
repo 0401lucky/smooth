@@ -607,6 +607,8 @@ pub struct PillCfg {
     pub keys: bool,
     /// A line that shows how far the song is.
     pub progress: bool,
+    /// A click on the music opens the player alone, not all of Home.
+    pub player: bool,
     /// The words of the song, line by line. They come from the internet.
     pub lyrics: bool,
 }
@@ -808,7 +810,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, lyrics: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
     }
 }
 impl Default for Home {
