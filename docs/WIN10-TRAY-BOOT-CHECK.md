@@ -55,3 +55,20 @@ registration order using synthetic tray apps only. Check for missing, duplicate,
 primary DPI changes and recovery on exit. Trial mode is a separate smoke test, not a takeover test. Report only synthetic counts and event order;
 unobserved cases remain unverified. Windows asks applications to re-add their icons; a non-cooperating application has no blanket
 recovery guarantee.
+
+## 2026-12-29: already reproduced on isolated Windows Server
+
+This is native Windows evidence, not a Win10/WeChat report. In the [frozen reference](https://github.com/0401lucky/smooth/actions/runs/52425786617/job/162172802217),
+the official fork v0.6.2 executable was hash-pinned (`6881fc622c8f4b20fe9d2c697cfa3446d861d44466f5a3561e527625cc8a784a`).
+All four synthetic notifications were natively registered before startup. The first actual TaskbarCreated and accepted re-add happened while original Explorer was still first;
+Smooth became first about 2.1 seconds later. A new icon was accepted and visible, but the two replay-dependent icons stayed absent over an 18.5-second actual UI observation.
+The exact omission was reproduced; normal quit, original taskbar/work area/appbar state, watcher exit and native fixture cleanup passed.
+
+The [candidate's native tray probe](https://github.com/0401lucky/smooth/actions/runs/52425786617/job/162172802810) passed both cold and warm startup on another Windows Server 2025 x64
+(build 26100) runner. Both old icons appeared exactly once after real recovery; one independent message-only icon appeared after exactly one direct TaskbarCreated;
+duplicates, hidden state, deletion, a silent partial modify and normal exit/recovery were checked. In the warm phase the first real replay again occurred while Explorer was first,
+so this is also evidence for recovery from the observed original race (not just the pleasant launch order).
+The ordinary CI run did **not** pass overall: a subsequent pre-existing attention-hover edge-pixel assertion failed with animations on, so later gates were not reached.
+The real tray probe itself and the default Windows unit tests passed. The **same** animation-on assertion and edge bits (`expected=3, actual=1`) failed on the previous v0.6.2 release PR before this patch ([old job](https://github.com/0401lucky/smooth/actions/runs/52224890253/job/161499105839)) and passed on its second attempt. This establishes a prior intermittent test failure, not proof that the patch cannot affect it.
+The one-time hash-pinned runner used the historical PR commit `bad06af98a27b92f2cdc95b1e77310ffd1864d71`; it is not a production release workflow.
+The ongoing PR regression tests only the candidate executable with synthetic inputs and the ordinary CI assertions unchanged.

@@ -176,6 +176,21 @@ jobs:
         env:
           SMOOTH_PUBLIC_TRAY_BOOT: 'true'
         run: python .github/tests/hosted_tray_boot.py
+      # A tray-tested QA preview is not the fully tested EXE below. The
+      # complete CI (including attention and client checks) must still pass.
+      - name: Archive the tray-probe QA preview for independent verification
+        if: >-
+          github.event_name == 'pull_request' && github.head_ref == 'fix/tray-registration-at-signin' &&
+          github.repository == '0401lucky/smooth' && !github.event.repository.private &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.repo.full_name == github.repository &&
+          !inputs.release_build && runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tray-probe-qa-preview-x64
+          path: target/x86_64-pc-windows-msvc/release/smooth.exe
+          if-no-files-found: error
+          retention-days: 7
       - name: Confirm native taskbar flash and grouped button pixels on disposable Server
         # Smoke-test the same final EXE before the artifact is handed to the
         # (separate) draft publisher. This read-only job never creates a release.

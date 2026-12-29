@@ -23,7 +23,7 @@ class NativeTrayBoot {
     static Control dispatch;
     static Listener owner, readyReceiver, delayedReceiver, targetedReceiver;
     static IntPtr startingBar;
-    static int delayedReplays, firstPhaseReplays, directReplays;
+    static int delayedReplays, phaseDelayedStart, directReplays;
     static bool armed, firstRoutedWhileExplorerPrimary, initialRegistrations;
     static int phaseAnnouncements, rawAnnouncements;
     static uint firstProxyPid;
@@ -112,7 +112,7 @@ class NativeTrayBoot {
         Need(initialRegistrations && alive.Contains(1) && alive.Contains(2) &&
              IsWindow(readyReceiver.Handle) && IsWindow(owner.Handle),"owned pre-registered icons and listener must be live");
         Need(!armed,"fixture already armed");
-        phaseAnnouncements=0; rawAnnouncements=0; firstProxyPid=0;
+        phaseAnnouncements=0; rawAnnouncements=0; firstProxyPid=0; phaseDelayedStart=delayedReplays;
         firstRoutedWhileExplorerPrimary=false; armed=true;
         Console.Error.WriteLine((cold?"COLD":"WARM")+": armed own listener before launch");
     }
@@ -218,8 +218,7 @@ class NativeTrayBoot {
             maxEarly=Math.Max(maxEarly,ready); maxLate=Math.Max(maxLate,deferred);
             if(ready==1 && deferred==1) {
                 Need(OnUI(()=>phaseAnnouncements>0 && firstProxyPid==pid && delayedReceiver!=null &&
-                     delayedReplays>(cold?0:firstPhaseReplays)),"icons appeared without the intended replay lifecycle");
-                if(cold) firstPhaseReplays=OnUI(()=>delayedReplays);
+                     delayedReplays>phaseDelayedStart),"icons appeared without the intended replay lifecycle");
                 Console.Error.WriteLine((cold?"COLD":"WARM")+": ready/deferred registered exactly once after actual replay");
                 return;
             }

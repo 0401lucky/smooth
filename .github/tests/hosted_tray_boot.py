@@ -9,7 +9,6 @@ machine. This widens a startup ordering, not proof of Win10 or WeChat behavior.
 from contextlib import contextmanager
 import ctypes as C
 from ctypes import wintypes as W
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,7 +19,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 
 from hosted_taskbar import flags, ps, until
 from native_attention import fixture_settings, synthetic_environment
@@ -47,37 +45,9 @@ def verify_exe(exe):
     return (work / 'target' / 'x86_64-pc-windows-msvc' / 'release' / 'smooth.exe').resolve(strict=True) == exe
 
 
-FROZEN_URL = 'https://github.com/0401lucky/smooth/releases/download/v0.6.2/smooth.exe'
-FROZEN_SHA256 = '6881fc622c8f4b20fe9d2c697cfa3446d861d44466f5a3561e527625cc8a784a'
-FROZEN_SIZE = 4419584
-FROZEN_REDS = {
-    'FAIL COLD LATE_MISSING': 'deferred only (ready/new visible)',
-    'FAIL COLD EARLY_REPLAY_BEFORE_RECEIVER': 'first native replay while Explorer still primary; both pre-registered icons absent/new visible',
-    'FAIL COLD STARTUP_ANNOUNCEMENT_MISSING': 'armed live listener received no startup announcement; both pre-registered icons absent/new visible',
-}
-
-
-def verified_frozen(path):
-    return path.is_file() and path.stat().st_size == FROZEN_SIZE and hashlib.sha256(
-        path.read_bytes()).hexdigest() == FROZEN_SHA256
-
-
-def fetch_frozen(root):
-    # No token, configurable URL, or private data. Read at most one known-size
-    # artifact plus an extra byte; the whole step also has a hard lease.
-    path = root / 'smooth.exe'
-    req = urllib.request.Request(FROZEN_URL, headers={'User-Agent':'Smooth native regression'})
-    with urllib.request.urlopen(req, timeout=20) as response:
-        path.write_bytes(response.read(FROZEN_SIZE + 1))
-    if not verified_frozen(path):
-        raise RuntimeError('Pinned old-release size/hash mismatch; no code executed')
-    print(f'Verified frozen public v0.6.2 executable SHA256={FROZEN_SHA256}', flush=True)
-    return path
-
-
 @contextmanager
 def temporary_probe_dir(prefix):
-    # A released EXE can remain locked momentarily by Windows after its
+    # An EXE can remain locked momentarily by Windows after its
     # process exits. Retry only our exclusively-created path and never
     # suppress a persistent cleanup failure.
     root = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
@@ -131,11 +101,8 @@ throw 'Probe executable still has a live exact-path process'
 """, dict(env, QA_EXE=str(exe)))
 
 
-def run(exe, root, frozen_red=False):
-    if frozen_red:
-        if exe != root / 'smooth.exe' or not verified_frozen(exe):
-            raise RuntimeError('Not the exact frozen release executable')
-    elif not verify_exe(exe):
+def run(exe, root):
+    if not verify_exe(exe):
         raise RuntimeError('Not the specific release executable built by this job')
     desk = Desktop()
     profile = root / 'profile'
@@ -192,7 +159,6 @@ def run(exe, root, frozen_red=False):
     close = winapi(kernel, 'CloseHandle', W.BOOL, W.HANDLE)
     try:
         expect('READY', 12)
-        baseline_red = None
         for phase in ('COLD', 'WARM'):
             send('ARM ' + phase)
             expect('ARMED ' + phase, 10)
@@ -211,12 +177,7 @@ def run(exe, root, frozen_red=False):
                     raise RuntimeError('Appbar recovery journal does not match initial state')
                 watcher = watch_handle(exe, proc.pid, env, open_process)
                 send(phase + ' ' + str(proc.pid))
-                if frozen_red:
-                    baseline_red = receive(60)
-                    if baseline_red not in FROZEN_REDS:
-                        raise RuntimeError(f'Pinned baseline precise UI assertion missing; observed {baseline_red!r}')
-                else:
-                    expect('PASS ' + phase, 60)
+                expect('PASS ' + phase, 60)
             finally:
                 # On an assertion failure, still take the ordinary quit path so
                 # the hosted desktop is restored. Never terminate Explorer.
@@ -239,16 +200,6 @@ def run(exe, root, frozen_red=False):
                 finally:
                     if watcher:
                         close(watcher)
-            if frozen_red:
-                if baseline_red not in FROZEN_REDS or phase != 'COLD':
-                    raise RuntimeError('Pinned baseline did not reproduce the expected omission')
-                # Native Explorer is back; the fixture can now remove every
-                # owned icon through the real API and confirm its final code.
-                send('STOP')
-                if app.wait(timeout=8) != 42:
-                    raise RuntimeError('Frozen fixture did not exit through its precise assertion and clean native tray teardown')
-                print('FROZEN RED: ' + FROZEN_REDS[baseline_red] + '; 18.5s actual UI, original Explorer restoration and native fixture cleanup verified', flush=True)
-                return
             print(phase + ': synthetic tray buttons, exact-once/absent controls and desktop restoration passed', flush=True)
         send('STOP')
         if app.wait(timeout=8) != 0:
@@ -279,26 +230,13 @@ if __name__ == '__main__':
              'GITHUB_REPOSITORY':'0401lucky/smooth',
              'RUNNER_ENVIRONMENT':'github-hosted', 'RUNNER_OS':'Windows', 'RUNNER_ARCH':'X64',
              'SMOOTH_PUBLIC_TRAY_BOOT':'true'}
-    event = os.environ.get('GITHUB_EVENT_NAME')
-    wanted_branch = 'fix/tray-registration-at-signin'
-    document = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
-    own_pr = (event == 'pull_request' and os.environ.get('GITHUB_HEAD_REF') == wanted_branch and
-              document['pull_request']['head']['repo']['full_name'] == guard['GITHUB_REPOSITORY'] and
-              document['pull_request']['base']['repo']['full_name'] == guard['GITHUB_REPOSITORY'])
-    frozen = (sys.argv[1:] == ['--frozen-v0.6.2-only'] and own_pr and
-              os.environ.get('GITHUB_WORKFLOW') == 'ci' and
-              os.environ.get('SMOOTH_TRAY_COMPARE') == 'true')
-    event_allowed = frozen or (len(sys.argv) == 1 and event == 'pull_request')
-    if sys.platform != 'win32' or not event_allowed or any(os.environ.get(k) != v for k,v in guard.items()):
-        raise SystemExit('Requires the dedicated public fork PR job or exact frozen diagnostic branch on a disposable GitHub-hosted Windows Server')
-    repo = document['repository']
+    if (sys.platform != 'win32' or len(sys.argv) != 1 or os.environ.get('GITHUB_EVENT_NAME') != 'pull_request'
+            or any(os.environ.get(k) != v for k,v in guard.items())):
+        raise SystemExit('Requires the dedicated public fork PR job on a disposable GitHub-hosted Windows Server')
+    repo = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['repository']
     if repo['private'] or repo['full_name'] != guard['GITHUB_REPOSITORY'] or sys.getwindowsversion().product_type != 3:
         raise SystemExit('Expected public fork and Windows Server; this is not a work-PC diagnostic')
     host_platform()
-    if frozen:
-        with temporary_probe_dir('Smooth-Tray-Frozen-') as root:
-            run(fetch_frozen(root), root, frozen_red=True)
-    else:
-        exe = (Path(os.environ['GITHUB_WORKSPACE']) / 'target/x86_64-pc-windows-msvc/release/smooth.exe').resolve(strict=True)
-        with temporary_probe_dir('Smooth-Tray-Boot-') as root:
-            run(exe, root)
+    exe = (Path(os.environ['GITHUB_WORKSPACE']) / 'target/x86_64-pc-windows-msvc/release/smooth.exe').resolve(strict=True)
+    with temporary_probe_dir('Smooth-Tray-Boot-') as root:
+        run(exe, root)
