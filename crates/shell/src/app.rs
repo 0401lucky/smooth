@@ -89,6 +89,8 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    /// A finger has rested long enough to mean the right button.
+    Hold,
     /// Is the window on the pointer still wanted there?
     Haul,
     /// Icons of what is being started hop again.
@@ -273,6 +275,12 @@ pub struct App {
     pub switch_cursor: Option<(i32, i32)>,
     /// The screen the windows to choose from were gathered for.
     pub switch_on: isize,
+    /// The finger on a touch screen.
+    pub finger: Option<crate::input::Touching>,
+    /// Where it was last, and when. The pointer stays behind while a finger is used.
+    pub touched: Option<((i32, i32), Instant)>,
+    /// The window for which the keyboard on the screen was called.
+    pub keyboard: Option<isize>,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
@@ -451,6 +459,9 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             switch_on: 0,
+            finger: None,
+            touched: None,
+            keyboard: None,
             key_used: false,
             turned: 0,
             grab: crate::input::Grab::None,
@@ -937,6 +948,7 @@ impl App {
                     self.look_around();
                 }
             }
+            Tick::Hold => self.finger_held(),
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
@@ -2320,12 +2332,12 @@ impl App {
         let told = st.tells(monitor) && (code || toast);
         level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
     }
-    /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
+    /// Where the pointer is on the desktop, or where a finger was a moment ago. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
-        if self.run.hands_off {
-            self.last
-        } else {
-            util::cursor()
+        match self.touched {
+            _ if self.run.hands_off => self.last,
+            Some((at, when)) if when.elapsed() < crate::input::RESTS => at,
+            _ => util::cursor(),
         }
     }
     /// How far the pointer is from the edge the bar is at, if it is on that screen.

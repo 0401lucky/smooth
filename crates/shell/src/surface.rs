@@ -4,7 +4,7 @@ use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
+use smooth_compose::parts::{Caret, Frame, Lens, Marquee, Verse, Wave, glide, push, soft_edges};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -42,6 +42,8 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
+/// How long a list goes on after a finger has pushed it, in seconds: by then it has lost two thirds of its speed.
+const PUSHED: f32 = 0.3;
 /// How wide the edge is that a list can be dragged by.
 const GRIP: f32 = 8.0;
 /// How much an icon grows right under the pointer.
@@ -107,6 +109,8 @@ struct Body {
     scroll: f32,
     /// What was brought into the middle last.
     centre: Option<Rect>,
+    /// A finger has pushed it: when, from where, how fast, and how it comes to rest.
+    pushed: Option<(Instant, f32, f32, Spring)>,
     /// Whose list it is, if it is the list of a day.
     day: Option<Date>,
     out: Out,
@@ -145,6 +149,7 @@ impl Body {
             total,
             scroll: 0.0,
             centre: None,
+            pushed: None,
             day,
             out: Out::default(),
         })
@@ -153,8 +158,10 @@ impl Body {
         let k = cx.scale;
         let tile = tile(k);
         let last = ((self.total / tile).ceil() as i32 - 1).max(0);
-        let from = (((self.scroll - tile * 0.5) / tile).floor() as i32).clamp(0, last);
-        let to = (((self.scroll + self.area.h + tile * 0.5) / tile).floor() as i32).clamp(0, last);
+        // All that comes past on the way.
+        let (top, end) = self.pushed.filter(|p| p.0.elapsed().as_secs() < 2).map_or((self.scroll, self.scroll), |p| (p.1.min(self.scroll), p.1.max(self.scroll)));
+        let from = (((top - tile * 0.5) / tile).floor() as i32).clamp(0, last);
+        let to = (((end + self.area.h + tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let kids = self.scroller.Children()?;
         self.strips.retain(|i, l| {
             let keep = (from - !again as i32..=to + !again as i32).contains(i);
@@ -326,14 +333,42 @@ impl Body {
         if to == self.scroll {
             return Ok(());
         }
-        self.scroll = to;
+        (self.scroll, self.pushed) = (to, None);
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         self.mark(cx.scale, spring)?;
+        self.glimpse(cx)
+    }
+    /// Go on as fast as a finger has pushed it, slower and slower, and no further than there is.
+    fn push(&mut self, cx: &Cx, w: &What, speed: f32) -> Result<()> {
+        let (was, to) = (self.scroll, (self.scroll + speed * PUSHED).clamp(0.0, self.limit()));
+        if (to - was).abs() < 1.0 || cx.motion.reduced {
+            return Ok(());
+        }
+        // With this one it neither jerks when the finger lifts nor runs over the end.
+        let spring = Spring::new(speed / (to - was), 1.0);
+        (self.scroll, self.pushed) = (to, Some((Instant::now(), was, speed, spring)));
+        self.paint(cx, w, false)?;
+        push(&self.scroller, -(to * cx.scale).round(), -speed * cx.scale, spring)?;
+        self.mark(cx.scale, Some(spring))?;
+        self.glimpse(cx)
+    }
+    /// A finger has come down on it. If it is still on its way, it stays where it is.
+    fn stop(&mut self, cx: &Cx, w: &What) -> Result<bool> {
+        let Some((since, from, speed, spring)) = self.pushed else { return Ok(false) };
+        let at = spring.sample(from, speed, self.scroll, since.elapsed().as_secs_f32()).0;
+        let far = (at - self.scroll).abs() > 2.0;
+        if far {
+            self.go(cx, w, at, None)?;
+        }
+        self.pushed = None;
+        Ok(far)
+    }
+    /// Show for a moment where we are.
+    fn glimpse(&self, cx: &Cx) -> Result<()> {
         if self.held {
             return Ok(());
         }
-        // Show for a moment where we are.
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
@@ -356,6 +391,16 @@ struct Live {
     sprite: Sprite,
     pic: Option<(ContainerVisual, Layer)>,
     dot: Option<Frame>,
+}
+
+/// What a finger does to a list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pull {
+    /// It has come down.
+    Stop,
+    By(f32),
+    /// Lifted while it was moving this fast.
+    Push(f32),
 }
 
 /// What can happen to a picture.
@@ -1015,10 +1060,22 @@ impl Page {
     pub fn scroll(&mut self, cx: &Cx, w: &What, at: Option<(f32, f32)>, turn: crate::win::Wheel) -> Result<bool> {
         // A touchpad brings its own momentum. With a spring on top the list would trail behind the fingers.
         let spring = cx.motion.follow().filter(|_| !turn.fine).map(|s| Spring::new(s.omega, 1.0));
-        let day = self.day.as_mut().filter(|b| b.limit() > 0.0 && at.is_some_and(|(x, y)| b.area.contains(x, y)));
-        match day.or(self.body.as_mut()).filter(|b| b.limit() > 0.0) {
+        match self.list(at) {
             Some(b) => b.go(cx, w, b.scroll + turn.distance(crate::win::wheel_lines(), b.area.h), spring).map(|_| true),
             None => Ok(false),
+        }
+    }
+    fn list(&mut self, at: Option<(f32, f32)>) -> Option<&mut Body> {
+        let day = self.day.as_mut().filter(|b| b.limit() > 0.0 && at.is_some_and(|(x, y)| b.area.contains(x, y)));
+        day.or(self.body.as_mut()).filter(|b| b.limit() > 0.0)
+    }
+    /// The same with a finger that came down at `at`.
+    pub fn finger(&mut self, cx: &Cx, w: &What, at: Option<(f32, f32)>, does: Pull) -> Result<bool> {
+        match (self.list(at), does) {
+            (None, _) => Ok(false),
+            (Some(b), Pull::Stop) => b.stop(cx, w),
+            (Some(b), Pull::By(d)) => b.go(cx, w, b.scroll + d, None).map(|_| true),
+            (Some(b), Pull::Push(speed)) => b.push(cx, w, speed).map(|_| true),
         }
     }
     /// The edge a list is dragged by, if that is where the point is: how far down the mark it is held.

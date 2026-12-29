@@ -57,6 +57,9 @@ searched with the engine you like, or with an address of your own.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or Ctrl+W to close.
 
+**On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
+Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
+
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
 this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
@@ -222,7 +225,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
   menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- Not tried at all: touch screens, input method editors, games in exclusive full screen.
+- Touch screens have been tried on one computer only. Not tried at all: input method editors, games in exclusive full screen.
 
 ## The code
 

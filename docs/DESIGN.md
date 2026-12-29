@@ -159,6 +159,18 @@ The keys for the brightness never reach a program at all, and by the time Window
 same moment, it is closed and the pill speaks; otherwise it is about something else, such as flight mode, and can be seen 150 ms later. A
 brightness that changes by itself has no window, and nothing is said. The guard and `--restore` make the window visible again.
 
+## Fingers
+
+A finger arrives as pointer messages and never becomes a mouse: a mouse would stay where the finger was lifted, light things up and open
+previews there. What it wants is decided once, in `core/finger.rs`: a tap is a click, resting is the right button, sideways on the bar or on
+a slider drags, up and down scrolls. A list that was pushed goes on with a spring whose stiffness follows from its speed and from how far it may
+go, so it neither jerks when the finger lifts nor runs over the end. Pens still arrive as the mouse.
+
+What would leave with the pointer, such as a bar called from the edge, stays four seconds after a finger was there.
+
+Tapping a field calls the keyboard of Windows. Where it covers the bottom of a screen, that screen is that much lower until the field is left, so
+the bar and its panels move above it. In other programs Windows shows that keyboard by itself, and has no public way to ask for it there.
+
 ## The language of the keyboard
 
 Windows has one for every thread, so the label tells about the thread that is typed into (`platform/keyboard.rs`). That is not always the
