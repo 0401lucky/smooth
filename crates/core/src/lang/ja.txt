@@ -489,6 +489,7 @@ Show new songs in the pill = 新しい曲をピルに表示する
 For a moment, also while it shows something else = ほかの内容を表示しているときも、少しの間表示します
 Hidden from the bar = バーで非表示のアプリ
 Hidden from Start = スタートで非表示のアプリ
+Icons of the apps = アプリのアイコン
 Show again = 再び表示
 Always show = 常に表示
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = これらのアプリのウィンドウは、Windowsと同じくバーとAlt+Tabに表示されません。表示したいものをオンにしてください。

@@ -488,6 +488,7 @@ Show new songs in the pill = Új számok megjelenítése a pirulában
 For a moment, also while it shows something else = Egy pillanatra, akkor is, ha épp mást mutat
 Hidden from the bar = Elrejtve a sávról
 Hidden from Start = Elrejtve a Startból
+Icons of the apps = Az alkalmazások ikonjai
 Show again = Megjelenítés újra
 Always show = Mindig látható
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = Ezeknek az alkalmazásoknak az ablakai nem jelennek meg a sávon és az Alt+Tab listában, ahogy a Windowsban sem. Kapcsold be, amelyik hiányzik.

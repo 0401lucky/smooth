@@ -488,6 +488,7 @@ Show new songs in the pill = 새 곡을 캡슐에 표시
 For a moment, also while it shows something else = 다른 내용을 표시하는 중에도 잠시 보여 줍니다
 Hidden from the bar = 바에서 숨긴 항목
 Hidden from Start = 시작에서 숨긴 항목
+Icons of the apps = 앱 아이콘
 Show again = 다시 표시
 Always show = 항상 표시
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = 이 앱들의 창은 Windows에서처럼 바와 Alt+Tab에 표시되지 않습니다. 필요한 앱을 켜세요.

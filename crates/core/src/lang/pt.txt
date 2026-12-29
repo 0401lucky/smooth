@@ -490,6 +490,7 @@ Show new songs in the pill = Mostrar músicas novas na pílula
 For a moment, also while it shows something else = Por um momento, mesmo enquanto mostra outra coisa
 Hidden from the bar = Ocultos da barra
 Hidden from Start = Ocultos do Iniciar
+Icons of the apps = Ícones das aplicações
 Show again = Mostrar de novo
 Always show = Mostrar sempre
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = As janelas destes aplicativos ficam fora da barra e do Alt+Tab, como no Windows. Ative os que fazem falta.

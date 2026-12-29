@@ -486,6 +486,7 @@ Show new songs in the pill = Zobrazit nové skladby v pilulce
 For a moment, also while it shows something else = Na okamžik, i když právě zobrazuje něco jiného
 Hidden from the bar = Skryté na liště
 Hidden from Start = Skryté ve Startu
+Icons of the apps = Ikony aplikací
 Show again = Zobrazit znovu
 Always show = Vždy zobrazit
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = Okna těchto aplikací nejsou na liště ani v Alt+Tab, stejně jako ve Windows. Zapněte ty, které vám chybí.

@@ -487,6 +487,7 @@ Show new songs in the pill = Показывать новые песни в ка�
 For a moment, also while it shows something else = Ненадолго, даже если она занята другим
 Hidden from the bar = Скрыто с панели
 Hidden from Start = Скрыто из «Пуска»
+Icons of the apps = Значки приложений
 Show again = Показать снова
 Always show = Всегда показывать
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = Окон этих приложений нет на панели и в Alt+Tab, как и в Windows. Включите те, которых не хватает.

@@ -486,6 +486,7 @@ Show new songs in the pill = Neue Titel in der Pille zeigen
 For a moment, also while it shows something else = Kurz, auch während sie etwas anderes zeigt
 Hidden from the bar = In der Leiste ausgeblendet
 Hidden from Start = In Start ausgeblendet
+Icons of the apps = Symbole der Apps
 Show again = Wieder anzeigen
 Always show = Immer anzeigen
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = Fenster dieser Apps fehlen in der Leiste und in Alt+Tab, wie in Windows. Schalte die ein, die du vermisst.

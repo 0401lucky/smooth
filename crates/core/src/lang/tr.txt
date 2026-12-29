@@ -491,6 +491,7 @@ Show new songs in the pill = Yeni şarkıları kapsülde göster
 For a moment, also while it shows something else = Kısa bir süre, başka bir şey gösterirken bile
 Hidden from the bar = Çubukta gizlenenler
 Hidden from Start = Başlat’ta gizlenenler
+Icons of the apps = Uygulama simgeleri
 Show again = Yeniden göster
 Always show = Her zaman göster
 Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss. = Bu uygulamaların pencereleri, Windows'ta olduğu gibi çubukta ve Alt+Tab'da yer almaz. Eksikliğini duyduklarınızı açın.
