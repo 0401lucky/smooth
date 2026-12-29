@@ -479,6 +479,8 @@ pub struct Bar {
     pub tray_order: Vec<String>,
     /// Those that nobody wants to see.
     pub tray_hidden: Vec<String>,
+    /// An arrow next to the pinned ones opens the others, instead of the quick settings.
+    pub tray_arrow: bool,
 }
 
 /// Where a screen differs from the others. What is not said here follows the settings for all of them.
@@ -611,9 +613,13 @@ impl Bar {
             s.without.clear();
         }
     }
+    /// Whether there is something for the island of the tray.
+    pub fn has_tray(&self) -> bool {
+        self.tray_arrow || !self.tray_pins.is_empty()
+    }
     /// What is pinned needs an island. It starts next to the clock, wherever that is.
-    fn place_tray(&mut self) {
-        if self.zone(Island::Tray).is_none() && !self.tray_pins.is_empty() {
+    pub fn place_tray(&mut self) {
+        if self.zone(Island::Tray).is_none() && self.has_tray() {
             let row = self.row_mut(self.zone(Island::Status).unwrap_or_default());
             let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
             row.insert(at, Island::Tray);
@@ -1030,6 +1036,7 @@ impl Default for Bar {
             tray_pins: vec![],
             tray_order: vec![],
             tray_hidden: vec![],
+            tray_arrow: false,
         }
     }
 }

@@ -16,6 +16,14 @@ const TRAY_COLS: usize = 8;
 /// Where Windows has its Bluetooth devices, and pairs new ones.
 const DEVICES: &str = "ms-settings:bluetooth";
 
+/// The icons in the quick settings themselves.
+fn tray(st: &State) -> Vec<usize> {
+    if st.cfg.bar.tray_arrow {
+        vec![]
+    } else {
+        st.tray_icons()
+    }
+}
 /// All that can be pinned, and last those that are hidden.
 fn every_tray(st: &State) -> Vec<usize> {
     let hidden = |i: &usize| st.tray[*i].available() && st.cfg.bar.tray_hidden.contains(&st.tray[*i].pin_key);
@@ -51,6 +59,35 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
     s.drag = Some(key);
+}
+fn tray_rows(ui: &mut Ui, a: &mut Rect, icons: &[usize], cols: usize) {
+    for row in icons.chunks(cols) {
+        for (i, r) in row.iter().zip(a.cut_top(42.0).columns(cols, 0.0)) {
+            tray_icon(ui, *i, r.center(38.0, 38.0));
+        }
+    }
+}
+/// How many of `n` stand next to each other behind the arrow: one row, or a block that is wider than high with as few gaps as can be.
+fn across(n: usize) -> usize {
+    if n <= 5 {
+        return n.max(1);
+    }
+    (3..=6usize).filter(|c| (2..*c).contains(&n.div_ceil(*c))).min_by_key(|c| (n.next_multiple_of(*c) - n, n.div_ceil(*c))).unwrap_or(6)
+}
+#[test]
+fn icons_behind_the_arrow_take_no_more_room_than_they_need() {
+    let shape = |n: usize| (across(n), n.div_ceil(across(n)));
+    assert_eq!([0, 1, 5, 6, 7, 11, 16, 20, 40].map(shape), [(1, 0), (1, 1), (5, 1), (3, 2), (4, 2), (6, 2), (6, 3), (5, 4), (6, 7)]);
+    assert!((6..25).all(|n| n % across(n) != 1), "none is alone in the last row");
+}
+pub fn tray_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let n = super::bar::other_tray(st, ctx).len().max(1);
+    (across(n) as f32 * 42.0 + 14.0, n.div_ceil(across(n)) as f32 * 42.0 + 14.0)
+}
+pub fn tray_panel(ui: &mut Ui) {
+    let icons = super::bar::other_tray(ui.st, ui.ctx);
+    let mut a = ui.p.area().inset(7.0, 7.0);
+    tray_rows(ui, &mut a, &icons, across(icons.len()));
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     let all = || st.screens.first().filter(|_| st.cfg.quick.all_screens);
@@ -169,7 +206,7 @@ fn small_height(st: &State) -> f32 {
 
 /// The icons in the background, and the last row.
 fn foot_height(st: &State) -> f32 {
-    match st.tray_icons().len().div_ceil(TRAY_COLS) {
+    match tray(st).len().div_ceil(TRAY_COLS) {
         0 => 36.0,
         rows => 28.0 + rows as f32 * 42.0 + 8.0 + 36.0,
     }
@@ -444,18 +481,14 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else {
         small_tiles(ui, area);
     }
-    let icons = st.tray_icons();
+    let icons = tray(st);
     if !icons.is_empty() {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
         let label = tr("Pin icons");
         let width = ui.p.measure(label, 13.0, 600) + 40.0;
         ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
         ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
-            }
-        }
+        tray_rows(ui, &mut a, &icons, TRAY_COLS);
         a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);

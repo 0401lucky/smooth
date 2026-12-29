@@ -272,6 +272,18 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+        // The arrow has the rest: what has no room and what is not pinned, but nothing that is hidden.
+        st.cfg.bar.tray_arrow = true;
+        st.cfg.bar.toggle_tray_pin("app:chat:2");
+        let others = bar::other_tray(&st, ctx);
+        assert!(!others.contains(&0) && others.contains(&1) && others.contains(&29));
+        st.cfg.bar.tray_pins.clear();
+        assert_eq!(bar::other_tray(&st, ctx).len(), 30);
+        assert!(bar::size(&st, &sh, ctx, Island::Tray).0 > 0.0);
+        for i in 1..=30 {
+            st.cfg.bar.toggle_tray_hidden(&format!("app:chat:{i}"));
+        }
+        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
     }
 
     #[test]
