@@ -870,7 +870,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 for (i, w) in windows.iter().enumerate() {
                     f.step(if i > 0 { 6.0 } else { 0.0 });
-                    f.sized(&percent(cfg.shown(w.used / 100.0)), &percent(1.0), 13.0, 600, if i > 0 { c.dim } else { c.text });
+                    // A limit changes every few minutes, not all the time like a load, so no room is kept for more digits.
+                    f.sized(&percent(cfg.shown(w.used / 100.0)), "", 13.0, 600, if i > 0 { c.dim } else { c.text });
                 }
                 if let Some(b) = p.balance.as_ref().filter(|_| !ringed) {
                     f.text(&b.text(), 13.0, 600, if b.amount > 0.0 { c.text } else { c.bad });
