@@ -1277,7 +1277,7 @@ mod tests {
         use smooth_core::config::Bar;
         let slot = rect(0.0, 0.0, SLOT, PILL_H);
         for size in [Bar::ICON_SIZE_MIN, 26.0, Bar::ICON_SIZE_MAX] {
-            let big = size * crate::surface::GROWTH;
+            let big = size * Bar::GROWTH_MAX;
             let (icon, dot) = places(slot, size, Edge::Bottom);
             assert!(icon.bottom() <= dot && icon.bottom() - big < icon.y);
             let (icon, dot) = places(slot, size, Edge::Top);

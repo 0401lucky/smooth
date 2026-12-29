@@ -438,13 +438,18 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// How many times its size an icon has under the pointer.
+    pub growth: f32,
     /// Icons hop on a click, while an app starts and when it wants attention.
     pub hop: bool,
-    pub middle_click_closes: bool,
-    pub several: Several,
     /// Icons that are full squares, such as those of many games, get round corners.
     pub round_icons: bool,
+    pub middle_click_closes: bool,
+    pub several: Several,
     pub wheel: Wheel,
+    pub marks: Marks,
+    /// So many apps that were used lately stay at the end.
+    pub recent: u8,
     /// Their titles next to the icons, when each window has its own.
     pub titles: bool,
     pub labels: bool,
@@ -453,9 +458,6 @@ pub struct Bar {
     /// The numbers and small pictures programs put on their icons, such as unread messages.
     pub badges: bool,
     /// Show a window whole while pointing at its preview.
-    /// So many apps that were used lately stay at the end.
-    pub recent: u8,
-    pub marks: Marks,
     pub peek: bool,
     pub disk: DiskShows,
     pub desktops: Desks,
@@ -639,8 +641,9 @@ impl Bar {
         self.screens.retain(|_, s| *s != OnScreen::default());
         let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
         self.profiles.retain(|id, _| pins.iter().flatten().chain(hidden).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id)));
-        self.recent = self.recent.min(Bar::RECENT_MAX);
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
+        self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
+        self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
     }
 }
@@ -669,7 +672,14 @@ impl Bar {
     pub const DISTANCE_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const GROWTH_MIN: f32 = 1.1;
+    pub const GROWTH_MAX: f32 = 1.8;
     pub const RECENT_MAX: u8 = 5;
+
+    /// How far an icon really grows: big ones have less room before they lie on their neighbours.
+    pub fn grows(&self) -> f32 {
+        self.growth.min(47.0 / self.icon_size)
+    }
 }
 
 /// What the island with the clock shows.
@@ -955,9 +965,14 @@ impl Default for Bar {
             backing: Backing::Off,
             icon_size: 26.0,
             magnify: true,
+            growth: 1.4,
+            hop: true,
+            round_icons: false,
             middle_click_closes: false,
             several: Several::Next,
             wheel: Wheel::Nothing,
+            marks: Marks::Dots,
+            recent: 0,
             titles: false,
             labels: true,
             jumps: true,
@@ -968,13 +983,9 @@ impl Default for Bar {
             scrolling: Scrolling::Volume,
             pins: None,
             hidden_apps: vec![],
-            round_icons: false,
             always_show: vec![],
             icons: BTreeMap::new(),
-            marks: Marks::Dots,
-            recent: 0,
             start_button: StartButton::Smooth,
-            hop: true,
             profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
