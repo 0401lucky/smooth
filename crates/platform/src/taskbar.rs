@@ -19,23 +19,29 @@ fn note() -> PathBuf {
     data_dir().join("taskbar.txt")
 }
 
+fn explorer_windows(class: PCWSTR) -> impl Iterator<Item = HWND> {
+    let mut after = None;
+    std::iter::from_fn(move || {
+        let h = unsafe { FindWindowExW(None, after, class, None) }.ok()?;
+        after = Some(h);
+        Some(h)
+    })
+    .filter(|h| unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(*h, Some(&mut pid));
+        pid != GetCurrentProcessId() && crate::util::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("\\explorer.exe"))
+    })
+}
+
+/// A secondary display's taskbar isn't the notification-area receiver, even if it
+/// happens to be the only bar visible to enumeration while Explorer is starting up.
+pub(crate) fn primary_explorer_bar() -> Option<HWND> {
+    explorer_windows(w!("Shell_TrayWnd")).next()
+}
+
 /// Explorer's taskbars. The tray host of this app has the same class name and must not be touched.
 pub fn explorer_bars() -> Vec<HWND> {
-    let mut out = vec![];
-    unsafe {
-        for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
-            let mut after = None;
-            while let Ok(h) = FindWindowExW(None, after, class, None) {
-                let mut pid = 0;
-                GetWindowThreadProcessId(h, Some(&mut pid));
-                if pid != GetCurrentProcessId() && crate::util::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("\\explorer.exe")) {
-                    out.push(h);
-                }
-                after = Some(h);
-            }
-        }
-    }
-    out
+    [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")].into_iter().flat_map(explorer_windows).collect()
 }
 
 // Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and may find

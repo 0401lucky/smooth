@@ -55,6 +55,9 @@ On a clean interactive VM with Explorer and no real accounts, run
 The probe uses a temporary `SMOOTH_HOME` and synthetic settings; it checks trial launch, exit/termination and taskbar/work-area
 preservation, not the painted pixels or the normal-mode watchdog.
 
+For missing **In the background** icons after login, see the [Win10 tray boot checklist](docs/WIN10-TRAY-BOOT-CHECK.md).
+It requires an installed, normal-mode autostart on a disposable desktop; a trial run does not exercise tray takeover.
+
 ## Before you send a change
 
 ```
