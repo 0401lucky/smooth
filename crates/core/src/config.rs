@@ -97,6 +97,10 @@ choice!(
     /// Where Start opens: out of the pill, in the middle of the screen, or at its button.
     StartAt { Pill, Middle, Button }
 );
+choice!(
+    /// What the Start button looks like. `Picture`: the one chosen for it under `icons`.
+    StartButton { Smooth, Squares, Picture, Hidden }
+);
 choice!(StartSize { Small, Normal, Large });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave, Qwant, Startpage, Ecosia, Kagi, Own });
 
@@ -395,6 +399,7 @@ pub struct Bar {
     pub always_show: Vec<String>,
     pub icons: BTreeMap<String, String>,
     /// Start follows the bar until its first edit.
+    pub start_button: StartButton,
     pub start_pins: Option<crate::start::StartPins>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
@@ -826,6 +831,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             always_show: vec![],
             icons: BTreeMap::new(),
+            start_button: StartButton::Smooth,
             start_pins: None,
             tray_pins: vec![],
         }

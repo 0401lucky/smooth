@@ -7,7 +7,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, StartButton, StartSize};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -118,6 +118,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-squares" => {
+            st.cfg.bar.start_button = StartButton::Squares;
+            return Some(vec![]);
+        }
+        "bar-no-start" => {
+            st.cfg.bar.start_button = StartButton::Hidden;
+            return Some(vec![]);
+        }
         "bar-strip" | "bar-windows-strip" => {
             pick(st, name.strip_suffix("-strip")?);
             st.cfg.bar.backing = Backing::Always;

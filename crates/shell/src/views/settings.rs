@@ -702,6 +702,18 @@ fn search(l: &mut List) {
         l.toggle("Everything", tr("While that program is running, it finds the files, on all disks"), cfg.search.everything, |c| c.search.everything ^= true);
     }
     l.section(tr("Start"));
+    let look = |to: StartButton| Act::Set(Rc::new(move |c: &mut Config| c.bar.start_button = to));
+    let now = cfg.bar.start_button;
+    let mut buttons = vec![
+        (smooth_core::APP.to_string(), now == StartButton::Smooth, look(StartButton::Smooth)),
+        (tr("Squares").into(), now == StartButton::Squares, look(StartButton::Squares)),
+        // Choosing it again is the way to another one.
+        (tr("Picture…").into(), now == StartButton::Picture, Act::ChooseIcon(super::bar::START.into())),
+    ];
+    if cfg.general.win_key {
+        buttons.push((tr("No button").into(), now == StartButton::Hidden, look(StartButton::Hidden)));
+    }
+    l.choose(tr("Start button"), if now == StartButton::Hidden && cfg.general.win_key { tr("The Windows key still opens Start") } else { "" }, &buttons);
     // Floating panels are at their buttons, and so is Start then.
     let places = [(tr("At the pill"), StartAt::Pill), (tr("In the middle"), StartAt::Middle), (tr("At its button"), StartAt::Button)];
     let places = &places[cfg.bar.floating_panels as usize..];

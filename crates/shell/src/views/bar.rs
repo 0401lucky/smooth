@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Detail, DiskShows, Edge, Island, Percentage, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Count, Detail, DiskShows, Edge, Island, Percentage, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -17,8 +17,8 @@ use smooth_platform::media::Cmd;
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
-/// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+/// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
+pub const START: &str = "start:";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -627,14 +627,23 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
-        s.alt = Act::Open(What::Menu(Menu::System));
-        s.pic = Some(START.into());
-    });
     let tasks = st.tasks_on(ctx.monitor);
+    // Without the button there has to be another way to Start, and something else on the island.
+    let button = st.cfg.bar.start_button;
+    if button != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
+        f.add(SLOT, |ui, r| {
+            let a = r.center(36.0, 32.0);
+            let draw = match button {
+                StartButton::Squares => Drawn::Squares,
+                StartButton::Picture => st.cfg.bar.icons.get(START).and_then(|p| st.icon(p)).map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0)),
+                _ => Drawn::Mark,
+            };
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, magnify: true });
+            let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+            s.alt = Act::Open(What::Menu(Menu::System));
+            s.pic = Some(START.into());
+        });
+    }
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
         f.add(SLOT, |ui, r| {
