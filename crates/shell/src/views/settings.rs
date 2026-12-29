@@ -545,6 +545,8 @@ fn quick(l: &mut List) {
             tile(l, *t, None);
         }
     }
+    l.section(tr("Sliders"));
+    l.toggle(tr("Show percentages"), "", st.cfg.quick.percent, |c| c.quick.percent ^= true);
 }
 
 /// `places`: whether there is another one before and after it, if it is shown.

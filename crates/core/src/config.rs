@@ -480,6 +480,8 @@ pub struct QuickCfg {
     /// Those that are shown, in their order.
     #[serde(deserialize_with = "known")]
     pub tiles: Vec<Tile>,
+    /// Write on the sliders how far they are.
+    pub percent: bool,
 }
 
 impl QuickCfg {
@@ -654,7 +656,7 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility] }
+        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false }
     }
 }
 impl Default for Home {
@@ -817,7 +819,7 @@ mod tests {
     #[test]
     fn a_tile_changes_places_only_with_its_like() {
         use Tile::*;
-        let mut q = QuickCfg { tiles: vec![Network, Quiet, Sound, Focus] };
+        let mut q = QuickCfg { tiles: vec![Network, Quiet, Sound, Focus], ..Default::default() };
         q.step(Sound, true);
         assert_eq!(q.tiles, [Sound, Quiet, Network, Focus]);
         q.step(Quiet, false);
