@@ -706,6 +706,7 @@ impl App {
         }
         self.check_focus();
         self.demand();
+        self.aim();
         crate::uia::publish(self);
     }
 
@@ -1374,6 +1375,16 @@ impl App {
             wins::activate(h);
         }
         still
+    }
+    /// Tell Windows where the icons of the windows are, so that they go there when they are minimised.
+    fn aim(&self) {
+        let ours = self.st.cfg.general.replace_taskbar && !self.run.trial && self.visible && !self.game;
+        let at = |w: &wins::Win| {
+            let monitor = if self.st.cfg.bar.all_screens { w.monitor } else { self.st.main };
+            let icon = self.screens.iter().find(|s| s.m.id == monitor)?.icon(self.st.owner.get(&w.hwnd)?)?;
+            Some((w.hwnd, icon))
+        };
+        win::aim(self.st.wins.iter().filter(|_| ours).filter_map(at).collect());
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
