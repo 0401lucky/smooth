@@ -2,7 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat, Units};
+use smooth_core::config::{Count, Island, Showing, Units};
 use smooth_core::date::{Date, DAY};
 use smooth_core::feeds::air_level;
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
@@ -374,7 +374,7 @@ pub fn window_name(w: &Window) -> String {
 }
 /// The accounts of the panel.
 fn plans(st: &State) -> impl Iterator<Item = &Plan> {
-    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
+    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Showing::Hidden).map(|x| x.0)
 }
 const GAP: f32 = 10.0;
 const HEAD: f32 = 30.0;
@@ -797,7 +797,7 @@ mod tests {
             assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + cards);
         }
         assert_eq!(size(&st, Ctx { h: 520.0, ..ctx }, &panel).1, 430.0);
-        st.cfg.ai.accounts.insert("5".into(), Seat::Hidden);
+        st.cfg.ai.accounts.insert("5".into(), Showing::Hidden);
         assert_eq!(plans(&st).count(), 4);
         assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + plans_height(&st));
     }

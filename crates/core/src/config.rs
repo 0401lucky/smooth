@@ -18,7 +18,10 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// Where on the screen the bar is. At the left and the right it stands upright.
+    Edge { Bottom, Top, Left, Right }
+);
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -86,7 +89,7 @@ choice!(
 );
 choice!(
     /// Where an AI account is shown.
-    Seat { Bar, Panel, Hidden }
+    Showing { Bar, Panel, Hidden }
 );
 choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
@@ -780,6 +783,11 @@ impl Bar {
     pub const GROWTH_MAX: f32 = 1.8;
     pub const RECENT_MAX: u8 = 5;
 
+    /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: most
+    /// are so high that hardly an island would keep its place.
+    pub fn floats(&self) -> bool {
+        self.floating_panels || self.edge.upright()
+    }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
         self.growth.min(47.0 / self.icon_size)
@@ -1016,7 +1024,7 @@ pub struct Ai {
     pub grouped: bool,
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
-    pub accounts: BTreeMap<String, Seat>,
+    pub accounts: BTreeMap<String, Showing>,
 }
 
 impl General {
@@ -1752,7 +1760,7 @@ mod tests {
         assert_eq!(c.bar.order, [Island::Tray, Island::Status, Island::Apps, Island::Pill]);
         assert_eq!(c.bar.pins, Some(vec!["a".into(), "b".into()]));
         let c = Config::parse("[ai.accounts]\nclaude = \"hidden\"\ncodex = \"somewhere\"\n");
-        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Seat::Hidden)]));
+        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Showing::Hidden)]));
         // Nothing in it makes sense, or it is only whole with all its parts.
         assert_eq!(Config::parse("[bar]\norder = [\"x\", 1]\n").bar.order, Bar::default().order);
         assert_eq!(Config::parse("[weather.town]\nname = \"Rome\"\nregion = \"\"\nlat = \"x\"\nlon = 1.0\n").weather.town, None);
