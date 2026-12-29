@@ -56,6 +56,12 @@ fn command(bar: HWND, id: usize) -> bool {
 pub fn toggle_desktop() -> bool {
     explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
 }
+/// Close the Start menu of Windows. The same would open it, so only for when it is open.
+pub fn close_start() {
+    if let Some(b) = explorer_bars().first() {
+        let _ = unsafe { PostMessageW(Some(*b), WM_SYSCOMMAND, WPARAM(SC_TASKLIST as usize), LPARAM(0)) };
+    }
+}
 /// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 pub fn run_dialog() -> bool {
     let Some(bar) = explorer_bars().first().copied() else { return false };
@@ -89,6 +95,9 @@ pub fn run_dialog() -> bool {
 
 fn data(h: HWND) -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, ..Default::default() }
+}
+fn state() -> u32 {
+    unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) as u32 }
 }
 fn set_state(state: u32) {
     if let Some(h) = explorer_bars().first() {
@@ -129,37 +138,131 @@ pub fn finish(time: Duration) -> bool {
     }
 }
 
-/// It is being given back, so nobody may hide it again.
-static RETURNED: AtomicBool = AtomicBool::new(false);
+/// Kept on a taskbar that was made clear, so whoever puts it back knows, also another process. The value says what
+/// it was like.
+const CLEAR: PCWSTR = w!("Smooth.Clear");
+const CLEAR_KEY: PCWSTR = w!("Smooth.Clear.ColorKey");
+const WAS_PLAIN: isize = 1;
+const WAS_LAYERED: isize = 2;
+
+/// Out of sight: a window that is entirely see-through also lets the mouse through. To Windows it stays a window that is shown, and it has to.
+/// Programs that change the keyboard layout stop working without a taskbar, and Explorer has nothing to show again.
+/// Waits for Explorer.
+fn clear(h: HWND) {
+    unsafe {
+        let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let layered = style & WS_EX_LAYERED.0 as isize != 0;
+        if GetPropW(h, CLEAR).is_invalid() {
+            // A real layered bar may already have a non-opaque alpha or a colour key.
+            // Both values must survive a process restart; an in-process backup would not.
+            let mut was = if layered { WAS_LAYERED } else { WAS_PLAIN };
+            if layered {
+                let (mut key, mut alpha, mut flags) = (COLORREF(0), 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+                if GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), Some(&mut flags)).is_ok() {
+                    was |= ((flags.0 & (LWA_ALPHA | LWA_COLORKEY).0) as isize) << 8 | (alpha as isize) << 16;
+                    if flags.contains(LWA_COLORKEY) && SetPropW(h, CLEAR_KEY, Some(HANDLE(((key.0 & 0x00ff_ffff) as usize + 1) as _))).is_err() {
+                        return;
+                    }
+                }
+            }
+            // Without the note nobody would make it solid again.
+            if SetPropW(h, CLEAR, Some(HANDLE(was as _))).is_err() {
+                let _ = RemovePropW(h, CLEAR_KEY);
+                return;
+            }
+        } else if layered && alpha(h) == Some(0) {
+            return;
+        }
+        if !layered {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+        }
+        if SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA).is_err() {
+            solid(h);
+        }
+    }
+}
+fn is_clear(h: HWND) -> bool {
+    alpha(h) == Some(0)
+}
+/// Every taskbar that can be seen goes: at once, and see-through as soon as Explorer has answered. One that cannot be made so stays hidden.
+fn clear_all() {
+    for h in explorer_bars() {
+        cover_one(h);
+        clear(h);
+        if is_clear(h) && !unsafe { IsWindowVisible(h) }.as_bool() {
+            let _ = unsafe { ShowWindowAsync(h, SW_SHOWNA) };
+        }
+    }
+}
+/// Not waiting: if Explorer hangs, the bar must not hang with it.
+fn cover_one(h: HWND) -> bool {
+    let seen = !is_clear(h) && unsafe { IsWindowVisible(h) }.as_bool();
+    if seen {
+        let _ = unsafe { ShowWindowAsync(h, SW_HIDE) };
+    }
+    seen
+}
+fn alpha(h: HWND) -> Option<u8> {
+    let (mut a, mut how) = (255, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    unsafe { GetLayeredWindowAttributes(h, None, Some(&mut a), Some(&mut how)) }.ok()?;
+    how.contains(LWA_ALPHA).then_some(a)
+}
+/// Undo `clear`. What can be seen comes first and needs no answer.
+fn solid(h: HWND) {
+    unsafe {
+        let was = GetPropW(h, CLEAR).0 as isize;
+        if was == 0 {
+            return;
+        }
+        let flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(((was as u32) >> 8) & (LWA_COLORKEY | LWA_ALPHA).0);
+        if flags.0 == 0 {
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        } else {
+            let key = (GetPropW(h, CLEAR_KEY).0 as usize).saturating_sub(1) as u32;
+            let _ = SetLayeredWindowAttributes(h, COLORREF(key), (was >> 16) as u8, flags);
+        }
+        if was == WAS_PLAIN {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as isize));
+        }
+        let _ = RemovePropW(h, CLEAR);
+        let _ = RemovePropW(h, CLEAR_KEY);
+    }
+}
+
+/// It is not ours, or is being given back, so nobody may hide it again. A copy that never took it leaves it alone, even
+/// if there is a note of another one.
+static RETURNED: AtomicBool = AtomicBool::new(true);
 
 pub fn hidden() -> bool {
     note().exists()
 }
 pub fn hide() {
     ask(|| {
-        let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
+        let state = (!hidden()).then(state);
         if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
             return;
         }
         RETURNED.store(false, SeqCst);
         // Out of sight first: that needs no answer.
-        cover();
+        for h in explorer_bars() {
+            cover_one(h);
+        }
+        clear_all();
         set_state(ABS_AUTOHIDE);
-        cover();
+        clear_all();
     });
 }
-/// Hide what Explorer has shown again.
+/// Hide what Explorer has made anew, such as the taskbar of another screen.
 pub fn cover() {
     if RETURNED.load(SeqCst) || !hidden() {
         return;
     }
-    for h in explorer_bars() {
-        unsafe {
-            if IsWindowVisible(h).as_bool() {
-                // Not waiting: if Explorer hangs, the bar must not hang with it.
-                let _ = ShowWindowAsync(h, SW_HIDE);
+    if explorer_bars().into_iter().filter(|h| cover_one(*h)).count() > 0 {
+        ask(|| {
+            if !RETURNED.load(SeqCst) && hidden() {
+                clear_all();
             }
-        }
+        });
     }
 }
 /// After Explorer restarted: its new taskbar knows nothing of the old one.
@@ -167,8 +270,12 @@ pub fn cover_again() {
     cover();
     ask(|| {
         if !RETURNED.load(SeqCst) && hidden() {
-            set_state(ABS_AUTOHIDE);
-            cover();
+            clear_all();
+            // Being told makes Explorer arrange its taskbars anew, and it may show one of them again over that.
+            if state() & ABS_AUTOHIDE == 0 {
+                set_state(ABS_AUTOHIDE);
+                clear_all();
+            }
         }
     });
 }
@@ -196,6 +303,7 @@ pub fn restore() {
         }
     };
     show();
+    bars.iter().for_each(|h| solid(*h));
     set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
@@ -219,7 +327,7 @@ pub fn settle() {
             ok && inside * 2 > (r.right - r.left) * (r.bottom - r.top) && !PtInRect(&r, p).as_bool()
         })
     };
-    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32;
+    let state = state();
     if state & ABS_AUTOHIDE != 0 && !hidden() && stuck() {
         set_state(ABS_ALWAYSONTOP);
         set_state(state);
@@ -314,6 +422,42 @@ mod tests {
                 settle();
                 assert_eq!(IsIconic(h).as_bool(), minimized);
             }
+            DestroyWindow(h).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_window_made_clear_can_be_put_back() {
+        unsafe {
+            for ex in [WS_EX_TOOLWINDOW, WS_EX_TOOLWINDOW | WS_EX_LAYERED] {
+                let h = CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+                let before = GetWindowLongPtrW(h, GWL_EXSTYLE);
+                // Twice changes nothing, and does not forget what it was like.
+                for _ in 0..2 {
+                    clear(h);
+                    assert_eq!(alpha(h), Some(0));
+                }
+                solid(h);
+                assert_eq!(GetWindowLongPtrW(h, GWL_EXSTYLE), before);
+                assert!(alpha(h).is_none_or(|a| a == 255) && GetPropW(h, CLEAR).is_invalid());
+                DestroyWindow(h).unwrap();
+            }
+        }
+    }
+    #[test]
+    fn an_existing_layered_appearance_is_restored_after_hiding_twice() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+            let original = (COLORREF(0x12_34_56), 117, LWA_ALPHA | LWA_COLORKEY);
+            SetLayeredWindowAttributes(h, original.0, original.1, original.2).unwrap();
+            clear(h);
+            clear(h);
+            assert_eq!(alpha(h), Some(0));
+            solid(h);
+            let (mut key, mut alpha, mut flags) = (COLORREF(0), 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+            GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), Some(&mut flags)).unwrap();
+            assert_eq!((key, alpha, flags), original);
+            assert!(GetPropW(h, CLEAR).is_invalid() && GetPropW(h, CLEAR_KEY).is_invalid());
             DestroyWindow(h).unwrap();
         }
     }

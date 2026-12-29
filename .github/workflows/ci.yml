@@ -34,6 +34,30 @@ jobs:
       - run: python3 .github/tests/test_release.py
   windows:
     uses: ./.github/workflows/windows-build.yml
+  # Verify the upstream Arm64 target on its own architecture. This disposable
+  # read-only job never uploads an executable: this fork distributes x64 only.
+  # Separate from the emulated x64 UI job, whose runner may deny foreground input.
+  native-arm64:
+    if: >-
+      !github.event.repository.private && github.repository == '0401lucky/smooth' &&
+      (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    name: Windows 11 native ARM64 build and launch (not a release asset)
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable-aarch64-pc-windows-msvc
+      CARGO_BUILD_TARGET: aarch64-pc-windows-msvc
+      RUSTFLAGS: -Dwarnings -Ctarget-feature=+crt-static
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install native ARM64 Rust on the hosted client
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - run: cargo build --release --locked -p smooth-shell
+      - name: Verify the native GUI PE, runtime imports and actual version output
+        run: python .github/tests/native_pe.py arm64 target/aarch64-pc-windows-msvc/release/smooth.exe
+
   trial-client:
     # A client-OS check of the *same* x64 binary under ARM64 emulation, not
     # evidence of native ARM support, Windows 10 or a physical x64 desktop.

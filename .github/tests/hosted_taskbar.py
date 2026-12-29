@@ -52,6 +52,12 @@ def run(exe, home):
     if len(before[0]) != 1 or not before[0][0][2]:
         raise RuntimeError('Need a single visible Explorer taskbar in the isolated session')
     bar, explorer, _ = before[0][0]
+    look = desk.bar_look(bar)
+    if look.mark or look.keymark or (look.attrs and look.attrs[1] == 0):
+        raise RuntimeError('Explorer already marked or transparent; refusing to take it over')
+
+    def restored():
+        return desk.taskbar() == before and desk.bar_look(bar) == look
     if ps('(Get-Process -Id ' + str(explorer) + ').Path', env).lower() != str(Path(os.environ['WINDIR']) / 'explorer.exe').lower():
         raise RuntimeError('Initial taskbar does not belong to Windows Explorer')
     original = flags()
@@ -75,10 +81,10 @@ def run(exe, home):
             def taken():
                 if proc.poll() is not None:
                     raise RuntimeError('Replacement exited before takeover')
-                return (journal.is_file() and desk.owner(bar) == explorer and not desk.visible(bar)
+                return (journal.is_file() and desk.owner(bar) == explorer and desk.taken_transparent(bar, look)
                         and any(desk.owner(h) == proc.pid for h in desk.windows('SmoothShellHost', str(home)))
                         and any(desk.owner(h) == proc.pid and desk.visible(h) for h in desk.windows('SmoothShell')))
-            until(taken, 15, 'own bar visible and original Explorer taskbar hidden')
+            until(taken, 15, 'own bar visible; original Explorer shown, marked and alpha zero')
             if int(journal.read_text(encoding='utf-8').strip()) != original or flags() & 1 == 0:
                 raise RuntimeError('Saved or active ABM_GETSTATE did not match actual takeover')
             # Pin a *wait-only* handle to the watch process for this exact EXE and
@@ -114,10 +120,10 @@ throw 'Missing unique watch process for this test'
                 raise RuntimeError(f'Unexpected {ending} exit status {code}')
             if wait(watcher, 16000) != 0:
                 raise RuntimeError('Watch did not leave after restoring the desktop')
-            until(lambda: not journal.exists() and desk.taskbar() == before, 3, 'unchanged desktop, no recovery journal')
+            until(lambda: not journal.exists() and restored(), 3, 'unchanged desktop, no recovery journal')
             if flags() != original or (home / 'crash.txt').exists() or list(desk.windows('SmoothShellHost', str(home))):
                 raise RuntimeError('Appbar flags or Smooth state not restored')
-            print(f'{ending}: original flags={original}, prior Explorer HWND/owner/visibility/work area restored; '
+            print(f'{ending}: original flags={original}, prior Explorer HWND/owner/visibility/layered attributes and work area restored; '
                   'own watcher exited, journal removed', flush=True)
         finally:
             if proc.poll() is None:
@@ -127,10 +133,10 @@ throw 'Missing unique watch process for this test'
                 close(watcher)
             # Only the failed path may use the explicit recovery command; never
             # count this as a successful automatic restore. No direct writes to Explorer.
-            if (journal.exists() or desk.taskbar() != before or flags() != original) and desk.owner(bar) == explorer:
+            if (journal.exists() or not restored() or flags() != original) and desk.owner(bar) == explorer:
                 journal.write_text(str(original), encoding='ascii')
                 subprocess.run([str(exe), '--restore'], env=env, check=True, timeout=10)
-                until(lambda: not journal.exists() and desk.taskbar() == before, 3, 'fallback restore')
+                until(lambda: not journal.exists() and restored(), 3, 'fallback restore')
                 if flags() != original:
                     raise RuntimeError('Explicit restore did not recover original flags')
                 raise RuntimeError('Test needed manual fallback restoration')

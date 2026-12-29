@@ -84,6 +84,8 @@ def prepare():
     folder.mkdir()
     _, old_sha = verified_exe(folder, read_api(f"releases/tags/{old}"), old)
     latest = read_api("releases/latest")  # asset() below requires requested target to actually be Latest.
+    if sorted(a["name"] for a in latest["assets"]) != ["SHA256SUMS.txt", "smooth-x64.zip", "smooth.exe"]:
+        raise ValueError("Expected this fork's three x64 release assets")
     exe, new_sha = verified_exe(folder, latest, new)
     archive = folder / "smooth-x64.zip"
     archive.write_bytes(asset(latest, new, archive.name))
@@ -95,7 +97,14 @@ def prepare():
         if z.namelist() != ["smooth.exe"] or z.getinfo("smooth.exe").file_size != exe.stat().st_size or z.read("smooth.exe") != exe.read_bytes():
             raise ValueError("ZIP does not contain the standalone executable exactly")
     print(f"Verified public {old} -> {new}: EXE {new_sha} ({exe.stat().st_size} B); ZIP {zip_sha} ({archive.stat().st_size} B)")
-    (folder / "fixture.json").write_text(json.dumps(dict(old=old[1:], new=new[1:], old_sha=old_sha, new_sha=new_sha)), encoding="ascii")
+    # Accessible names of the actual published v0.6.3 controls, not values read
+    # from the candidate's translations. JSON (ASCII escapes) works with Windows PowerShell 5.
+    zh = {"about": "关于", "check": ["立即检查", "重新检查"], "install": "立即更新",
+          "detail": f"查看更新内容, 版本 {old[1:]}, Smooth {new[1:]} 已就绪"}
+    en = {"about": "About", "check": ["Look for a new one", "Look again"], "install": "Update now",
+          "detail": f"See what is new, Version {old[1:]}, Smooth {new[1:]} is here"}
+    (folder / "fixture.json").write_text(json.dumps(dict(
+        old=old[1:], new=new[1:], old_sha=old_sha, new_sha=new_sha, zh=zh, en=en)), encoding="ascii")
 
 
 if __name__ == "__main__":

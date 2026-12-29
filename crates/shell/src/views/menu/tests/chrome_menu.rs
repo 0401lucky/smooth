@@ -24,7 +24,7 @@ fn spots(gfx: &Gfx, st: &State, what: &What) -> Vec<Spot> {
     let ctx = Ctx { apps: 10, monitor: 1, w: 1280., h: 720. };
     let (w, h) = crate::views::size(st, &gfx.shared, ctx, what);
     let mut spots = Vec::new();
-    gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1., |p| spots = crate::render::view(p, st, ctx, what, rect(0., 0., w, h)).spots).unwrap();
+    gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1., |p| spots = crate::render::view(p, st, ctx, what, rect(0., 0., w, h), 0.).spots).unwrap();
     spots
 }
 
