@@ -108,6 +108,8 @@ pub enum Menu {
     RecycleBin,
     /// The question before a page of the settings starts over, or with About all of them.
     Reset(Page),
+    /// How much of the limits is on the bar.
+    Limits,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),

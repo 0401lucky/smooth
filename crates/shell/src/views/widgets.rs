@@ -424,6 +424,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let icon = h.cut_left(22.0);
     match app {
         Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
+        None if super::marks::known(&p.maker).is_some() => super::marks::draw(ui.p, &p.maker, icon.center(18.0, 18.0), c.text),
         None => letter(ui.p, &c, &p.maker, icon),
     }
     h.cut_left(9.0);

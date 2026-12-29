@@ -289,6 +289,11 @@ pub fn at_rest() -> [(AtRest, &'static str); 6] {
     ]
 }
 
+/// How much of the limits the bar can show.
+pub fn details() -> [(Detail, &'static str); 5] {
+    [(Detail::Rings, tr("Only rings")), (Detail::Apart, tr("A ring for each account")), (Detail::Numbers, tr("Numbers")), (Detail::Marks, tr("Symbols too")), (Detail::Names, tr("Names too"))]
+}
+
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -1197,11 +1202,10 @@ fn ai(l: &mut List) {
         }
     }
     l.section(tr("On the bar"));
-    l.pick(
-        tr("How much to show"),
-        tr("A click always shows everything"),
-        picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
-    );
+    let all = details();
+    let widest = all.iter().map(|d| l.ui.p.measure(d.1, 13.0, 600)).fold(0.0, f32::max);
+    let label = all.iter().find(|d| d.0 == cfg.ai.detail).map_or("", |d| d.1);
+    l.select(tr("How much to show"), tr("A click always shows everything"), label, widest, Menu::Limits);
     l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
     l.toggle(tr("Session and week together"), tr("Each account has a ring of its own, the session around the week"), cfg.ai.both, |c| c.ai.both ^= true);
     if !cfg.ai.both {

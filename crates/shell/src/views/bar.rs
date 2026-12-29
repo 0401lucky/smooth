@@ -722,8 +722,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Ai => {
             let cfg = &st.cfg.ai;
             // Small things, quiet until a limit is nearly used up. The rest is a click away.
-            let quiet = cfg.detail == Detail::Rings;
-            let (size, width) = if quiet || cfg.both { (23.5, 2.3) } else { (20.0, 3.0) };
+            let quiet = matches!(cfg.detail, Detail::Rings | Detail::Apart);
+            let marks = matches!(cfg.detail, Detail::Apart | Detail::Marks);
+            // The rings, their lines, and the mark in them.
+            let (size, width, mark) = match (marks, cfg.both) {
+                (true, true) => (29.0, 2.2, 11.0),
+                (true, false) => (26.0, 2.3, 13.0),
+                (false, both) if quiet || both => (23.5, 2.3, 0.0),
+                _ => (20.0, 3.0, 0.0),
+            };
             let mut all: Vec<_> = on_bar(st).filter(|(p, w)| !w.is_empty() || p.balance.is_some()).map(|(p, w)| (Some(p), w)).collect();
             if cfg.detail == Detail::Rings && !cfg.both {
                 let first: Vec<_> = all.iter().filter_map(|x| x.1.first().cloned()).take(3).collect();
@@ -745,11 +752,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     0 => {}
                     _ => f.gap(if quiet && ringed { 8.0 } else { 12.0 }),
                 }
-                if ringed {
-                    f.add(size, |ui, r| limit_rings(ui, r, windows, (size - width) / 2.0, width, if quiet { c.dim } else { c.accent }));
+                let mark = if ringed { mark } else { 16.0 };
+                if ringed || marks {
+                    f.add(if ringed { size } else { mark }, |ui, r| {
+                        limit_rings(ui, r, windows, (size - width) / 2.0, width, if quiet { c.dim } else { c.accent });
+                        if let Some(p) = p.filter(|_| marks) {
+                            super::marks::draw(ui.p, &p.maker, r.center(mark, mark), c.text);
+                        }
+                    });
                 }
                 let Some(p) = p.filter(|_| !(quiet && ringed)) else { continue };
-                f.gap(if ringed { 7.0 } else { 0.0 });
+                f.gap(if ringed || marks { 7.0 } else { 0.0 });
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
