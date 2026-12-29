@@ -12,7 +12,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsAs, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Shows, StartButton, Symbol, Theme, Tile};
+use smooth_core::config::{Agents, AppsAs, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Shows, StartButton, Symbol, TellOn, Theme, Tile};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::lyrics::{self, Song};
@@ -1817,6 +1817,8 @@ impl App {
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
         self.st.bars = self.screens.iter().map(|s| s.m.id).collect();
+        // The one that told may be gone.
+        self.st.told_on = None;
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1923,7 +1925,7 @@ impl App {
     }
     fn sings(&self) -> bool {
         let read = self.music_card() && self.st.tab == Tab::Lyrics;
-        let shown = self.sees_pill() && self.st.pill() == Pill::Media && crate::views::singing(&self.st);
+        let shown = self.sees_music() && crate::views::singing(&self.st);
         (read || shown) && self.st.music().is_some_and(|t| t.playing)
     }
     fn next_line(&self) -> Option<u64> {
@@ -1931,20 +1933,20 @@ impl App {
         let next = self.st.lyrics.as_ref()?.iter().find(|l| l.at > now)?;
         Some(((next.at - now) * 1000.0) as u64 + 5)
     }
-    /// Can the pill be seen on some screen? Next to a game it can, on another one.
-    fn sees_pill(&self) -> bool {
-        self.visible && self.screens.iter().any(|s| s.side.shows(Island::Pill))
+    /// Can music be seen in the pill of some screen? Next to a game it can, on another one.
+    fn sees_music(&self) -> bool {
+        self.visible && self.screens.iter().any(|s| s.side.shows(Island::Pill) && self.st.pill(s.m.id) == Pill::Media)
     }
     /// Whether somebody can see in the pill how far the song is.
     fn progress(&self) -> bool {
-        self.st.cfg.pill.progress && self.sees_pill() && self.st.pill() == Pill::Media
+        self.st.cfg.pill.progress && self.sees_music()
     }
     /// The screen where the pointer is on music in the pill, and how wide that is.
     fn over_music(&self) -> Option<(isize, f32)> {
         let (win, slot @ Slot::Bar(Island::Pill), _) = self.hover? else { return None };
         let s = self.screens.iter().find(|s| s.input == win)?;
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
-        (self.st.cfg.pill.keys && self.st.pill() == Pill::Media).then_some((s.m.id, f.rect.w))
+        (self.st.cfg.pill.keys && self.st.pill(s.m.id) == Pill::Media).then_some((s.m.id, f.rect.w))
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
@@ -2249,7 +2251,7 @@ impl App {
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                news: pointed || shot || self.news(id, full),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
@@ -2262,7 +2264,7 @@ impl App {
         }
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume and the brightness are.
-    fn news(&self, full: bool) -> bool {
+    fn news(&self, monitor: isize, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
@@ -2271,7 +2273,8 @@ impl App {
         let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
         let typing = st.keyboard_until.is_some_and(|t| t > now);
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
-        level || !full && (shot || song || typing || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        let told = st.tells(monitor) && (code || st.toast.as_ref().is_some_and(|t| t.until > now));
+        level || !full && (shot || song || typing || told)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -2667,19 +2670,41 @@ impl App {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
+                self.st.told_on = self.teller();
                 self.dirty |= topic::PILL;
                 return;
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+            self.st.told_on = self.teller();
             self.dirty |= topic::NOTES;
         }
+    }
+    /// The screen that tells about what has just come; none if all of them do.
+    fn teller(&self) -> Option<isize> {
+        let on = match self.st.cfg.alerts.screen {
+            TellOn::All => return None,
+            TellOn::Main => self.st.main,
+            TellOn::Used => {
+                // What is in front may be the desktop, which is on all of them.
+                let front = wins::foreground();
+                let window = self.st.wins.iter().any(|w| w.hwnd == front) || self.screens.iter().any(|s| s.input == front);
+                let at = self.pointer();
+                if window {
+                    wins::monitor_of(front)
+                } else {
+                    util::monitor_at(at.0, at.1)
+                }
+            }
+        };
+        self.screens.iter().any(|s| s.m.id == on).then_some(on)
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, source: None, tray: None };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        self.st.told_on = self.teller();
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }

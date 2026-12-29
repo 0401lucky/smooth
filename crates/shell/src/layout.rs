@@ -38,7 +38,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // A panel that grows out of the pill brings it back while it is open.
-    if st.pill_away() && grown.is_none_or(|g| g.0 != Island::Pill) {
+    if st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill) {
         items.retain(|i| i.kind != Island::Pill);
     }
     // The apps take what the others leave.
@@ -83,7 +83,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
+            _ if p.kind == Island::Pill => bar::pill_height(st, ctx.monitor),
             _ => bar::H,
         };
         // Panels grow away from the edge.
@@ -93,12 +93,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 }
 
 /// How far from the edge a floating panel starts. Keeps the whole row clear, even when a notification makes the pill taller.
-fn inset(st: &State) -> f32 {
-    st.cfg.bar.distance + bar::pill_height(st) + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
+fn inset(st: &State, monitor: isize) -> f32 {
+    st.cfg.bar.distance + bar::pill_height(st, monitor) + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
 }
 /// How tall a panel of an island can be.
 pub fn room(st: &State, ctx: Ctx) -> f32 {
-    ctx.h - if st.cfg.bar.floating_panels { inset(st) + MARGIN } else { 24.0 }
+    ctx.h - if st.cfg.bar.floating_panels { inset(st, ctx.monitor) + MARGIN } else { 24.0 }
 }
 /// The same island expands in place or anchors the floating widget.
 pub fn widget_owner(what: &What) -> Option<Island> {
@@ -140,7 +140,7 @@ pub fn hold(st: &State, ctx: Ctx, places: &mut Vec<(Island, Rect)>, i: Island, x
 }
 
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let inset = inset(st);
+    let inset = inset(st, ctx.monitor);
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));

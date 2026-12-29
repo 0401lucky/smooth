@@ -68,13 +68,13 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = if i == Island::Pill { pill_height(st, ctx.monitor) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
-pub fn pill_height(st: &State) -> f32 {
-    match st.pill() {
+pub fn pill_height(st: &State, monitor: isize) -> f32 {
+    match st.pill(monitor) {
         Pill::Toast => 62.0,
         _ => PILL_H,
     }
@@ -82,12 +82,12 @@ pub fn pill_height(st: &State) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
-    if let Some(whole) = whole(st, i) {
+    if let Some(whole) = whole(st, i, ctx.monitor) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
-        s.detail = detail(st, i);
-        s.take = match st.pill() {
+        s.detail = detail(st, i, ctx.monitor);
+        s.take = match st.pill(ctx.monitor) {
             Pill::Shot if i == Island::Pill => st.shot.map(|s| s.id),
             Pill::Toast if i == Island::Pill => offered(st),
             _ => None,
@@ -96,7 +96,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
-            Island::Pill if st.cfg.pill.at_rest == AtRest::Dot && st.pill() == Pill::Idle => Some(s.label.clone()),
+            Island::Pill if st.cfg.pill.at_rest == AtRest::Dot && st.pill(ctx.monitor) == Pill::Idle => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -106,7 +106,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
 /// The meters that need no new picture while what they say stays the same.
 pub fn meters(st: &State) -> [(u32, String); 3] {
     use super::topic::*;
-    [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i)))
+    [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i, 0)))
 }
 /// The downloaded file the pill tells about, in the list of what was copied.
 fn offered(st: &State) -> Option<u64> {
@@ -115,7 +115,7 @@ fn offered(st: &State) -> Option<u64> {
 }
 
 /// What an island says, in words.
-fn detail(st: &State, i: Island) -> String {
+fn detail(st: &State, i: Island, monitor: isize) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
@@ -130,7 +130,7 @@ fn detail(st: &State, i: Island) -> String {
             all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Pill if st.pill() == Pill::Idle => match &st.weather {
+        Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => format!("{}, {}", degrees(st, w.temp), super::widgets::sky_name(w.sky)),
             _ => resting(st),
         },
@@ -139,10 +139,10 @@ fn detail(st: &State, i: Island) -> String {
 }
 
 /// Islands that are one big button: what they are called and what they open.
-fn whole(st: &State, i: Island) -> Option<(String, Act)> {
+fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
-        Island::Pill => Some(match st.pill() {
+        Island::Pill => Some(match st.pill(monitor) {
             Pill::Toast => {
                 let t = st.toast.as_ref()?;
                 (
@@ -774,10 +774,10 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
-    let now = st.pill();
+    let now = st.pill(ctx.monitor);
     let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
         let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h };
-        says(&mut below, st, ctx, st.pill_below(), 0.0);
+        says(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
         below.x.ceil()
     } else {
         0.0
@@ -1102,7 +1102,7 @@ mod tests {
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;
         let st = State::new(Default::default(), plain());
-        assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+        assert!(matches!(whole(&st, Island::ShowDesktop, 0), Some((_, Act::ShowDesktop))));
     }
 
     #[test]

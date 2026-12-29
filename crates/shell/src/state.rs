@@ -607,6 +607,8 @@ pub struct State {
     pub only: Option<String>,
     /// Where the slider for the size is, until everything is that large.
     pub size: Option<f32>,
+    /// The only screen that tells about the newest notification or code; none if all of them do.
+    pub told_on: Option<isize>,
     pub claude_ready: bool,
     pub autostart: bool,
     /// This is the copy that `--install` made.
@@ -750,6 +752,7 @@ impl State {
             displays: vec![],
             only: None,
             size: None,
+            told_on: None,
             claude_ready: false,
             autostart: false,
             installed: false,
@@ -916,7 +919,12 @@ impl State {
     pub fn line(&self) -> Option<usize> {
         lyrics::line_at(self.lyrics.as_ref()?, self.music()?.now())
     }
-    pub fn pill(&self) -> Pill {
+    /// Is this a screen that tells about what is new?
+    pub fn tells(&self, monitor: isize) -> bool {
+        self.told_on.is_none_or(|m| m == monitor)
+    }
+    /// What the pill of that screen shows.
+    pub fn pill(&self, monitor: isize) -> Pill {
         let now = Instant::now();
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
@@ -927,20 +935,20 @@ impl State {
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
         } else {
-            self.pill_below()
+            self.pill_below(monitor)
         }
     }
     /// What it shows when that moment is over.
-    pub fn pill_below(&self) -> Pill {
+    pub fn pill_below(&self, monitor: isize) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
+        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor));
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot
         } else if toast.is_some() {
             Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
+        } else if self.tells(monitor) && self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else if self.music().is_some() && self.song_until.is_some_and(|t| t > now) {
             Pill::Media
@@ -979,8 +987,8 @@ impl State {
         self.silent.filter(|_| self.cfg.pill.at_rest != AtRest::Greeting).map(|t| t + SILENCE)
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
-    pub fn pill_away(&self) -> bool {
-        self.cfg.pill.at_rest == AtRest::Nothing && self.pill() == Pill::Idle
+    pub fn pill_away(&self, monitor: isize) -> bool {
+        self.cfg.pill.at_rest == AtRest::Nothing && self.pill(monitor) == Pill::Idle
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
@@ -1161,6 +1169,18 @@ pub mod tests {
         st.notes.clear();
         assert_eq!(st.note(1), None);
     }
+    #[test]
+    fn news_is_told_on_one_screen_or_on_all() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let until = Instant::now() + Duration::from_secs(60);
+        st.code = Some(Code { digits: "482913".into(), from: "Bank".into(), copied: false, until });
+        assert_eq!([st.pill(1), st.pill(2)], [Pill::Code, Pill::Code]);
+        st.told_on = Some(2);
+        assert_eq!([st.pill(1), st.pill(2)], [Pill::Idle, Pill::Code]);
+        // The volume belongs to whoever turns it, wherever they look.
+        st.volume_until = Some(until);
+        assert_eq!([st.pill(1), st.pill(2)], [Pill::Volume, Pill::Volume]);
+    }
     pub fn track(app: &str, playing: bool) -> os::media::Track {
         let (title, artist) = ("Northern Lights".into(), "The Quiet Hours".into());
         os::media::Track {
@@ -1207,32 +1227,32 @@ pub mod tests {
         assert!(st.song_news(Some(&b)).is_none(), "the pill leaves this player out");
         st.cfg.pill.quiet.clear();
         st.timer = Some(Timer { ends: Instant::now(), total: 60, paused: None, focus: false });
-        assert!(st.pill() == Pill::Timer);
+        assert!(st.pill(0) == Pill::Timer);
         st.song_until = Some(Instant::now() + Duration::from_secs(9));
-        assert!(st.pill() == Pill::Media);
+        assert!(st.pill(0) == Pill::Media);
     }
     #[test]
     fn music_that_is_left_out_is_not_in_the_pill() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.track = Some(track("video", true));
-        assert_eq!(st.pill(), Pill::Media);
+        assert_eq!(st.pill(0), Pill::Media);
         st.cfg.pill.quiet = vec!["video".into()];
-        assert_eq!(st.pill(), Pill::Idle);
+        assert_eq!(st.pill(0), Pill::Idle);
         st.track = Some(track("songs", false));
-        assert_eq!(st.pill(), Pill::Media);
+        assert_eq!(st.pill(0), Pill::Media);
         st.cfg.pill.music = false;
-        assert_eq!(st.pill(), Pill::Idle);
+        assert_eq!(st.pill(0), Pill::Idle);
     }
     #[test]
     fn music_paused_in_the_pill_stays_there() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.track = Some(track("player", false));
         st.events = vec![Event { title: "Dentist".into(), place: String::new(), start: st.now + 600, end: st.now + 1200, all_day: false }];
-        assert!(matches!(st.pill(), Pill::Next(..)));
+        assert!(matches!(st.pill(0), Pill::Next(..)));
         st.keys = Some(Keys { monitor: 1, width: 200.0, hold: true });
-        assert_eq!(st.pill(), Pill::Media);
+        assert_eq!(st.pill(0), Pill::Media);
         st.track = None;
-        assert!(matches!(st.pill(), Pill::Next(..)));
+        assert!(matches!(st.pill(0), Pill::Next(..)));
     }
     #[test]
     fn silent_music_gives_way_to_what_was_chosen() {
@@ -1240,15 +1260,15 @@ pub mod tests {
         st.track = Some(track("player", false));
         let ago = |s| Instant::now().checked_sub(Duration::from_secs(s));
         st.silent = ago(400);
-        assert_eq!(st.pill(), Pill::Media);
+        assert_eq!(st.pill(0), Pill::Media);
         st.cfg.pill.at_rest = AtRest::Nothing;
-        assert!(st.pill_away());
+        assert!(st.pill_away(0));
         st.silent = ago(20);
-        assert_eq!((st.pill(), st.pill_away()), (Pill::Media, false));
+        assert_eq!((st.pill(0), st.pill_away(0)), (Pill::Media, false));
         st.track = None;
-        assert!(st.pill_away());
+        assert!(st.pill_away(0));
         st.volume_until = Some(Instant::now() + Duration::from_secs(60));
-        assert!(!st.pill_away());
+        assert!(!st.pill_away(0));
     }
     #[test]
     fn a_holiday_lasts_all_day() {
@@ -1271,9 +1291,9 @@ pub mod tests {
         let own = |title: &str, start| OwnEvent { title: title.into(), start };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
-        assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));
+        assert_eq!(st.pill(0), Pill::Next(d.at(15 * 60), "Dentist".into()));
         st.events = vec![Event { title: "Call".into(), place: String::new(), start: d.at(14 * 60 + 45), end: d.at(15 * 60), all_day: false }];
-        assert_eq!(st.pill(), Pill::Next(d.at(14 * 60 + 45), "Call".into()));
+        assert_eq!(st.pill(0), Pill::Next(d.at(14 * 60 + 45), "Call".into()));
         // One without a time is kept at midnight, and does not start then.
         st.now = d.at(23 * 60 + 30);
         st.own = vec![own("Birthday", d.add(1).at(0))];

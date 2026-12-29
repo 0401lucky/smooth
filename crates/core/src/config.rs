@@ -40,6 +40,10 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
+    /// Which screens tell about something new: all with a bar, the main one, or the one that is worked on.
+    TellOn { All, Main, Used }
+);
+choice!(
     /// Which limit of an account stands for all of them.
     Number { Fullest, Session, Week }
 );
@@ -728,7 +732,10 @@ pub struct SearchCfg {
 #[serde(default)]
 pub struct Alerts {
     pub do_not_disturb: bool,
+    /// New ones show by themselves.
     pub in_pill: bool,
+    /// Where, while the bar is on every screen.
+    pub screen: TellOn,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -904,7 +911,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, downloads: false, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, screen: TellOn::All, codes: true, seconds: 6, agents: Agents::Off, shots: true, downloads: false, muted: vec![] }
     }
 }
 impl Default for Games {
