@@ -510,7 +510,10 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         let hi = GetModuleHandleW(None)?;
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
-        let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        // On Windows 10 this would take the blur away again.
+        if !smooth_platform::util::see_behind(id(show)) {
+            let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        }
         // From Explorer, see `host`.
         let _ = ChangeWindowMessageFilterEx(show, STRIP, MSGFLT_ALLOW, None);
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
