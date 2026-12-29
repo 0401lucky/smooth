@@ -3,7 +3,11 @@ use crate::config::{Ai, Number, Seat};
 use crate::date::{Date, DAY};
 use serde_json::Value;
 
-#[derive(Clone, Debug, PartialEq)]
+mod money;
+mod saved;
+pub use money::Money;
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Window {
     /// What is limited, when it is not simply everything: a model, a feature.
     pub label: String,
@@ -12,6 +16,8 @@ pub struct Window {
     /// Unix seconds; 0 when nobody said.
     pub resets_at: i64,
     pub length: i64,
+    /// What all of it is worth, where the limit is on spending.
+    pub worth: Option<Money>,
 }
 
 /// One account somewhere.
@@ -23,6 +29,8 @@ pub struct Plan {
     /// Whose service it is; may be the same as the name.
     pub maker: String,
     pub windows: Vec<Window>,
+    /// What is left to spend, where one pays by use.
+    pub balance: Option<Money>,
     /// When the numbers were written, Unix seconds.
     pub seen: i64,
     /// How often a limit can still be reset by hand.
@@ -67,6 +75,10 @@ impl Window {
         }
         let empty = ((100.0 - self.used) * gone as f32 / self.used) as i64;
         (empty < left).then_some(empty.max(0))
+    }
+    /// A share of it, 0–1, in money.
+    pub fn money(&self, share: f32) -> Option<Money> {
+        self.worth.as_ref().map(|w| Money { amount: w.amount * share as f64, unit: w.unit.clone() })
     }
 }
 
@@ -165,10 +177,10 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     let limits = v.get("rate_limits")?;
     let win = |k: &str, length: i64| {
         let w = limits.get(k)?;
-        Some(Window { label: String::new(), used: percentage(w, &["used_percentage"])?, resets_at: secs(num(w, &["resets_at"])?), length })
+        Some(Window { label: String::new(), used: percentage(w, &["used_percentage"])?, resets_at: secs(num(w, &["resets_at"])?), length, worth: None })
     };
     let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
-    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, ..Default::default() })
 }
 
 /// The time of a session file says little: what was written last can be about something else, and Windows may still show an
@@ -196,10 +208,10 @@ pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
     let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
     let win = |k: &str, length: i64| {
         let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
-        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
+        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length, worth: None })
     };
     let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
-    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, ..Default::default() })
 }
 
 /// The last limits recorded in a Codex session file (one JSON object per line).
@@ -221,9 +233,9 @@ pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
             let Some(w) = limits.get(k).filter(|w| w.is_object()) else { continue };
             let long = num(w, &["window_minutes"]).map(|m| length(Some(m))).unwrap_or(if k == "primary" { 5 * 3600 } else { 7 * DAY });
             let resets_at = num(w, &["resets_at", "resetsAt", "reset_at"]).map(secs).or_else(|| num(w, &["resets_in_seconds"]).map(|t| seen + secs(t))).unwrap_or(0);
-            windows.push(Window { label: String::new(), used: percentage(w, &["used_percent", "usedPercent"])?, resets_at, length: long });
+            windows.push(Window { label: String::new(), used: percentage(w, &["used_percent", "usedPercent"])?, resets_at, length: long, worth: None });
         }
-        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, spare: 0 })
+        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, ..Default::default() })
     })
 }
 
@@ -246,6 +258,7 @@ pub fn t3(json: &str) -> Option<Plan> {
                 used: percentage(w, &["usedPercent"])?,
                 resets_at: w.get("resetsAt").and_then(moment).unwrap_or(0),
                 length: length(num(w, &["windowDurationMins"])),
+                worth: None,
             })
         })
         .collect();
@@ -268,36 +281,46 @@ pub fn t3(json: &str) -> Option<Plan> {
         name: if text("displayName").is_empty() { maker.clone() } else { text("displayName").into() },
         maker,
         windows,
+        balance: None,
         seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
         spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0) as u32,
     })
 }
 
 /// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
-/// `{"name": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}]}`
+/// `{"name": "…", "maker": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}],
+/// "balance": 12.5, "currency": "USD"}`
 pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
     if let Some(p) = t3(json) {
         return vec![p];
     }
     let Ok(v) = serde_json::from_str::<Value>(json) else { return vec![] };
+    let saved = saved::plans(&v, from, seen);
+    if !saved.is_empty() {
+        return saved;
+    }
     let list = match v.get("accounts").unwrap_or(&v) {
         Value::Array(a) => a.clone(),
         one => vec![one.clone()],
     };
     let plan = |v: &Value| {
-        let name = v.get("name")?.as_str()?.to_string();
+        let text = |k: &str| v.get(k).and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from);
+        let name = text("name")?;
         let one = |w: &Value| {
-            let of = num(w, &["of"]).filter(|o| *o > 0.0).unwrap_or(100.0);
+            let of = num(w, &["of"]).filter(|o| *o > 0.0);
             Some(Window {
                 label: w.get("label").and_then(Value::as_str).unwrap_or_default().into(),
-                used: (num(w, &["used"])? / of * 100.0).clamp(0.0, 100.0) as f32,
+                used: (num(w, &["used"])? / of.unwrap_or(100.0) * 100.0).clamp(0.0, 100.0) as f32,
                 resets_at: w.get("resets_at").and_then(moment).unwrap_or(0),
                 length: length(num(w, &["minutes"])),
+                worth: of.and_then(|o| Money::new(o, w.get("currency")?.as_str()?)),
             })
         };
-        let windows: Vec<_> = v.get("windows")?.as_array()?.iter().filter_map(one).collect();
+        let windows: Vec<_> = v.get("windows").and_then(Value::as_array).into_iter().flatten().filter_map(one).collect();
+        let balance = Money::read(v, "balance");
         let seen = v.get("seen").and_then(moment).unwrap_or(seen);
-        (!windows.is_empty()).then(|| Plan { id: format!("{from}#{name}"), maker: name.clone(), name, windows, seen, spare: 0 })
+        let any = !windows.is_empty() || balance.is_some();
+        any.then(|| Plan { id: format!("{from}#{name}"), maker: text("maker").unwrap_or_else(|| name.clone()), name, windows, balance, seen, spare: 0 })
     };
     list.iter().filter_map(plan).collect()
 }
@@ -306,7 +329,7 @@ pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
 mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
-        Window { label: String::new(), used, resets_at, length }
+        Window { used, resets_at, length, ..Default::default() }
     }
     #[test]
     fn ignores_nonfinite_custom_usage() {
@@ -435,6 +458,26 @@ mod tests {
         assert_eq!(own(r#"{"accounts":[{"name":"A","windows":[{"used":300}]}]}"#, "f", 0)[0].windows[0].used, 100.0);
         assert_eq!(own(T3, "f", 0)[0].id, "cursor_work");
         assert!(own("{", "f", 0).is_empty() && own("{}", "f", 0).is_empty());
+    }
+    #[test]
+    fn money_goes_with_limits_or_without() {
+        let money = |amount, unit: &str| Money::new(amount, unit);
+        let p = own(
+            r#"[{"name":"API","balance":"12.40","currency":"usd"},{"name":"Work","maker":"Claude","balance":{"amount":3,"currency":"EUR"},"windows":[{"used":250,"of":1000,"currency":"USD"}]},{"name":"x","balance":"NaN","currency":"USD"}]"#,
+            "f",
+            9,
+        );
+        assert_eq!((p.len(), &p[0].balance, p[0].maker.as_str(), p[0].windows.len()), (2, &money(12.4, "USD"), "API", 0));
+        assert_eq!((&p[1].balance, p[1].maker.as_str(), p[1].windows[0].money(0.75)), (&money(3.0, "EUR"), "Claude", money(750.0, "USD")));
+        assert_eq!(p[0].main(Number::Fullest, 0), None);
+    }
+    #[test]
+    fn reads_what_services_say_about_a_balance() {
+        let purses =
+            own(r#"{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"11.20","granted_balance":"2.00"},{"currency":"USD","total_balance":"0.5"},{"currency":"USD"}]}"#, "f", 5);
+        assert_eq!(purses.iter().map(|p| (p.id.as_str(), &p.balance)).collect::<Vec<_>>(), [("f#DeepSeek CNY", &Money::new(11.2, "CNY")), ("f#DeepSeek USD", &Money::new(0.5, "USD"))]);
+        assert_eq!(own(r#"{"data":{"total_credits":100.5,"total_usage":25.75}}"#, "f", 5)[0].balance, Money::new(74.75, "USD"));
+        assert!(own(r#"{"data":{"total_credits":100.5}}"#, "f", 5).is_empty());
     }
     #[test]
     fn knows_moments() {

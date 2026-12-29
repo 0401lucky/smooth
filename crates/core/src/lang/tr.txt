@@ -769,6 +769,7 @@ No numbers yet = Henüz veri yok
 Choose where they should come from = Veri kaynaklarını seçin
 Choose sources = Kaynakları seç
 Limit = Limit
+Balance = Bakiye
 Month = Ay
 limit nearly used up = limit dolmak üzere
 limit is back = limit yenilendi

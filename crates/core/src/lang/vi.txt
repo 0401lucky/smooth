@@ -769,6 +769,7 @@ No numbers yet = Chưa có số
 Choose where they should come from = Chọn nguồn dữ liệu
 Choose sources = Chọn nguồn
 Limit = Giới hạn
+Balance = Số dư
 Month = Tháng
 limit nearly used up = sắp hết giới hạn
 limit is back = giới hạn đã được đặt lại

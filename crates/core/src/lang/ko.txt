@@ -766,6 +766,7 @@ No numbers yet = 아직 데이터가 없습니다
 Choose where they should come from = 데이터를 가져올 곳을 선택하세요
 Choose sources = 데이터 출처 선택
 Limit = 한도
+Balance = 잔액
 Month = 월
 limit nearly used up = 한도에 거의 도달했습니다
 limit is back = 한도가 초기화되었습니다

@@ -386,7 +386,7 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
     soon.min_by_key(|s| s.0).map(|(s, w)| format!("{}: {}", window_name(w), tr("at this pace runs out in {}").replace("{}", &span(s))))
 }
 fn plan_height(p: &Plan, now: i64) -> f32 {
-    let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
+    let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8 + p.balance.is_some() as u8;
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
 }
 fn plans_height(st: &State) -> f32 {
@@ -452,7 +452,12 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         };
         let long = ui.p.measure(&when, 12.0, 400) + 6.0;
         ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);
-        ui.text(&window_name(&w), t, 13.0, 400, c.dim);
+        let name = window_name(&w);
+        let long = ui.p.measure(&name, 13.0, 400) + 8.0;
+        ui.text(&name, t.cut_left(long), 13.0, 400, c.dim);
+        if let Some(m) = w.money(shown) {
+            ui.text(&words(&st.cfg.ai).replace("{}", &m.text()), t, 12.0, 400, c.faint);
+        }
         let bar = rect(l.x, l.y + 5.0, l.w, 7.0);
         ui.p.fill(bar, 3.5, load_track(&c, v));
         if shown > 0.0 {
@@ -463,6 +468,13 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
             let x = bar.x + bar.w * st.cfg.ai.shown(g);
             ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, 11.0), 1.0, c.text.alpha(0.55));
         }
+    }
+    if let Some(b) = &p.balance {
+        let mut l = q.cut_top(LINE);
+        let b = (b.text(), if b.amount > 0.0 { c.text } else { c.bad });
+        let w = ui.p.measure(&b.0, 13.0, 600) + 4.0;
+        ui.right(&b.0, l.cut_right(w), 13.0, 600, b.1);
+        ui.text(tr("Balance"), l, 13.0, 400, c.dim);
     }
     if let Some(t) = trouble(p, now) {
         ui.text(&t, q.cut_top(LINE), 12.0, 400, c.warn);
@@ -686,7 +698,7 @@ mod tests {
         let panel = What::Widget(Island::Ai);
         assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + 210.0);
         for i in 1..=5 {
-            let w = Window { label: String::new(), used: 87.0, resets_at: utc(&st) + 4000, length: 7200 };
+            let w = Window { used: 87.0, resets_at: utc(&st) + 4000, length: 7200, ..Default::default() };
             st.accounts.push(Plan { id: i.to_string(), windows: vec![w], spare: 1, ..Default::default() });
             let cards = i as f32 * (26.0 + HEAD + LIMIT + 2.0 * LINE) + (i - 1) as f32 * GAP;
             assert_eq!(plans_height(&st), cards);

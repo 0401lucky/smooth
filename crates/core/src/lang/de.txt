@@ -764,6 +764,7 @@ No numbers yet = Noch keine Daten
 Choose where they should come from = Wähle eine Datenquelle
 Choose sources = Quellen wählen
 Limit = Limit
+Balance = Guthaben
 Month = Monat
 limit nearly used up = Limit fast erreicht
 limit is back = Limit zurückgesetzt

@@ -767,6 +767,7 @@ No numbers yet = 尚無資料
 Choose where they should come from = 選擇資料來源
 Choose sources = 選擇來源
 Limit = 額度
+Balance = 餘額
 Month = 一個月
 limit nearly used up = 額度即將用完
 limit is back = 額度已恢復

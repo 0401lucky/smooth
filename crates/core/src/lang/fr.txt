@@ -765,6 +765,7 @@ No numbers yet = Aucune donnée pour l'instant
 Choose where they should come from = Choisissez la source des données
 Choose sources = Choisir les sources
 Limit = Limite
+Balance = Solde
 Month = Mois
 limit nearly used up = limite presque atteinte
 limit is back = limite réinitialisée

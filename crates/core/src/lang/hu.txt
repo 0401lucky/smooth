@@ -766,6 +766,7 @@ No numbers yet = Még nincsenek számok
 Choose where they should come from = Válaszd ki, honnan származzanak
 Choose sources = Források kiválasztása
 Limit = Korlát
+Balance = Egyenleg
 Month = Hónap
 limit nearly used up = a korlát majdnem elfogyott
 limit is back = a korlát visszatért

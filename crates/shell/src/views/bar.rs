@@ -6,11 +6,12 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Bar, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Seat, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
 use smooth_core::stash::StashKind;
+use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Cmd;
 use smooth_platform::stats::{Disk, Gpu};
@@ -166,7 +167,12 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(&st.cfg.bar, s.down), tr("Upload"), speed(&st.cfg.bar, s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))).collect();
+            let all: Vec<_> = on_bar(st)
+                .map(|(p, w)| match (w, &p.balance) {
+                    (Some(w), _) => format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used)),
+                    (None, b) => format!("{}: {}", p.name, tr("{} left").replace("{}", &b.as_ref().map_or(String::new(), |b| b.text()))),
+                })
+                .collect();
             all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
@@ -208,10 +214,9 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     }
 }
 
-/// The AI accounts on the bar, each with the limit that stands for it.
-fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
-    let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
-    st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
+/// The AI accounts on the bar, each with the limit that stands for it. One that has none has a balance.
+fn on_bar(st: &State) -> impl Iterator<Item = (&Plan, Option<Window>)> {
+    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 == Seat::Bar).map(|(p, _)| (p, p.main(st.cfg.ai.number, utc(st))))
 }
 
 /// 0–1, also of nothing.
@@ -238,10 +243,16 @@ pub fn load_track(c: &Palette, v: f32) -> Color {
         c.track
     }
 }
+pub fn words(ai: &Ai) -> &'static str {
+    if ai.count == Count::Left {
+        tr("{} left")
+    } else {
+        tr("{} used")
+    }
+}
 /// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
-    let words = if ai.count == Count::Left { tr("{} left") } else { tr("{} used") };
-    words.replace("{}", &percent(ai.shown(used / 100.0)))
+    words(ai).replace("{}", &percent(ai.shown(used / 100.0)))
 }
 /// Bytes in a second, told in bits if that is what is wanted.
 pub fn speed(bar: &Bar, v: f64) -> String {
@@ -703,30 +714,39 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Ai => {
             let mut any = false;
             let cfg = &st.cfg.ai;
-            if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
+            let rings = cfg.detail == Detail::Rings;
+            if rings && on_bar(st).any(|x| x.1.is_some()) {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;
                 f.add(24.0, |ui, r| {
-                    for (i, (_, w)) in on_bar(st).take(3).enumerate() {
+                    for (i, w) in on_bar(st).filter_map(|x| x.1).take(3).enumerate() {
                         let v = w.used / 100.0;
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
                 });
-                f.x += (f.h - 24.0) / 2.0;
-                return;
+                any = true;
             }
-            for (p, w) in on_bar(st) {
-                let v = w.used / 100.0;
-                let shown = cfg.shown(v);
+            for (p, w) in on_bar(st).filter(|x| !rings || x.1.is_none()) {
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
-                f.gap(7.0);
+                if let Some(w) = &w {
+                    let v = w.used / 100.0;
+                    f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, cfg.shown(v), load_color(&c, v), load_track(&c, v)));
+                    f.gap(7.0);
+                }
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), &percent(1.0), 13.0, 600, c.text);
+                match (w, &p.balance) {
+                    (Some(w), _) => f.sized(&percent(cfg.shown(w.used / 100.0)), &percent(1.0), 13.0, 600, c.text),
+                    (None, Some(b)) => f.text(&b.text(), 13.0, 600, if b.amount > 0.0 { c.text } else { c.bad }),
+                    _ => {}
+                }
+            }
+            if rings && any && on_bar(st).all(|x| x.1.is_some()) {
+                f.x += (f.h - 24.0) / 2.0;
+                return;
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);

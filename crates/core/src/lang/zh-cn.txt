@@ -767,6 +767,7 @@ No numbers yet = 暂无数据
 Choose where they should come from = 请选择数据来源
 Choose sources = 选择来源
 Limit = 额度
+Balance = 余额
 Month = 每月
 limit nearly used up = 额度即将用完
 limit is back = 额度已恢复

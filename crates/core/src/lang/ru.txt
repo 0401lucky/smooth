@@ -765,6 +765,7 @@ No numbers yet = Пока нет данных
 Choose where they should come from = Выберите источники данных
 Choose sources = Выбрать источники
 Limit = Лимит
+Balance = Баланс
 Month = Месяц
 limit nearly used up = лимит почти исчерпан
 limit is back = лимит восстановлен

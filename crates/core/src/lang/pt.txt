@@ -768,6 +768,7 @@ No numbers yet = Ainda sem números
 Choose where they should come from = Escolha de onde eles devem vir
 Choose sources = Escolher fontes
 Limit = Limite
+Balance = Saldo
 Month = Mês
 limit nearly used up = limite quase no fim
 limit is back = limite renovado

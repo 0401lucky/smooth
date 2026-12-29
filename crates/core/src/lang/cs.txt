@@ -764,6 +764,7 @@ No numbers yet = Zatím žádná data
 Choose where they should come from = Vyberte, odkud se mají brát
 Choose sources = Vybrat zdroje
 Limit = Limit
+Balance = Zůstatek
 Month = Měsíc
 limit nearly used up = limit téměř vyčerpán
 limit is back = limit obnoven

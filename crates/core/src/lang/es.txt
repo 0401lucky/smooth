@@ -771,6 +771,7 @@ No numbers yet = Aún no hay datos
 Choose where they should come from = Elige de dónde deben venir
 Choose sources = Elegir fuentes
 Limit = Límite
+Balance = Saldo
 Month = Mes
 limit nearly used up = límite casi agotado
 limit is back = límite restablecido

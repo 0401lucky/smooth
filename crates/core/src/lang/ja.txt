@@ -767,6 +767,7 @@ No numbers yet = まだデータがありません
 Choose where they should come from = 取得元を選んでください
 Choose sources = 取得元を選ぶ
 Limit = 上限
+Balance = 残高
 Month = 月
 limit nearly used up = 残りわずかです
 limit is back = 上限がリセットされました
