@@ -598,6 +598,8 @@ pub struct PillCfg {
     pub words: String,
     /// Show the brightness, and not the bubble of Windows.
     pub brightness: bool,
+    /// Caps Lock, Num Lock and another sound output show for a moment.
+    pub changes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -797,7 +799,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false }
     }
 }
 impl Default for Home {

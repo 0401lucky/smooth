@@ -381,6 +381,15 @@ pub struct Shot {
     pub away: bool,
 }
 
+/// Something small that has just changed: a sign, what it is, and how it is now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hint {
+    pub glyph: char,
+    pub what: String,
+    pub how: &'static str,
+    pub until: Instant,
+}
+
 /// How long paused music stays in the pill, where one can go on with it.
 const SILENCE: Duration = Duration::from_secs(300);
 
@@ -393,6 +402,8 @@ pub enum Pill {
     /// The language the keyboard has changed to.
     Keyboard,
     Light,
+    /// Something small that has just changed.
+    Hint,
     Toast,
     Shot,
     Code,
@@ -470,6 +481,7 @@ pub struct State {
     pub song_until: Option<Instant>,
     /// The brightness, 0–1, after its keys were pressed, and until when the pill shows it.
     pub light: Option<(f32, Instant)>,
+    pub hint: Option<Hint>,
     /// How bright the panel is in percent, if Windows tells.
     pub bright: Option<u8>,
     pub tray: Vec<os::tray::Icon>,
@@ -619,6 +631,7 @@ impl State {
             volume_until: None,
             song_until: None,
             light: None,
+            hint: None,
             bright: None,
             tray: vec![],
             weather: None,
@@ -805,7 +818,7 @@ impl State {
     }
     /// Of the small things that change the pill says only the last one.
     pub fn hush(&mut self) {
-        (self.volume_until, self.light, self.keyboard_until) = (None, None, None);
+        (self.volume_until, self.light, self.hint, self.keyboard_until) = (None, None, None, None);
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
@@ -817,6 +830,8 @@ impl State {
             Pill::Light
         } else if self.keyboard_until.is_some_and(|t| t > now) && self.keyboard.layout().is_some() {
             Pill::Keyboard
+        } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
+            Pill::Hint
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot

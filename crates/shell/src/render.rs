@@ -325,6 +325,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "keyboard" => st.keyboard_until = Some(soon),
+                    "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), until: soon }),
+                    "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: "", until: soon }),
                     "light" => st.light = Some((0.7, soon)),
                     "greeting" | "date" | "weather" | "words" | "dot" => {
                         quiet(st);

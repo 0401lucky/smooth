@@ -5,7 +5,7 @@ use crate::layout::GAP;
 use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
-use crate::ui::Role;
+use crate::ui::{g, Role};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
@@ -1365,6 +1365,7 @@ impl App {
                 self.st.sound.muted ^= true;
                 self.volume_shown();
             }
+            Key::Lock(num, on) => self.hint(g::KEYBOARD, if num { "Num Lock" } else { "Caps Lock" }, if on { tr("On") } else { tr("Off") }),
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
                     self.windows();

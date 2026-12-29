@@ -5,6 +5,7 @@ use crate::jobs::{self, Link, Loader, Msg, StatsAsk};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
+use crate::ui::g;
 use crate::update::Answer;
 use crate::views::{self, topic};
 use crate::win::{self, Call, Ev};
@@ -312,6 +313,8 @@ pub struct App {
     pub theirs: crate::start::Theirs,
     /// What Windows shows the volume in, and whether the pill does it instead.
     bubble: (isize, smooth_core::bubble::Bubble),
+    /// Where the sound went when it was last heard of.
+    output: String,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -452,6 +455,7 @@ impl App {
             shots: Default::default(),
             theirs: Default::default(),
             bubble: Default::default(),
+            output: String::new(),
             sketch: None,
             taking: None,
             reveal: false,
@@ -697,6 +701,7 @@ impl App {
             st.keyboard_until,
             st.song_until,
             st.light.map(|l| l.1),
+            st.hint.as_ref().map(|h| h.until),
             st.toast.as_ref().map(|t| t.until),
             st.code.as_ref().map(|c| c.until),
             st.shot.map(|s| s.until),
@@ -1337,6 +1342,12 @@ impl App {
                     smooth_platform::indicator::volume_ends(s.volume <= 0.0 || s.volume >= 1.0);
                     st.sound = s;
                     self.dirty |= topic::SOUND;
+                    // The first news only says how things are.
+                    let there = std::mem::replace(&mut self.output, self.st.sound.device.clone());
+                    if let Some(d) = self.st.sound.devices.iter().find(|d| !there.is_empty() && d.id != there && d.id == self.st.sound.device) {
+                        let (glyph, name) = (if d.headphones { g::HEADPHONES } else { g::SPEAKER }, d.name.clone());
+                        self.hint(glyph, &name, "");
+                    }
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
                     }
@@ -1760,6 +1771,14 @@ impl App {
         self.look_around();
     }
 
+    /// Show for a moment that something small has changed.
+    pub fn hint(&mut self, glyph: char, what: &str, how: &'static str) {
+        if self.st.cfg.pill.changes {
+            self.st.hush();
+            self.st.hint = Some(Hint { glyph, what: what.into(), how, until: Instant::now() + Duration::from_millis(1800) });
+            self.dirty |= topic::PILL;
+        }
+    }
     /// Whether the pill shows the brightness, and not Windows. That needs a bar that can be seen: on the lock screen there is none.
     fn tells_brightness(&self) -> bool {
         self.st.cfg.pill.brightness && self.st.bright.is_some() && self.visible && !self.game && !self.run.trial && !self.screens.is_empty()
@@ -1785,7 +1804,9 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        let locks = self.st.cfg.pill.changes;
+        keys::LOCKS.store(on && locks, Relaxed);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2051,7 +2072,7 @@ impl App {
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
-        let shot = st.shot.is_some_and(|s| s.until > now);
+        let shot = st.shot.is_some_and(|s| s.until > now) || st.hint.as_ref().is_some_and(|h| h.until > now);
         let song = st.track.is_some() && st.song_until.is_some_and(|t| t > now);
         let typing = st.keyboard_until.is_some_and(|t| t > now);
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
@@ -2737,6 +2758,8 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        } else if was.pill.changes != now.pill.changes {
+            self.take_keys();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

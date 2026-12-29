@@ -146,6 +146,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
@@ -895,6 +896,19 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(11.0);
             let w = f.wide(&l.name, 13.5, 600).min(230.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&l.name, r, 13.5, 600, c.text));
+            f.gap(18.0);
+        }
+        Pill::Hint => {
+            let Some(Hint { glyph, what, how, .. }) = &st.hint else { return };
+            f.gap(16.0);
+            f.icon(*glyph, 16.0, c.dim);
+            f.gap(11.0);
+            let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
+            f.add(w, |ui, r| ui.text(what, r, 13.5, 600, c.text));
+            if !how.is_empty() {
+                f.gap(8.0);
+                f.text(how, 12.5, 400, c.dim);
+            }
             f.gap(18.0);
         }
         Pill::Next(start, title) => {
