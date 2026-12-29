@@ -18,6 +18,7 @@ use smooth_core::config::{
 };
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::jumps::{has_recent, Group};
 use smooth_core::lyrics::{self, Song};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
@@ -1794,6 +1795,12 @@ impl App {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
+            Msg::Documents(turn, files) => {
+                if jobs::DOCUMENTS.counts(turn) && self.shown.menu.is_some() && !files.is_empty() {
+                    st.jumps.insert(0, Group { title: tr("Recent").into(), jumps: smooth_core::jumps::documents(files) });
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
@@ -2860,8 +2867,13 @@ impl App {
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
         self.clear_tray_menu();
-        if let What::Menu(Menu::App(id)) = &what {
+        // What was asked for another menu does not belong into this one.
+        jobs::DOCUMENTS.next();
+        if let What::Menu(Menu::App(id) | Menu::One(id, _)) = &what {
             self.st.jumps = if self.st.cfg.bar.jumps { smooth_platform::jumps::read(id) } else { vec![] };
+            if self.st.cfg.bar.jumps && !has_recent(&self.st.jumps) && self.st.app(id).is_some() && smooth_platform::apps::opens_files(id) {
+                jobs::documents(&self.link, id.clone());
+            }
         }
         if what == What::Menu(Menu::Fonts) {
             self.st.fonts = self.gfx.shared.families();

@@ -247,6 +247,8 @@ pub enum Act {
     Admin(String),
     /// Something the app itself offers in its menu: a program and what it is given.
     Jump(String, String),
+    /// A file, to be opened by the app whose menu it was in.
+    Document(String, String),
     NewWindow(String),
     Pin(String),
     Unpin(String),

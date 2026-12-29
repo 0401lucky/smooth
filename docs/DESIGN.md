@@ -422,7 +422,8 @@ themselves, such as `node_modules`, are left out.
   keeps its own file encrypted, and we leave it alone.
 - The folders of its menu are the folders the shortcuts are in (`apps::sort_into_folders`).
 - What an app offers in its menu is in a file named after its id (`platform/jumps.rs`). Microsoft does not document what it looks like. So it is read only when
-  that menu opens, and the first thing in it that is not a shortcut ends the reading.
+  that menu opens, and the first thing in it that is not a shortcut ends the reading. Many apps list no files there and leave them to Windows; those come from
+  `IApplicationDocumentLists`, which is documented, and only the ones on a disk of this computer that are still there.
 
 ## Limits and faces
 
