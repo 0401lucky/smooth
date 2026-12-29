@@ -274,6 +274,8 @@ pub struct App {
     pub last: (i32, i32),
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
+    /// Where and when a click opened the panel.
+    pub opened: Option<((i32, i32), Instant)>,
     /// The screen the windows to choose from were gathered for.
     pub switch_on: isize,
     /// The finger on a touch screen.
@@ -460,6 +462,7 @@ impl App {
             pointer: None,
             last: (0, 0),
             switch_cursor: None,
+            opened: None,
             switch_on: 0,
             finger: None,
             touched: None,
