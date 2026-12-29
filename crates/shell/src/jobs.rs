@@ -8,7 +8,7 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
 use smooth_core::removal::Remove;
-use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::stash::{is_shot, read_text, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -67,6 +67,10 @@ pub enum Msg {
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
     Downloaded(os::downloads::Download),
+    /// Can Windows read words in pictures?
+    Reads(bool),
+    /// The words in a picture, or what went wrong.
+    Words(Result<String, String>),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -236,6 +240,15 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
         small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)),
         kind: StashKind::Image(path.to_string_lossy().into_owned()),
     })
+}
+
+pub fn reads(link: &Link) {
+    let link = link.clone();
+    thread("reads", move || link.send(Msg::Reads(os::ocr::ready())));
+}
+pub fn words(link: &Link, path: String) {
+    let link = link.clone();
+    thread("words", move || link.send(Msg::Words(os::ocr::read(&path).map(|l| read_text(&l)).map_err(|e| e.message()))));
 }
 
 #[derive(Clone, Copy)]

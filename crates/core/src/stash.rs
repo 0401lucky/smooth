@@ -185,6 +185,16 @@ pub fn strays(dir: &Path, names: &HashSet<String>, lost: &Path, now: SystemTime)
     all.filter(|e| ours(&e.file_name().to_string_lossy().to_lowercase())).map(|e| e.path()).filter(|p| old(p)).collect()
 }
 
+/// Lines read from a picture as one text. Between the signs of Chinese and Japanese the reader leaves spaces that nobody wrote.
+pub fn read_text(lines: &[String]) -> String {
+    let sign = |c: char| matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}');
+    let joined = |l: &String| {
+        let c: Vec<char> = l.trim().chars().collect();
+        (0..c.len()).filter(|&i| !(c[i] == ' ' && sign(c[i - 1]) && sign(c[i + 1]))).map(|i| c[i]).collect::<String>()
+    };
+    lines.iter().map(joined).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\r\n")
+}
+
 /// Is this file a picture, by its name?
 pub fn is_picture(path: &str) -> bool {
     let end = path.rsplit(['\\', '/']).next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
@@ -491,6 +501,14 @@ mod tests {
         assert_eq!(of(text("  one\r\n\ttwo  ")).line(), "one two");
         assert_eq!(of(StashKind::Files(vec!["a.txt".into(), "b.png".into()])).face(), Some("b.png"));
         assert!(is_picture(r"C:\a.b\c.PnG") && !is_picture(r"C:\a.png\c") && !is_picture("png"));
+    }
+    #[test]
+    fn text_from_a_picture_is_put_together() {
+        let read = |l: &[&str]| read_text(&l.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        assert_eq!(read(&["Two words ", "", "and more"]), "Two words\r\nand more");
+        assert_eq!(read(&["設 定 を 開 く", "Windows の 設 定 11"]), "設定を開く\r\nWindows の設定 11");
+        assert_eq!(read(&["설정 열기", " "]), "설정 열기");
+        assert_eq!(read(&[]), "");
     }
     #[test]
     fn copied_web_links_have_case_insensitive_schemes() {

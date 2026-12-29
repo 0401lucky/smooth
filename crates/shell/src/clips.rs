@@ -81,6 +81,11 @@ pub fn sweep(stash: &Stash) {
 }
 
 impl App {
+    /// Is this text to be on the list?
+    fn remembers(&self, t: &str) -> bool {
+        let f = &self.st.cfg.feeds;
+        f.clipboard && !(f.skip_secrets && looks_secret(t))
+    }
     /// Something was copied somewhere.
     pub fn copied(&mut self, c: Copied) {
         // A code that was just offered is already there.
@@ -89,7 +94,7 @@ impl App {
                 return;
             }
         }
-        if !self.st.cfg.feeds.clipboard || self.st.cfg.feeds.skip_secrets && matches!(&c.kind, StashKind::Text(t) if looks_secret(t)) {
+        if !self.remembers(if let StashKind::Text(t) = &c.kind { t } else { "" }) {
             return;
         }
         let shot = c.picture.is_some_and(|p| p.shot);
@@ -303,6 +308,21 @@ impl App {
             self.keep(k);
             self.close(true);
             self.say(tr("Copied"), "");
+        }
+    }
+    /// Text was read from a picture.
+    pub fn words(&mut self, found: Result<String, String>) {
+        match found {
+            Ok(t) if t.is_empty() => self.say(tr("No text in this picture"), ""),
+            Ok(t) => {
+                if self.copy(&t) {
+                    self.say(tr("Text copied"), &t.split_whitespace().take(30).collect::<Vec<_>>().join(" "));
+                    if self.remembers(&t) {
+                        self.keep(StashKind::Text(t));
+                    }
+                }
+            }
+            Err(e) => self.say(tr("Windows could not read this picture"), &e),
         }
     }
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.

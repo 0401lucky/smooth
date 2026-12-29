@@ -247,6 +247,8 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    /// Copy the words in a picture.
+    Words(String),
     /// Look at what is selected in the list with all the room there is, or go back to the list.
     Peek,
     Sort(Sort),
@@ -582,6 +584,8 @@ pub struct State {
     pub selected: usize,
     /// What is selected in that list has all the room.
     pub peek: bool,
+    /// Whether Windows can read words in pictures; asked when it first matters.
+    pub reads: Option<bool>,
     pub screen_day: i64,
     /// The network whose password is asked for.
     pub wifi_ask: Option<String>,
@@ -733,6 +737,7 @@ impl State {
             sort: Sort::All,
             selected: 0,
             peek: false,
+            reads: None,
             screen_day: 0,
             wifi_ask: None,
             wifi_show: false,
