@@ -84,7 +84,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         if self.down {
             // Smaller, if it has to be, but with the same height.
-            let fit = (self.h - 5.0) / self.wide(s, size, weight).max(self.wide(like, size, weight)).max(1.0);
+            let fit = (self.h - 7.0) / self.wide(s, size, weight).max(self.wide(like, size, weight)).max(1.0);
             return self.add((size * 1.2).ceil(), |ui, r| ui.center(s, r, (size * fit.min(1.0) * 4.0).floor().max(32.0) / 4.0, weight, col));
         }
         let w = self.wide(s, size, weight).max(self.wide(like, size, weight)).ceil() + 1.0;

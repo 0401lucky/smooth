@@ -808,7 +808,7 @@ impl Overlay {
                             continue;
                         }
                     };
-                    if let Some(from) = source_was {
+                    if let Some(from) = source_was.filter(|_| panel.as_ref().is_some_and(|open| open.what == p.what)) {
                         note(s.unfold(&cx, Some(from)));
                         *slot = Some(s);
                         continue;
@@ -1616,13 +1616,42 @@ mod tests {
             assert_eq!(grows_from(&st, &What::Widget(Island::Apps)), None);
             assert_eq!(grows_from(&st, &What::Windows("app".into())), None);
         }
+        // An upright bar is too narrow to grow into a panel.
+        for edge in [Edge::Left, Edge::Right] {
+            st.cfg.bar.edge = edge;
+            assert_eq!([What::Home, What::Quick(Quick::Main), What::Widget(Island::Cpu)].map(|w| grows_from(&st, &w)), [None; 3]);
+        }
+    }
+    #[test]
+    fn a_pill_never_lies_on_what_is_open_beside_an_upright_bar() {
+        let sh = Gfx::fonts().unwrap();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        for (edge, w, h) in [(Edge::Left, 1920.0, 1080.0), (Edge::Right, 1920.0, 1080.0), (Edge::Left, 1366.0, 768.0), (Edge::Right, 1080.0, 1920.0)] {
+            let mut st = State::new(Default::default(), look);
+            let mut ctx = Ctx { apps: 0, monitor: 0, w, h };
+            st.cfg.bar.edge = edge;
+            st.volume_until = Some(Instant::now() + Duration::from_secs(60));
+            let place = |all: &[(Island, Rect)], i: Island| all.iter().find(|p| p.0 == i).map(|p| p.1).unwrap();
+            let free = arrange(&st, &sh, &mut ctx, None, None);
+            assert!(st.pill_lies(0) && place(&free, Island::Pill).w > views::bar::PILL_H, "it has room");
+            for (what, i) in [(What::Home, Island::Pill), (What::Start, Island::Pill), (What::Quick(Quick::Main), Island::Status), (What::Weather, Island::Status)] {
+                let open = Panel { what, monitor: 0, from: place(&free, i) };
+                let now = arrange(&st, &sh, &mut ctx, Some(&open), None);
+                let (a, b) = (place_of(&st, &sh, ctx, &Panel { from: layout::anchored(&open.what, open.from, &now), ..open.clone() }, None), place(&now, Island::Pill));
+                assert!(a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom(), "{edge:?} {w}x{h} {:?}: {a:?} {b:?}", open.what);
+                // The others do not care what it says.
+                assert!(now.iter().zip(&free).all(|(n, f)| n.0 == Island::Pill || n == f));
+            }
+            // It says everything again when that is closed.
+            assert_eq!(arrange(&st, &sh, &mut ctx, None, None), free);
+        }
     }
     #[test]
     fn start_opens_where_it_is_told_to() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
-        for floating in [false, true] {
-            st.cfg.bar.floating_panels = floating;
+        for (floating, edge) in [(false, Edge::Bottom), (true, Edge::Bottom), (true, Edge::Left)] {
+            (st.cfg.bar.floating_panels, st.cfg.bar.edge) = (floating && !edge.upright(), edge);
             for at in [StartAt::Pill, StartAt::Middle, StartAt::Button] {
                 st.cfg.search.start_at = at;
                 assert_eq!(floats(&st, &What::Start), floating || at != StartAt::Pill);

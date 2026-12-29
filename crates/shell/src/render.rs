@@ -33,7 +33,7 @@ use windows::Win32::System::WinRT::*;
 
 /// `what out.png [light] [contrast] [12h] [many] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [scroll=300] [open=home] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene. `open`: what is to
-/// be open beside the whole bar.
+/// be open beside the whole bar, or what its pill tells.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED)?;
@@ -104,7 +104,7 @@ pub fn run(args: &[String]) -> Result<()> {
             st.keys = Some(Keys { width: views::bar::pill_width(&st, &gfx.shared, ctx), ..k });
         }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
-        let open = val("open").and_then(|name| pick(&mut st, name)).and_then(|v| v.into_iter().next());
+        let open = val("open").and_then(|name| pick(&mut st, name)).and_then(|v| v.into_iter().next()).filter(|w| !matches!(w, What::Island(_)));
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
