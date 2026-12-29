@@ -27,6 +27,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Islands => (g::ISLANDS, tr("Islands")),
         Page::Apps => (g::APPS, tr("Apps and windows")),
         Page::Home => (g::HOME, tr("Home panel")),
+        Page::Quick => (g::SLIDERS, tr("Quick settings")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
@@ -289,6 +290,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Islands => islands(l),
         Page::Apps => apps(l),
         Page::Home => home(l),
+        Page::Quick => quick(l),
         Page::Search => search(l),
         Page::Alerts => alerts(l),
         Page::Keys => keys(l),
@@ -528,6 +530,35 @@ fn home(l: &mut List) {
     l.toggle(tr("Show new songs in the pill"), tr("For a moment, also while it shows something else"), cfg.home.new_songs, |c| c.home.new_songs ^= true);
     l.section(tr("Focus"));
     l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+}
+
+fn quick(l: &mut List) {
+    let tiles = &l.ui.st.cfg.quick.tiles;
+    for (wide, title) in [(true, tr("Wide tiles")), (false, tr("Small tiles"))] {
+        l.section(title);
+        let shown: Vec<Tile> = tiles.iter().copied().filter(|t| t.wide() == wide).collect();
+        for (i, t) in shown.iter().enumerate() {
+            tile(l, *t, Some((i > 0, i + 1 < shown.len())));
+        }
+        for t in Tile::ALL.iter().filter(|t| t.wide() == wide && !shown.contains(t)) {
+            tile(l, *t, None);
+        }
+    }
+}
+
+/// `places`: whether there is another one before and after it, if it is shown.
+fn tile(l: &mut List, t: Tile, places: Option<(bool, bool)>) {
+    let name = super::quick::tile(t).1;
+    let Some(r) = l.card(name, "", 120.0) else { return };
+    l.ui.toggle(r, ROW_PAD, ROW_RADIUS, places.is_some(), name, Act::Set(Rc::new(move |c| c.quick.toggle(t))));
+    let Some((before, after)) = places else { return };
+    let mut a = rect(r.right() - ROW_PAD - 122.0, r.cy() - 16.0, 68.0, 32.0);
+    for (there, back, glyph, label) in [(before, true, g::UP, tr("Move up")), (after, false, g::DOWN, tr("Move down"))] {
+        let b = a.cut_left(34.0).center(32.0, 32.0);
+        if there {
+            l.ui.icon_button(b, glyph, label, Act::Set(Rc::new(move |c| c.quick.step(t, back)))).detail = name.into();
+        }
+    }
 }
 
 fn search(l: &mut List) {

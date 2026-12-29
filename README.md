@@ -61,7 +61,8 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area.
+mode, colour picker, night light, and the icons other programs keep in the notification area. The tiles can be chosen and
+put in order under *Settings → Quick settings*.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
