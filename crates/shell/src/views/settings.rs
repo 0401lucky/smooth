@@ -353,6 +353,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.hide",
             "bar.edge_glow",
             "bar.line",
+            "bar.on_alert",
             "bar.reserve_space",
             "bar.distance",
             "bar.backing",
@@ -663,6 +664,7 @@ fn bar(l: &mut List) {
     if cfg.bar.hide != Hide::Never || st.choice().iter().any(|d| cfg.bar.hide_on(&d.key) != Hide::Never) {
         l.toggle(tr("Glow at the screen edge"), "", cfg.bar.edge_glow, |c| c.bar.edge_glow ^= true);
         l.toggle(tr("Thin line while hidden"), tr("Shows where the bar comes out, and turns amber when a program wants you"), cfg.bar.line, |c| c.bar.line ^= true);
+        l.toggle(tr("Come out when a program wants you"), tr("And stay until you have looked at it"), cfg.bar.on_alert, |c| c.bar.on_alert ^= true);
     }
     l.section(tr("Layout"));
     let layout = |to: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(to)) };
