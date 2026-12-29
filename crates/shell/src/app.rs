@@ -800,8 +800,9 @@ impl App {
         match t {
             Tick::StartGroup => self.arm_start_group(),
             Tick::Minute => {
-                let was_day = self.st.now.div_euclid(86_400);
-                self.st.now = util::local_now();
+                let was = std::mem::replace(&mut self.st.now, util::local_now());
+                let was_day = was.div_euclid(86_400);
+                self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 if self.st.now.div_euclid(86_400) != was_day {
                     self.dirty |= topic::GITHUB;
@@ -3033,6 +3034,27 @@ impl App {
         }
     }
 
+    /// Tell about what will begin, for whoever wants that.
+    fn remind(&mut self, last: i64) {
+        let (st, before) = (&self.st, self.st.cfg.home.remind_minutes * 60);
+        if before == 0 || self.shared() {
+            return;
+        }
+        let events = st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, e.place.as_str(), &e.link));
+        // Without a time they are kept at midnight.
+        let own = st.own.iter().filter(|e| smooth_core::date::minutes(e.start) != 0).map(|e| (e.start, &e.title, "", &None));
+        let due = events.chain(own).filter(|e| smooth_core::date::soon(e.0, before, last, st.now)).min_by_key(|e| e.0);
+        let Some((title, link, when)) = due.map(|(start, title, place, link)| (title.clone(), link.clone(), [&st.clock(smooth_core::date::minutes(start)), place].join("  "))) else { return };
+        let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
+        self.say_long(&title, when.trim_end(), To::Event(link));
+    }
+    /// Say something that somebody who has just left the desk should still find.
+    fn say_long(&mut self, title: &str, body: &str, to: To) {
+        self.say(title, body);
+        if let Some(t) = &mut self.st.toast {
+            (t.to, t.until) = (to, t.until.max(Instant::now() + Duration::from_secs(20)));
+        }
+    }
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
         if self.st.cfg.home.ring {
@@ -3043,13 +3065,9 @@ impl App {
         let rest = if t.focus { self.st.cfg.home.break_minutes * 60 } else { 0 };
         if rest > 0 {
             self.st.timer = Some(Timer::new(rest, false));
-            self.say(tr("Focus is over"), &format!("{}: {}", tr("Break"), smooth_core::i18n::exact(rest)));
+            self.say_long(tr("Focus is over"), &format!("{}: {}", tr("Break"), smooth_core::i18n::exact(rest)), To::Timer(true));
         } else {
-            self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &smooth_core::i18n::exact(t.total));
-        }
-        if let Some(toast) = &mut self.st.toast {
-            // Long enough to come back to the desk.
-            (toast.to, toast.until) = (To::Timer(t.focus), toast.until.max(Instant::now() + Duration::from_secs(20)));
+            self.say_long(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &smooth_core::i18n::exact(t.total), To::Timer(t.focus));
         }
         self.dirty |= topic::TIMER;
     }

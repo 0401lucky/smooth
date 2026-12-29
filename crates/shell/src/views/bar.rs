@@ -940,9 +940,8 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     ui.icon_button(r.center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
                 });
             }
-            if matches!(to, To::Timer(_)) {
-                let (label, w) = super::note::snooze(f.sh);
-                f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, Act::Snooze).label = tr("Five more minutes").into());
+            if let Some((label, name, act, w)) = super::note::extra(f.sh, t) {
+                f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, act).label = name.into());
                 f.gap(6.0);
             }
             f.add(30.0, |ui, r| {
@@ -1014,7 +1013,16 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.add(w, |ui, r| ui.text(&title, r, 13.0, 600, c.text));
             f.gap(8.0);
             f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
-            f.gap(18.0);
+            if let Some(link) = st.call(start) {
+                let w = f.sh.measure(tr("Join"), 13.0, 600, None).0.ceil() + 24.0;
+                f.gap(10.0);
+                f.add(w, |ui, r| {
+                    ui.button(r.center(w, 28.0), None, tr("Join"), Kind::Primary, Act::Join(link.clone()));
+                });
+                f.gap(8.0);
+            } else {
+                f.gap(18.0);
+            }
         }
     }
 }

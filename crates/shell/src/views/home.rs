@@ -617,7 +617,7 @@ pub fn day(ui: &mut Ui) {
     let list = st.agenda(st.day);
     let times: Vec<(bool, String)> = list
         .iter()
-        .map(|(start, end, _, _, own)| match part(*start, *end, st.day) {
+        .map(|(start, end, _, _, own, _)| match part(*start, *end, st.day) {
             Part::Whole => (true, tr("All day").into()),
             // One of your own without a time is kept at midnight.
             Part::From(0) if own.is_some() => (true, tr("All day").into()),
@@ -627,7 +627,7 @@ pub fn day(ui: &mut Ui) {
         .collect();
     // The titles stay in line, also behind a long time.
     let wide = times.iter().map(|t| ui.p.measure(&t.1, 12.5, 600) + 8.0).fold(62.0, f32::max);
-    for (i, ((_, end, title, place, own), (all_day, when))) in list.iter().zip(&times).enumerate() {
+    for (i, ((_, end, title, place, own, link), (all_day, when))) in list.iter().zip(&times).enumerate() {
         let mut r = day_row(w, i).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let past = st.day < st.today() || !all_day && *end < st.now;
@@ -636,6 +636,11 @@ pub fn day(ui: &mut Ui) {
         ui.text(when, r.cut_left(wide), 12.5, 600, c.dim);
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+        }
+        if let Some(link) = link.as_ref().filter(|_| !past) {
+            let w = ui.p.measure(tr("Join"), 12.5, 600) + 22.0;
+            ui.button(r.cut_right(w + 5.0).center(w, 26.0), None, tr("Join"), Kind::Normal, Act::Join(link.clone())).detail = title.clone();
+            r.cut_right(6.0);
         }
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });

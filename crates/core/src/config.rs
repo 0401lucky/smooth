@@ -701,6 +701,8 @@ pub struct Home {
     pub break_minutes: i64,
     /// Minutes on the two buttons for a timer.
     pub timers: [i64; 2],
+    /// So many minutes before an event the pill tells; 0 for never.
+    pub remind_minutes: i64,
     /// Ring when a timer ends, instead of a short sound.
     pub ring: bool,
 }
@@ -901,7 +903,20 @@ impl Default for PillCfg {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, new_songs: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, break_minutes: 0, timers: [5, 15], ring: false }
+        Self {
+            media: true,
+            new_songs: false,
+            timer: true,
+            stash: true,
+            todo: true,
+            notifications: true,
+            calendar: true,
+            focus_minutes: 25,
+            break_minutes: 0,
+            timers: [5, 15],
+            remind_minutes: 0,
+            ring: false,
+        }
     }
 }
 impl Default for WeatherCfg {
@@ -1055,6 +1070,7 @@ impl Config {
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.home.break_minutes = self.home.break_minutes.clamp(0, 60);
+        self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
     }

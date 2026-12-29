@@ -280,6 +280,12 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Join(link) => {
+                if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_))) {
+                    self.dismiss(0);
+                }
+                self.act(Act::Url(link), at);
+            }
             Act::Snooze => {
                 if let Some(Toast { to: To::Timer(focus), .. }) = self.st.toast {
                     self.dismiss(0);
