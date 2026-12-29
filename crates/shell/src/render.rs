@@ -331,6 +331,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
+                    "music-line" => st.cfg.pill.progress = true,
                     "music-keys" => st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false }),
                     "music-long" => {
                         st.track.as_mut()?.title = "Northern Lights over the Old Harbour".into();

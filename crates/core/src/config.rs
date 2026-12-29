@@ -605,6 +605,8 @@ pub struct PillCfg {
     pub quiet: Vec<String>,
     /// Keys for the music while it is pointed at.
     pub keys: bool,
+    /// A line that shows how far the song is.
+    pub progress: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -804,7 +806,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false }
     }
 }
 impl Default for Home {

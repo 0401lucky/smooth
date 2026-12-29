@@ -692,7 +692,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if (home || self.progress()) && playing {
             self.after(Tick::Second, 1000);
         }
         let light = self.tells_brightness();
@@ -763,7 +763,8 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                let song = self.progress() || self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+                self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 self.looks = self.looks.saturating_add(1);
@@ -1786,6 +1787,14 @@ impl App {
         self.look_around();
     }
 
+    /// Can the pill be seen on some screen? Next to a game it can, on another one.
+    fn sees_pill(&self) -> bool {
+        self.visible && self.screens.iter().any(|s| s.side.shows(Island::Pill))
+    }
+    /// Whether somebody can see in the pill how far the song is.
+    fn progress(&self) -> bool {
+        self.st.cfg.pill.progress && self.sees_pill() && self.st.pill() == Pill::Media
+    }
     /// The screen where the pointer is on music in the pill, and how wide that is.
     fn over_music(&self) -> Option<(isize, f32)> {
         let (win, slot @ Slot::Bar(Island::Pill), _) = self.hover? else { return None };

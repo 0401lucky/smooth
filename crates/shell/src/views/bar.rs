@@ -780,6 +780,15 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
+            if st.cfg.pill.progress && t.duration > 0.0 {
+                f.add(0.0, |ui, _| {
+                    // Along the straight part of the edge.
+                    let a = ui.p.area();
+                    let line = rect(a.h / 2.0, a.h - 4.5, a.w - a.h, 2.0);
+                    ui.p.fill(line, 1.0, c.track);
+                    ui.p.fill(rect(line.x, line.y, (line.w * (t.now() / t.duration) as f32).max(2.0), line.h), 1.0, music_color(st));
+                });
+            }
             f.gap(8.0);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
