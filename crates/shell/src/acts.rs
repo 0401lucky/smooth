@@ -17,7 +17,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
 use smooth_core::{feeds, quickadd, rect, Rect};
-use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, stats, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, stats, taskbar, tray, util, vault, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
@@ -33,6 +33,7 @@ pub struct At {
 
 /// Open an address, a file or a program, or what stands in for it. Takes a while, so call it on its own thread.
 pub fn launch(tools: &Tools, target: &str) {
+    vault::lend(target);
     if let Some((t, words)) = Tool::of(target, std::path::Path::new(target).is_dir()) {
         // One that is gone leaves the work to Windows again.
         if let Some(p) = tools.chosen(t).filter(|p| std::path::Path::new(p).is_file()) {
@@ -659,9 +660,12 @@ impl App {
                 self.close(false);
                 let tools = self.st.cfg.tools.clone();
                 // How to select a file is different in every program, so another one shows the folder.
-                util::thread("open", move || match std::path::Path::new(&p).parent().and_then(|d| d.to_str()) {
-                    Some(d) if tools.chosen(Tool::Files).is_some() => launch(&tools, d),
-                    _ => util::reveal(&p),
+                util::thread("open", move || {
+                    vault::lend(&p);
+                    match std::path::Path::new(&p).parent().and_then(|d| d.to_str()) {
+                        Some(d) if tools.chosen(Tool::Files).is_some() => launch(&tools, d),
+                        _ => util::reveal(&p),
+                    }
                 });
             }
             Act::Copy(t) => {
