@@ -627,7 +627,7 @@ pub struct State {
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
-    /// The virtual desktops, known while their island is on the bar.
+    /// The virtual desktops, known while the bar has something to do with them.
     pub desks: os::desks::Desks,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,

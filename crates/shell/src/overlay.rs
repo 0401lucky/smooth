@@ -701,7 +701,13 @@ impl Overlay {
         }
         let popover = floating(&panel, false);
         let grows = if popover.as_ref().is_some_and(|p| is_centred(&p.what)) { (0.5, 0.5) } else { edge };
-        let slots = [(&mut self.pop, popover, grows), (&mut self.sheet, sheet, if at_bar { edge } else { (0.5, 0.5) }), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.note, card, (0.5, 0.5)), (&mut self.tip, tip, edge)];
+        let slots = [
+            (&mut self.pop, popover, grows),
+            (&mut self.sheet, sheet, if at_bar { edge } else { (0.5, 0.5) }),
+            (&mut self.menu, menu, (0.0, 0.0)),
+            (&mut self.note, card, (0.5, 0.5)),
+            (&mut self.tip, tip, edge),
+        ];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {

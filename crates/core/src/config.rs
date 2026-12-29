@@ -85,6 +85,10 @@ choice!(
     Desks { Dots, Numbers }
 );
 choice!(
+    /// What the wheel does over the bar: change the volume, over the pill and the status, or go to another virtual desktop.
+    Scrolling { Volume, Desktops }
+);
+choice!(
     /// When the status island names the language of the keyboard. `Auto`: when there is something to choose from.
     Shows { Auto, Always, Never }
 );
@@ -430,6 +434,7 @@ pub struct Bar {
     pub peek: bool,
     pub disk: DiskShows,
     pub desktops: Desks,
+    pub scrolling: Scrolling,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -905,6 +910,7 @@ impl Default for Bar {
             peek: false,
             disk: DiskShows::Free,
             desktops: Desks::Dots,
+            scrolling: Scrolling::Volume,
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],
