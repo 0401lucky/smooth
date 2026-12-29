@@ -607,6 +607,8 @@ pub struct PillCfg {
     pub keys: bool,
     /// A line that shows how far the song is.
     pub progress: bool,
+    /// The words of the song, line by line. They come from the internet.
+    pub lyrics: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -806,7 +808,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, lyrics: false }
     }
 }
 impl Default for Home {

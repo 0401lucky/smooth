@@ -9,6 +9,7 @@ use smooth_core::feeds::{Town, Weather};
 use smooth_core::habits::Habits;
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::lyrics::{self, Line};
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -114,6 +115,8 @@ pub enum Tab {
     Stash,
     Todo,
     Notes,
+    /// The words of the song.
+    Lyrics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -180,6 +183,8 @@ pub enum Act {
     Toggle(What),
     Close,
     App(String),
+    /// Go to that second of the song.
+    Seek(f64),
     /// The window of that app with the song that plays.
     Playing(String),
     Windows(String),
@@ -491,6 +496,8 @@ pub struct State {
     pub volume_until: Option<Instant>,
     /// A new song, or one that was stopped or went on, is shown until then.
     pub song_until: Option<Instant>,
+    /// The words of the song that plays. None of them can be known, too; `None` means nobody has said yet.
+    pub lyrics: Option<Arc<[Line]>>,
     /// The brightness, 0–1, after its keys were pressed, and until when the pill shows it.
     pub light: Option<(f32, Instant)>,
     pub hint: Option<Hint>,
@@ -643,6 +650,7 @@ impl State {
             shot: None,
             volume_until: None,
             song_until: None,
+            lyrics: None,
             light: None,
             hint: None,
             keys: None,
@@ -841,6 +849,10 @@ impl State {
     fn heard(&self, t: &os::media::Track) -> bool {
         self.cfg.pill.music && !self.cfg.pill.quiet.contains(&t.app)
     }
+    /// The number of the line that is being sung.
+    pub fn line(&self) -> Option<usize> {
+        lyrics::line_at(self.lyrics.as_ref()?, self.music()?.now())
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
@@ -962,7 +974,7 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     fn with(apps: Vec<os::apps::App>) -> State {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -1079,7 +1091,7 @@ mod tests {
         st.notes.clear();
         assert_eq!(st.note(1), None);
     }
-    fn track(app: &str, playing: bool) -> os::media::Track {
+    pub fn track(app: &str, playing: bool) -> os::media::Track {
         let (title, artist) = ("Northern Lights".into(), "The Quiet Hours".into());
         os::media::Track {
             app: app.into(),

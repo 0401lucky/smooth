@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -76,6 +76,8 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    /// What was brought into the middle last.
+    centre: Option<Rect>,
     /// Whose list it is, if it is the list of a day.
     day: Option<Date>,
     out: Out,
@@ -99,7 +101,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, held: false, area, total, scroll: 0.0, day, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, held: false, area, total, scroll: 0.0, centre: None, day, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -176,6 +178,20 @@ impl Body {
             }
         }
         Ok(())
+    }
+    /// Keep in the middle what belongs there. A list that has only just come begins with it.
+    fn middle(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        let before = std::mem::replace(&mut self.centre, self.out.centre);
+        let Some(r) = self.centre.filter(|_| before != self.centre) else { return Ok(()) };
+        let to = (r.cy() - self.area.h / 2.0).clamp(0.0, self.limit());
+        if to == self.scroll {
+            return Ok(());
+        }
+        self.scroll = to;
+        self.paint(cx, w, false)?;
+        let spring = cx.motion.follow().filter(|_| before.is_some()).map(|s| Spring::new(s.omega * 0.6, 1.0));
+        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
+        self.mark(cx.scale, spring)
     }
     /// Scroll no further than it takes to see all of `r`.
     fn show(&mut self, cx: &Cx, w: &What, r: Rect) -> Result<()> {
@@ -273,6 +289,7 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    verse: Option<(Rect, String, Verse)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -308,6 +325,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            verse: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -362,6 +380,7 @@ impl Page {
             }
         };
         b.paint(cx, w, true)?;
+        b.middle(cx, w)?;
         Ok(Some(b))
     }
 
@@ -494,6 +513,34 @@ impl Page {
             None => {
                 if let Some(m) = self.marquee.take() {
                     self.part_out(cx, m.2.visual.cast()?, soft)?;
+                }
+            }
+        }
+        match self.out.verse.clone() {
+            Some((r, t, s)) => {
+                let r = px(r, k);
+                if self.verse.as_ref().is_none_or(|v| v.0 != r) {
+                    if let Some(v) = self.verse.take() {
+                        self.part_out(cx, v.2.visual.cast()?, soft)?;
+                    }
+                    let v = Verse::new(cx.gfx, r)?;
+                    if soft {
+                        fade(&v.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                    }
+                    kids.InsertAtTop(&v.visual)?;
+                    self.verse = Some((r, String::new(), v));
+                }
+                // Another theme writes the same words anew.
+                let now = format!("{t}\n{:?}", s.color);
+                if let Some(v) = self.verse.as_mut().filter(|v| v.1 != now) {
+                    let (on, time) = cx.motion.verse();
+                    v.2.show(cx.gfx, k, &t, s, on, time)?;
+                    v.1 = now;
+                }
+            }
+            None => {
+                if let Some(v) = self.verse.take() {
+                    self.part_out(cx, v.2.visual.cast()?, soft)?;
                 }
             }
         }

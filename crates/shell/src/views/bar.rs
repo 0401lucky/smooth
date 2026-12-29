@@ -732,6 +732,25 @@ fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     }
 }
 
+/// How wide the words of a song may be. One width for all of them, or the neighbours would move with every line.
+const LYRIC: f32 = 300.0;
+/// Whether the pill shows the words of the song.
+pub fn singing(st: &State) -> bool {
+    st.lyrics.as_ref().is_some_and(|l| !l.is_empty()) && st.music().is_some_and(|t| t.playing)
+}
+fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
+    let line = st.line().and_then(|i| Some(st.lyrics.as_ref()?.get(i)?.text.as_str())).filter(|l| !l.is_empty());
+    let song = [t.title.as_str(), t.artist.as_str()];
+    let (line, below) = match line {
+        Some(l) => (l, song.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" – ")),
+        None => (song[0], song[1].to_string()),
+    };
+    // A long line is written smaller before it is cut short.
+    let size = [13.5, 12.5, 11.5].into_iter().find(|s| ui.p.measure(line, *s, 600) <= r.w).unwrap_or(11.5);
+    let high = if below.is_empty() { r.center(r.w, 22.0) } else { rect(r.x, 5.0, r.w, 20.0) };
+    ui.out.verse = Some((high, line.into(), Ui::style(size, 600, ui.c.text, Align::Center)));
+    ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
+}
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
@@ -806,7 +825,11 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
             let shown = w.clamp(60.0, 210.0);
             let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor) else {
-                f.add(shown, |ui, r| song(ui, st, t, r));
+                if singing(st) {
+                    f.add(LYRIC.min(ctx.w * 0.16), |ui, r| sung(ui, st, t, r));
+                } else {
+                    f.add(shown, |ui, r| song(ui, st, t, r));
+                }
                 f.gap(14.0);
                 f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
                 f.gap(16.0);

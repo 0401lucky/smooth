@@ -103,6 +103,15 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+/// Words made up for the picture.
+fn sing(st: &mut State) {
+    let words = ["Lamps along the harbour", "Swaying in the rain", "", "Somebody is humming", "Waiting for a train", "All the windows glowing", "Someone waves goodbye"];
+    st.lyrics = Some(words.iter().enumerate().map(|(i, w)| smooth_core::lyrics::Line { at: 70.0 + 6.0 * i as f64, text: w.to_string() }).collect());
+    st.cfg.pill.lyrics = true;
+    if let Some(t) = &mut st.track {
+        t.position = 89.0;
+    }
+}
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -290,6 +299,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Vpn)
         }
         "sound" => What::Quick(Quick::Sound),
+        "lyrics" => {
+            sing(st);
+            st.tab = Tab::Lyrics;
+            What::Home
+        }
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
@@ -336,6 +350,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "music-line" => st.cfg.pill.progress = true,
+                    "music-lyrics" => sing(st),
                     "music-keys" => st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false }),
                     "music-long" => {
                         st.track.as_mut()?.title = "Northern Lights over the Old Harbour".into();
@@ -574,6 +589,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             }
         }
         if let Some((r, t, s)) = &out.marquee {
+            p.text(t, *r, *s);
+        }
+        if let Some((r, t, s)) = &out.verse {
             p.text(t, *r, *s);
         }
         if let Some(r) = out.caret {

@@ -15,6 +15,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Backing, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Shows, Symbol, Theme, Tile};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::lyrics::{self, Song};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -69,6 +70,10 @@ pub enum Tick {
     Tip,
     /// The pointer has rested on the music in the pill.
     Keys,
+    /// The next line of the song.
+    Line,
+    /// Ask for the words of what has been playing for a moment.
+    Lyrics,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -294,6 +299,12 @@ pub struct App {
     listening: Option<String>,
     /// Whether the volume of single programs can be seen.
     mixing: bool,
+    /// Songs whose words were asked for, `None` until there is an answer.
+    songs: HashMap<String, Option<Vec<Song>>>,
+    /// The song to ask for next.
+    wish: String,
+    /// Whether somebody can see the words.
+    sings: bool,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -350,6 +361,10 @@ fn written(path: &Path) -> Option<SystemTime> {
 
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
+}
+/// What a song is remembered by.
+fn song_key(t: &media::Track) -> String {
+    format!("{}\n{}", t.title, t.artist)
 }
 
 /// The names of the apps that share a program with others, for `tasks::match_window`.
@@ -447,6 +462,9 @@ impl App {
             looks: 0,
             listening: None,
             mixing: false,
+            songs: HashMap::new(),
+            wish: String::new(),
+            sings: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -697,6 +715,15 @@ impl App {
         if mixing != std::mem::replace(&mut self.mixing, mixing) {
             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
         }
+        let sings = self.sings();
+        if sings && !self.sings {
+            self.later(Tick::Line, 0);
+        } else if let Some(ms) = self.next_line().filter(|_| sings) {
+            self.later(Tick::Line, ms);
+        } else {
+            self.cancel(Tick::Line);
+        }
+        self.sings = sings;
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -850,6 +877,8 @@ impl App {
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
             Tick::Peek => self.peek_now(),
+            Tick::Line => self.dirty |= topic::MEDIA,
+            Tick::Lyrics => self.ask_lyrics(),
             // Nothing may change between press and release.
             Tick::Keys if !matches!(self.grab, crate::input::Grab::None) => self.after(Tick::Keys, 140),
             Tick::Keys => {
@@ -1333,6 +1362,7 @@ impl App {
         st.silent = t.as_ref().filter(|t| !t.playing).map(|_| st.silent.unwrap_or_else(Instant::now));
         st.track = t;
         self.dirty |= topic::MEDIA;
+        self.lyrics();
     }
 
     pub fn message(&mut self, m: Msg) {
@@ -1351,6 +1381,19 @@ impl App {
                     self.cancel(Tick::Song);
                     self.track(t);
                 }
+            }
+            Msg::Songs(key, found) => {
+                if found.is_some() {
+                    self.songs.insert(key, found);
+                } else {
+                    self.songs.remove(&key);
+                    if self.st.music().is_some_and(|t| song_key(t) == key) {
+                        // Not at once, or a server in trouble would hear from us all the time.
+                        self.wish = key;
+                        self.later(Tick::Lyrics, 60_000);
+                    }
+                }
+                self.lyrics();
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -1799,6 +1842,49 @@ impl App {
         self.look_around();
     }
 
+    /// The words that go with what is playing, as far as they are known. Who skips through a list wants none of them, so
+    /// nobody is asked before a song has played for a moment.
+    fn lyrics(&mut self) {
+        let song = self.st.music().filter(|t| self.st.cfg.pill.lyrics && t.duration > 0.0);
+        let found = song.and_then(|t| Some((self.songs.get(&song_key(t))?, t.duration)));
+        let lines = found.and_then(|(all, length)| Some(lyrics::pick(all.as_ref()?, length).map_or_else(|| [].into(), |s| s.lines.clone())));
+        let wish = song.filter(|t| found.is_none() && t.playing && !self.run.hands_off).map(song_key).unwrap_or_default();
+        if wish != self.wish {
+            self.cancel(Tick::Lyrics);
+            if !wish.is_empty() {
+                self.after(Tick::Lyrics, 1200);
+            }
+            self.wish = wish;
+        }
+        if lines != self.st.lyrics {
+            self.st.lyrics = lines;
+            self.dirty |= topic::MEDIA;
+        }
+    }
+    /// Once for each song.
+    fn ask_lyrics(&mut self) {
+        let key = std::mem::take(&mut self.wish);
+        let Some(t) = self.st.music().filter(|t| song_key(t) == key) else { return };
+        let url = lyrics::address(&t.title, &t.artist, t.duration);
+        if self.songs.len() > 200 {
+            self.songs.clear();
+        }
+        self.songs.insert(key.clone(), if url.is_some() { None } else { Some(vec![]) });
+        if let Some(url) = url {
+            jobs::songs(&self.link, key, url);
+        }
+        self.lyrics();
+    }
+    fn sings(&self) -> bool {
+        let read = self.panel() == Some(&What::Home) && self.st.tab == Tab::Lyrics;
+        let shown = self.sees_pill() && self.st.pill() == Pill::Media && crate::views::singing(&self.st);
+        (read || shown) && self.st.music().is_some_and(|t| t.playing)
+    }
+    fn next_line(&self) -> Option<u64> {
+        let now = self.st.music()?.now();
+        let next = self.st.lyrics.as_ref()?.iter().find(|l| l.at > now)?;
+        Some(((next.at - now) * 1000.0) as u64 + 5)
+    }
     /// Can the pill be seen on some screen? Next to a game it can, on another one.
     fn sees_pill(&self) -> bool {
         self.visible && self.screens.iter().any(|s| s.side.shows(Island::Pill))
@@ -2820,6 +2906,9 @@ impl App {
         if was.pill.quiet != now.pill.quiet {
             media::quiet(&now.pill.quiet);
             let _ = self.to.media.send(media::Cmd::Sessions);
+        }
+        if was.pill != now.pill {
+            self.lyrics();
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;
