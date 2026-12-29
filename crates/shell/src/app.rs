@@ -508,6 +508,9 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
+        if a.st.cfg.alerts.downloads {
+            os::downloads::watch(a.link.post(Msg::Downloaded));
+        }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         os::files::watch(&util::data_dir(), a.link.post(|()| Msg::DataChanged));
         a.refresh_apps();
@@ -1517,6 +1520,7 @@ impl App {
                 };
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Downloaded(d) => self.downloaded(d),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -2919,6 +2923,12 @@ impl App {
         if was.pill.quiet != now.pill.quiet {
             media::quiet(&now.pill.quiet);
             let _ = self.to.media.send(media::Cmd::Sessions);
+        }
+        if was.alerts.downloads != now.alerts.downloads {
+            os::downloads::stop();
+            if now.alerts.downloads {
+                os::downloads::watch(self.link.post(Msg::Downloaded));
+            }
         }
         if was.pill != now.pill {
             self.lyrics();

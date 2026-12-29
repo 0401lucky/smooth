@@ -42,6 +42,7 @@ Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you w
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
+A finished download can wait there in the same way, if you switch that on under *Settings → Notifications*.
 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
