@@ -2902,8 +2902,8 @@ impl App {
         if again || self.told_by_shot(&n.aumid) {
             return;
         }
-        // Agents are told about by `agents`, which knows the thread.
-        if Maker::ALL.iter().any(|m| self.st.cfg.alerts.of(*m) != Agents::Off && self.st.app_by(*m).is_some_and(|a| a.id == self.st.sender(&n))) {
+        // Agents are told about by `agents`, which knows the thread. OpenCode has more to say than it writes down.
+        if [Maker::T3, Maker::Copilot].iter().any(|m| self.st.cfg.alerts.of(*m) != Agents::Off && self.st.app_by(*m).is_some_and(|a| a.id == self.st.sender(&n))) {
             return;
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -3121,7 +3121,7 @@ impl App {
     }
     /// Asks for the agents of a program when it has written something, or forgets them when nobody wants to know.
     fn look_at_agents(&mut self, by: Maker) {
-        /// How often to look for sessions of GitHub Copilot that are new, or whose program is gone without a word.
+        /// How often to look without a sign. A session of GitHub Copilot may be new, and one of any program may have died without a word.
         const AGAIN: Duration = Duration::from_secs(15);
         let of = &mut self.agents[by as usize];
         if self.st.cfg.alerts.of(by) == Agents::Off {
@@ -3134,6 +3134,7 @@ impl App {
         let at = match by {
             Maker::T3 => vec![os::agents::root().and_then(|r| os::agents::stamp(&r))],
             Maker::Copilot => os::copilot::stamp(&of.files),
+            Maker::OpenCode => vec![os::opencode::database().and_then(|f| os::opencode::stamp(&f))],
         };
         if at != of.at || of.looked.is_none_or(|t| by != Maker::T3 && t.elapsed() > AGAIN) {
             (of.at, of.looked) = (at, Some(Instant::now()));

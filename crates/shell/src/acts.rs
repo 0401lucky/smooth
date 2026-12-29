@@ -384,8 +384,11 @@ impl App {
                     self.st.toast = None;
                     self.dirty |= topic::NOTES;
                 }
-                let session = self.st.agents.iter().flatten().find(|a| a.id == id && a.by == Maker::Copilot);
-                if let Some(a) = session {
+                let session = self.st.agents.iter().flatten().find(|a| a.id == id && a.by != Maker::T3);
+                let shows = self.st.app_by(Maker::OpenCode).filter(|_| session.is_some_and(|a| a.by == Maker::OpenCode));
+                if let Some(app) = shows {
+                    self.act(Act::Url(smooth_platform::opencode::link(&app.name, &id)), at);
+                } else if let Some(a) = session {
                     let (window, title) = (self.st.window(a).map(|w| w.hwnd), a.title.clone());
                     match window {
                         Some(h) => self.act(Act::Window(h), at),

@@ -840,6 +840,7 @@ At work = 工作中
 Agents = AI 代理
 The pill tells, a click opens the thread = 膠囊列會顯示通知，按一下即可開啟對話串
 The pill tells, a click opens its window = 膠囊列會顯示通知，按一下即可開啟視窗
+Questions and results. It does not write down when it asks for permission = 問題和結果。它不會記錄何時要求權限
 Its window was not found = 找不到它的視窗
 T3 Code is not on this computer = 這台電腦上沒有 T3 Code
 When needed = 需要處理時

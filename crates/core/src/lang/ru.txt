@@ -838,6 +838,7 @@ At work = Работает
 Agents = Агенты
 The pill tells, a click opens the thread = Нажатие откроет диалог
 The pill tells, a click opens its window = Нажатие откроет окно
+Questions and results. It does not write down when it asks for permission = Вопросы и результаты. Запросы разрешений он не записывает
 Its window was not found = Его окно не найдено
 T3 Code is not on this computer = T3 Code не найден на этом компьютере
 When needed = Когда нужен ответ

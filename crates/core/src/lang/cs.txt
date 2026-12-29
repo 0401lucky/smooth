@@ -837,6 +837,7 @@ At work = Pracuje
 Agents = Agenti
 The pill tells, a click opens the thread = Pilulka dá vědět, kliknutí otevře vlákno
 The pill tells, a click opens its window = Pilulka dá vědět, kliknutí otevře jeho okno
+Questions and results. It does not write down when it asks for permission = Otázky a výsledky. Kdy žádá o svolení, si nezapisuje
 Its window was not found = Jeho okno se nenašlo
 T3 Code is not on this computer = T3 Code není v tomto počítači
 When needed = Když je třeba

@@ -838,6 +838,7 @@ At work = En cours
 Agents = Agents
 The pill tells, a click opens the thread = Un clic ouvre la discussion
 The pill tells, a click opens its window = Un clic ouvre sa fenêtre
+Questions and results. It does not write down when it asks for permission = Questions et résultats. Il ne note pas quand il demande une autorisation
 Its window was not found = Sa fenêtre est introuvable
 T3 Code is not on this computer = T3 Code n'est pas installé sur ce PC
 When needed = Si nécessaire

@@ -1290,7 +1290,7 @@ impl State {
     }
     /// The app agents of this kind belong to. One that is a command in a terminal has none.
     pub fn app_by(&self, by: Maker) -> Option<&os::apps::App> {
-        self.apps.iter().find(|a| a.name.starts_with(by.name()))
+        by.apps().iter().find_map(|n| self.apps.iter().find(|a| a.name.starts_with(n)))
     }
     /// The window an agent works in, if it is known which processes run it: an app of its own, or the terminal.
     pub fn window(&self, a: &Agent) -> Option<&os::wins::Win> {

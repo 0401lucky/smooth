@@ -1072,6 +1072,14 @@ fn alerts(l: &mut List) {
             picks!(cfg.alerts.copilot, alerts.copilot; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
         );
     }
+    if st.found.opencode || cfg.alerts.opencode != Agents::Off {
+        l.section("OpenCode");
+        l.pick(
+            tr("Agents"),
+            tr("Questions and results. It does not write down when it asks for permission"),
+            picks!(cfg.alerts.opencode, alerts.opencode; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
+        );
+    }
     l.section(tr("From other programs"));
     for id in &cfg.alerts.muted {
         let k = id.clone();

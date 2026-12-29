@@ -517,8 +517,9 @@ pub struct Found {
     pub claude: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
-    /// GitHub Copilot has been used on this PC.
+    /// GitHub Copilot has been used on this PC, and OpenCode.
     pub copilot: bool,
+    pub opencode: bool,
     /// What came of asking Claude Code and Codex.
     pub asked: [Outcome; 2],
 }
@@ -527,7 +528,8 @@ pub fn agents(link: &Link, by: Maker) {
     let link = link.clone();
     thread("agents", move || {
         let (all, files) = match by {
-            Maker::T3 => (os::agents::root().and_then(|r| os::agents::read(&r)).map(|r| smooth_core::agents::agents(&r)), vec![]),
+            Maker::T3 => (os::agents::root().and_then(|r| os::agents::read(&r)).map(|r| smooth_core::agents::agents(&r, by)), vec![]),
+            Maker::OpenCode => (os::opencode::database().and_then(|f| os::opencode::read(&f)).map(|r| smooth_core::agents::agents(&r, by)), vec![]),
             Maker::Copilot => os::copilot::root().map(|r| os::copilot::read(&r)).map_or((None, vec![]), |(all, files)| (Some(all), files)),
         };
         link.send(Msg::Agents(by, all, files));
@@ -593,6 +595,7 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
         claude,
         own: vec![],
         copilot: os::copilot::root().is_some(),
+        opencode: os::opencode::database().is_some(),
         asked: [Who::Claude, Who::Codex].map(|w| ask::known(w).1),
     };
     all.extend(t3);

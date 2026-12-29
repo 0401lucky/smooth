@@ -839,6 +839,7 @@ At work = Dolgozik
 Agents = Ügynökök
 The pill tells, a click opens the thread = Egy kattintás megnyitja a szálat
 The pill tells, a click opens its window = Egy kattintás megnyitja az ablakát
+Questions and results. It does not write down when it asks for permission = Kérdések és eredmények. Azt nem írja le, mikor kér engedélyt
 Its window was not found = Az ablaka nem található
 T3 Code is not on this computer = A T3 Code nincs ezen a számítógépen
 When needed = Ha kell valami

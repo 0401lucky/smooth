@@ -961,8 +961,9 @@ pub struct Alerts {
     pub seconds: u32,
     /// Those of T3 Code.
     pub agents: Agents,
-    /// The sessions of GitHub Copilot.
+    /// The sessions of GitHub Copilot, and those of OpenCode.
     pub copilot: Agents,
+    pub opencode: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     /// So do files that were downloaded.
@@ -1197,6 +1198,7 @@ impl Alerts {
         match by {
             Maker::T3 => self.agents,
             Maker::Copilot => self.copilot,
+            Maker::OpenCode => self.opencode,
         }
     }
     pub fn any_agents(&self) -> bool {
@@ -1218,6 +1220,7 @@ impl Default for Alerts {
             seconds: 6,
             agents: Agents::Off,
             copilot: Agents::Off,
+            opencode: Agents::Off,
             shots: true,
             downloads: false,
             muted: vec![],

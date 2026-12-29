@@ -431,6 +431,10 @@ the end only, and later ones at what was added. The files of the last two days a
 A crash leaves no event, so a session goes on only as long as the process named in its `inuse.<number>.lock` lives. That process and those that
 started it also lead to the window: the one of the app, or the terminal. Nothing is looked for while this is off.
 
+OpenCode keeps its sessions in `~/.local/share/opencode/opencode.db`, which is read the way the database of T3 Code is. Since its version 2 a session
+says itself how it goes; before that its last message tells. A run nobody has heard of for a while counts as over. What it needs permission for is only
+in its memory, so its own notifications are not held back. OpenChamber lets OpenCode do the work, so its sessions are among them.
+
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`. Everything is read from there: it is opened read-only, with the SQLite that comes with Windows, and only when its size or time, or that
 of its write-ahead log, has changed (`core/looks.rs`). Windows tells when something is written to that folder, so in between there is only one look a minute, for
