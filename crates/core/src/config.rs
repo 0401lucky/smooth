@@ -753,6 +753,8 @@ pub struct Feeds {
     pub clipboard: bool,
     /// Leave out what looks like a key, a token or a private key.
     pub skip_secrets: bool,
+    /// Days after which it is forgotten, except for what is kept; 0 for never.
+    pub forget_days: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -909,7 +911,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0 }
     }
 }
 

@@ -796,6 +796,7 @@ impl App {
                 self.power();
                 self.look_at_keyboard();
                 self.screen_time();
+                self.expire_clips();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Clock => {

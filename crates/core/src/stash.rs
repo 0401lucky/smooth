@@ -278,6 +278,18 @@ impl Stash {
         self.items = keep;
         images(&gone)
     }
+    /// Let go of what is older than that many days, but not of what is pinned. `None` if nothing was; otherwise its image files.
+    pub fn expire(&mut self, now: i64, days: u32) -> Option<Vec<String>> {
+        let before = now - i64::from(days) * 86_400;
+        // Things from versions that did not write the time down count as new.
+        let old = |i: &StashItem| days > 0 && !i.pinned && i.at > 0 && i.at < before;
+        if !self.items.iter().any(old) {
+            return None;
+        }
+        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(old);
+        self.items = keep;
+        Some(images(&gone))
+    }
     /// Older versions wrote login codes down. True if there were any.
     pub fn forget_codes(&mut self) -> bool {
         let n = self.items.len();
@@ -496,6 +508,20 @@ mod tests {
         assert!(!kept.contains("111222") && kept.contains("333444") && s.items.len() == 3, "{kept}");
         assert_eq!(serde_json::from_str::<Stash>(&kept).unwrap().next, 3, "the next one gets a number of its own");
         assert!(s.forget_codes() && !s.forget_codes() && s.items.len() == 2);
+    }
+    #[test]
+    fn old_things_go_unless_they_are_pinned() {
+        const DAY: i64 = 86_400;
+        let mut s = Stash::default();
+        for (k, at) in [(image("old"), DAY), (text("kept"), DAY), (text("old"), DAY), (text("no time"), 0), (text("new"), 9 * DAY)] {
+            s.push(k, at, None);
+        }
+        s.items.iter_mut().find(|i| i.kind == text("kept")).unwrap().pinned = true;
+        assert_eq!(s.expire(400 * DAY, 0), None, "never");
+        assert_eq!(s.expire(8 * DAY, 7), None, "not old enough yet");
+        assert_eq!(s.expire(8 * DAY + 1, 7), Some(vec!["old.png".to_string()]));
+        assert_eq!(s.items.iter().map(|i| i.line()).collect::<Vec<_>>(), ["new", "no time", "kept"]);
+        assert_eq!(s.expire(8 * DAY + 1, 7), None);
     }
     #[test]
     fn reads_what_older_versions_wrote() {

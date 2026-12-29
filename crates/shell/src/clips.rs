@@ -158,6 +158,13 @@ impl App {
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS;
     }
+    /// Let go of what has been there for longer than the settings allow. Not at once when the setting changes:
+    /// whoever slips on the way to another choice has a moment to put it right.
+    pub fn expire_clips(&mut self) {
+        if let Some(gone) = self.st.stash.expire(util::now(), self.st.cfg.feeds.forget_days) {
+            self.forget_pictures(gone);
+        }
+    }
     /// Large pictures come in one by one while somebody goes through the list.
     pub fn thin_out(&mut self) {
         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
