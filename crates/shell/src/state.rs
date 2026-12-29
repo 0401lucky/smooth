@@ -859,8 +859,6 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if self.light.is_some_and(|l| l.1 > now) {
@@ -869,7 +867,16 @@ impl State {
             Pill::Keyboard
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
-        } else if shot.is_some() && shot > toast {
+        } else {
+            self.pill_below()
+        }
+    }
+    /// What it shows when that moment is over.
+    pub fn pill_below(&self) -> Pill {
+        let now = Instant::now();
+        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
+        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot
         } else if toast.is_some() {

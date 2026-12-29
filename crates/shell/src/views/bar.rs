@@ -765,8 +765,20 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
+    let now = st.pill();
+    let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
+        let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h };
+        says(&mut below, st, ctx, st.pill_below(), 0.0);
+        below.x.ceil()
+    } else {
+        0.0
+    };
+    says(f, st, ctx, now, wide);
+}
+/// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
+fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
     let c = f.c;
-    match st.pill() {
+    match what {
         Pill::Idle => match (st.cfg.pill.at_rest, &st.weather) {
             // As round as it gets.
             (AtRest::Dot, _) => f.add(PILL_H, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent)),
@@ -974,36 +986,22 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             f.gap(16.0);
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
-            level(f, v);
+            level(f, v, wide);
         }
         Pill::Light => {
             let Some((v, _)) = st.light else { return };
             f.gap(16.0);
             f.icon(g::SUN, 16.0, c.text);
             f.gap(12.0);
-            level(f, v);
+            level(f, v, wide);
         }
         Pill::Keyboard => {
             let Some(l) = st.keyboard.layout() else { return };
-            f.gap(16.0);
-            f.icon(g::KEYBOARD, 16.0, c.dim);
-            f.gap(11.0);
-            let w = f.wide(&l.name, 13.5, 600).min(230.0).ceil() + 1.0;
-            f.add(w, |ui, r| ui.text(&l.name, r, 13.5, 600, c.text));
-            f.gap(18.0);
+            hint(f, g::KEYBOARD, &l.name, "", wide);
         }
         Pill::Hint => {
             let Some(Hint { glyph, what, how, .. }) = &st.hint else { return };
-            f.gap(16.0);
-            f.icon(*glyph, 16.0, c.dim);
-            f.gap(11.0);
-            let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
-            f.add(w, |ui, r| ui.text(what, r, 13.5, 600, c.text));
-            if !how.is_empty() {
-                f.gap(8.0);
-                f.text(how, 12.5, 400, c.dim);
-            }
-            f.gap(18.0);
+            hint(f, *glyph, what, how, wide);
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;
@@ -1019,10 +1017,27 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     }
 }
 
-/// A line that shows how much, and the number.
-fn level(f: &mut Flow, v: f32) {
+/// What has changed, in the middle of the pill.
+fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
     let c = f.c;
-    f.add(130.0, |ui, r| {
+    let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
+    let more = if how.is_empty() { 0.0 } else { 9.0 + f.wide(how, 12.5, 400).ceil() };
+    let side = ((wide - 63.0 - w - more) / 2.0).max(0.0);
+    f.gap(16.0 + side);
+    f.icon(glyph, 16.0, c.dim);
+    f.gap(11.0);
+    f.add(w, |ui, r| ui.text(what, r, 13.5, 600, c.text));
+    if more > 0.0 {
+        f.gap(8.0);
+        f.text(how, 12.5, 400, c.dim);
+    }
+    f.gap(18.0 + side);
+}
+/// A line that shows how much, and the number.
+fn level(f: &mut Flow, v: f32, wide: f32) {
+    let c = f.c;
+    let room = wide - f.x - 29.0 - f.wide("100%", 13.0, 600).ceil();
+    f.add(if room < 80.0 { 130.0 } else { room }, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
         ui.p.fill(b, 3.0, c.track);
         ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -1081,6 +1096,24 @@ mod tests {
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
     }
 
+    #[test]
+    fn the_pill_keeps_its_width_while_the_volume_is_turned() {
+        use super::*;
+        let gfx = smooth_compose::Gfx::fonts().unwrap();
+        let mut st = State::new(Default::default(), plain());
+        let wide = |st: &State| size(st, &gfx, crate::ui::tests::screen(1080.0), Island::Pill).0;
+        for name in ["Ada", "A name that takes a good deal more room"] {
+            st.cfg.pill.words = name.into();
+            st.cfg.pill.at_rest = AtRest::Words;
+            let rest = wide(&st);
+            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+            assert!(wide(&st) >= rest - 0.5, "{name}");
+            if rest > 200.0 {
+                assert!((wide(&st) - rest).abs() <= 1.0, "{} is not {rest}", wide(&st));
+            }
+            st.volume_until = None;
+        }
+    }
     #[test]
     fn a_limit_says_whether_it_is_used_or_left() {
         use super::*;
