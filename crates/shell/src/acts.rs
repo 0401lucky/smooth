@@ -725,7 +725,7 @@ impl App {
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
-        self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
+        self.st.timer = Some(Timer::new(secs, focus));
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
         if self.panel() == Some(&What::Start) {

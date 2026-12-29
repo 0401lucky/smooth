@@ -3026,8 +3026,13 @@ impl App {
         } else {
             let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
         }
-        let len = smooth_core::i18n::exact(t.total);
-        self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
+        let rest = if t.focus { self.st.cfg.home.break_minutes * 60 } else { 0 };
+        if rest > 0 {
+            self.st.timer = Some(Timer::new(rest, false));
+            self.say(tr("Focus is over"), &format!("{}: {}", tr("Break"), smooth_core::i18n::exact(rest)));
+        } else {
+            self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &smooth_core::i18n::exact(t.total));
+        }
         if let Some(toast) = &mut self.st.toast {
             // Long enough to come back to the desk.
             (toast.to, toast.until) = (To::Timer(t.focus), toast.until.max(Instant::now() + Duration::from_secs(20)));

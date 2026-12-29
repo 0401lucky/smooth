@@ -697,6 +697,10 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// The break that starts by itself afterwards; 0 for none.
+    pub break_minutes: i64,
+    /// Minutes on the two buttons for a timer.
+    pub timers: [i64; 2],
     /// Ring when a timer ends, instead of a short sound.
     pub ring: bool,
 }
@@ -897,7 +901,7 @@ impl Default for PillCfg {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, new_songs: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, ring: false }
+        Self { media: true, new_songs: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, break_minutes: 0, timers: [5, 15], ring: false }
     }
 }
 impl Default for WeatherCfg {
@@ -1050,6 +1054,8 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.home.break_minutes = self.home.break_minutes.clamp(0, 60);
+        self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
     }
     /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
@@ -1093,6 +1099,11 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timers_of_ones_own_stay_sensible() {
+        let c = Config::parse("[home]\nbreak_minutes = 999\ntimers = [0, 45]\n");
+        assert_eq!((c.home.break_minutes, c.home.timers, c.home.focus_minutes), (60, [1, 45], 25));
+    }
     #[test]
     fn tiles_from_another_version_do_not_take_the_others_along() {
         use Tile::*;

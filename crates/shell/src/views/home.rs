@@ -394,8 +394,21 @@ fn timer(ui: &mut Ui, r: Rect) {
     if st.drafts.get(&Field::Timer).is_some_and(|t| !t.composing() && smooth_core::quickadd::duration(&t.text).is_some()) {
         ui.icon_button(a.cut_right(34.0), g::PLAY, tr("Set a timer"), Act::Submit(Field::Timer));
     } else {
-        for n in [15, 5] {
-            ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));
+        for n in st.cfg.home.timers.into_iter().rev() {
+            ui.button(
+                a.cut_right(if n > 99 {
+                    69.0
+                } else if n > 9 {
+                    62.0
+                } else {
+                    55.0
+                }),
+                None,
+                &format!("{n} {}", tr("min")),
+                Kind::Normal,
+                Act::Timer(n * 60),
+            )
+            .label = format!("{} {n} {}", tr("Timer"), tr("min"));
             a.cut_right(6.0);
         }
     }
