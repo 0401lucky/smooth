@@ -88,7 +88,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, By::Memory);
         }
         Island::Cpu => {
-            meter_title(ui, &mut a, tr("Processor"), "");
+            let up = if st.stats.uptime > 0 { tr("Up for {}").replace("{}", &span(st.stats.uptime)) } else { String::new() };
+            meter_title(ui, &mut a, tr("Processor"), &up);
             lately(ui, &mut a, st.stats.cpu, &st.cpu);
             top(ui, a, By::Cpu);
         }

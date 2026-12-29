@@ -725,6 +725,7 @@ Free up space = Hely felszabadítása
 Personalisation = Személyre szabás
 Takes the most memory = Ezek használják a legtöbb memóriát
 Works the hardest = Ezek terhelik leginkább a processzort
+Up for {} = Üzemidő: {}
 Uses it the most = Ezek terhelik leginkább a videókártyát
 No graphics card found = Nem található videókártya
 Feels like = Hőérzet

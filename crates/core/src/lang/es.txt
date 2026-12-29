@@ -730,6 +730,7 @@ Free up space = Liberar espacio
 Personalisation = Personalización
 Takes the most memory = Ocupan más memoria
 Works the hardest = Trabajan más
+Up for {} = Tiempo activo: {}
 Uses it the most = La usan más
 No graphics card found = No se encontró ninguna tarjeta gráfica
 Feels like = Sensación de

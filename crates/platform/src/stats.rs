@@ -31,6 +31,8 @@ pub struct Disk {
 pub struct Stats {
     /// 0–1.
     pub cpu: f32,
+    /// Seconds since Windows was started.
+    pub uptime: i64,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
@@ -130,7 +132,8 @@ impl Sampler {
             self.cards = None;
         }
         let gpus = if ask.gpu { self.cards.get_or_insert_default().sample(ask.celsius) } else { vec![] };
-        Stats { cpu, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, gpus }
+        let uptime = unsafe { GetTickCount64() } as i64 / 1000;
+        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, gpus }
     }
     /// Nobody looks any more: let go of what is held open.
     pub fn rest(&mut self) {

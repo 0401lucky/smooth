@@ -728,6 +728,7 @@ Free up space = Giải phóng không gian
 Personalisation = Cá nhân hóa
 Takes the most memory = Dùng nhiều bộ nhớ nhất
 Works the hardest = Dùng CPU nhiều nhất
+Up for {} = Thời gian hoạt động: {}
 Uses it the most = Dùng GPU nhiều nhất
 No graphics card found = Không tìm thấy card đồ họa
 Feels like = Cảm giác như

@@ -728,6 +728,7 @@ Free up space = Yer aç
 Personalisation = Kişiselleştirme
 Takes the most memory = En çok bellek kullananlar
 Works the hardest = İşlemciyi en çok kullananlar
+Up for {} = Çalışma süresi: {}
 Uses it the most = GPU’yu en çok kullananlar
 No graphics card found = Ekran kartı bulunamadı
 Feels like = Hissedilen

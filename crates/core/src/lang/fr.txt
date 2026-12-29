@@ -724,6 +724,7 @@ Free up space = Libérer de l'espace
 Personalisation = Personnalisation
 Takes the most memory = Utilisent le plus de mémoire
 Works the hardest = Utilisent le plus le CPU
+Up for {} = Actif depuis {}
 Uses it the most = Utilisent le plus le GPU
 No graphics card found = Aucune carte graphique trouvée
 Feels like = Ressenti
