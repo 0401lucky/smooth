@@ -183,6 +183,7 @@ impl App {
                 let profile = self.st.profile(&id).cloned();
                 self.set(|c| {
                     c.bar.pins = Some(v);
+                    c.bar.hidden_apps.retain(|h| *h != id);
                     c.bar.profiles.extend(profile.map(|p| (id, p)));
                 });
             }
