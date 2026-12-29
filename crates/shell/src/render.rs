@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island, Layout};
+use smooth_core::config::{Agents, Backing, Config, Island, Layout};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -92,6 +92,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-strip" | "bar-windows-strip" => {
+            pick(st, name.strip_suffix("-strip")?);
+            st.cfg.bar.backing = Backing::Always;
+            return Some(vec![]);
+        }
         "bar-windows" => {
             st.cfg.bar.put(Island::Wallpaper, None);
             st.cfg.bar.arrange(Layout::Windows);
@@ -500,10 +505,18 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
+                let whole = st.cfg.bar.backing == Backing::Always;
+                if whole {
+                    let r = rect(-4.0, h - layout::strip(st), w + 8.0, layout::strip(st) + 4.0);
+                    p.fill_gradient(r, 0.0, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+                    p.stroke(r, 0.0, 1.0, st.pal.rim);
+                }
                 for (i, r) in all {
-                    let r = r.offset(0.0, h - ctx.h);
+                    let r = r.offset(0.0, h - ctx.h + if whole { layout::sink(st) } else { 0.0 });
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if !whole {
+                        glass(p, st, r, views::radius(&what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }

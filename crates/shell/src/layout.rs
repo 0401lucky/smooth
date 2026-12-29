@@ -21,6 +21,10 @@ pub fn more_apps(st: &State, sh: &Shared, mut ctx: Ctx) -> bool {
     islands(st, sh, &mut ctx, None);
     st.tasks_on(ctx.monitor).len() > ctx.apps
 }
+/// How far the islands move towards the edge to lie in the middle of the strip, when that is one piece of glass.
+pub fn sink(st: &State) -> f32 {
+    ((st.cfg.bar.distance - 4.0) / 2.0).round()
+}
 
 /// Places in units of the interface, on a screen of `w`×`h` such units, from left to right. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
