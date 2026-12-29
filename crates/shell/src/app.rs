@@ -271,6 +271,8 @@ pub struct App {
     pub last: (i32, i32),
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
+    /// The screen the windows to choose from were gathered for.
+    pub switch_on: isize,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
@@ -448,6 +450,7 @@ impl App {
             pointer: None,
             last: (0, 0),
             switch_cursor: None,
+            switch_on: 0,
             key_used: false,
             turned: 0,
             grab: crate::input::Grab::None,

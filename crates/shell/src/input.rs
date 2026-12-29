@@ -1595,15 +1595,7 @@ impl App {
             Key::Switch(back) => {
                 // Not the list that is left while typing: nothing may match that.
                 if self.switch_all.is_empty() {
-                    self.windows();
-                    let stacked: Vec<isize> = self.st.wins.iter().map(|w| w.hwnd).collect();
-                    self.switch_all = smooth_core::tasks::by_use(&stacked, &self.recent);
-                    self.st.switch = self.switch_all.clone();
-                    let minimized = self.st.switch.first().is_some_and(|h| wins::minimized(*h));
-                    self.st.selected = smooth_core::tasks::begin(&self.st.switch, &self.recent, minimized, back);
-                    self.st.drafts.remove(&Field::Filter);
-                    // A quick press switches at once, without showing anything.
-                    self.after(Tick::Switcher, 90);
+                    self.begin_switch(back);
                 } else {
                     self.choose(if back { -1 } else { 1 });
                 }
@@ -1637,6 +1629,25 @@ impl App {
         let tools = self.st.cfg.tools.clone();
         util::thread("open", move || crate::acts::launch(&tools, &program));
     }
+    /// Gather the windows to choose from.
+    fn begin_switch(&mut self, back: bool) {
+        use smooth_core::tasks::{begin, by_use, nearby};
+        self.windows();
+        self.switch_on = self.here();
+        let st = &mut self.st;
+        let stacked: Vec<isize> = st.wins.iter().map(|w| w.hwnd).collect();
+        let mut list = by_use(&stacked, &self.recent);
+        if st.cfg.switcher.this_screen {
+            list = nearby(list, |h| st.wins.iter().any(|w| w.hwnd == h && w.monitor == self.switch_on));
+        }
+        let minimized = list.first().is_some_and(|h| wins::minimized(*h));
+        st.selected = begin(&list, &self.recent, minimized, back);
+        st.switch = list.clone();
+        self.switch_all = list;
+        st.drafts.remove(&Field::Filter);
+        // A quick press switches at once, without showing anything.
+        self.after(Tick::Switcher, 90);
+    }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();
         if n > 0 {
@@ -1646,7 +1657,7 @@ impl App {
     }
     pub fn open_switcher(&mut self) {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
-            self.open(What::Switcher, Some(self.here()), None);
+            self.open(What::Switcher, Some(self.switch_on), None);
         }
     }
     fn end_switch(&mut self, back: bool) {

@@ -359,6 +359,8 @@ pub struct General {
 pub struct Switcher {
     /// Pointing at a window does not choose it.
     pub by_click: bool,
+    /// Leave out the windows on other screens.
+    pub this_screen: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

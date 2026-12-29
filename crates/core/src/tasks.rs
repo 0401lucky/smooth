@@ -94,6 +94,14 @@ pub fn by_use(windows: &[isize], recent: &[isize]) -> Vec<isize> {
     out
 }
 
+/// Only the windows that are here, or all of them if none is: there would be nothing to choose from.
+pub fn nearby(mut windows: Vec<isize>, here: impl Fn(isize) -> bool) -> Vec<isize> {
+    if windows.iter().any(|w| here(*w)) {
+        windows.retain(|w| here(*w));
+    }
+    windows
+}
+
 /// Which of the windows of `by_use` Alt+Tab begins with: the one that was in use before this one. The last one itself
 /// if it is not what is in front, because it was minimized or something without a place in the list is there, such as
 /// the desktop.
@@ -332,6 +340,11 @@ mod tests {
         assert_eq!(first(&[9, 1, 2, 3], false), 1, "the desktop is in front");
         assert_eq!(windows[begin(&windows, &[1], false, true)], 3, "backwards");
         assert_eq!((begin(&[1], &[1], false, false), begin(&[], &[], false, false)), (0, 0));
+    }
+    #[test]
+    fn a_screen_without_windows_offers_those_of_the_others() {
+        assert_eq!(nearby(vec![3, 1, 2], |w| w < 3), [1, 2]);
+        assert_eq!(nearby(vec![3, 1, 2], |w| w > 3), [3, 1, 2]);
     }
     #[test]
     fn closing_a_window_keeps_the_choice() {
