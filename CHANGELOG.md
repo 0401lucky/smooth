@@ -372,6 +372,7 @@ Not released yet. This is what is in so far; more is on its way.
 - Volume keys together with Ctrl, Shift or Alt reach the programs that have them as a shortcut again.
 - The menu of a single window no longer offers what belongs to the app whose menu was open before.
 - Buttons and icons in a panel say their names again when the pointer rests on them.
+- Screen readers are told where things are after a list was scrolled.
 - Labels of the tiles in the quick settings lost their end in some languages, although there was room.
 - In several languages long descriptions in the settings were cut.
 - "This evening" is understood in every language: "Film heute Abend um 8:30" is no longer in the morning.
