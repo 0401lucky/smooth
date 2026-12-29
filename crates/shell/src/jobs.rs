@@ -41,6 +41,8 @@ pub static GITHUB: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
+    /// What is pinned in the Start menu of Windows, if it tells.
+    StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -336,6 +338,11 @@ pub fn describe(link: &Link, exe: String) {
         let name = os::wins::describe(&exe);
         link.send(Msg::Name(exe, name));
     });
+}
+/// Ask Windows what is pinned in its Start menu.
+pub fn start_pins(link: &Link) {
+    let link = link.clone();
+    thread("start-pins", move || link.send(Msg::StartPins(os::apps::start_pins())));
 }
 pub fn recent(link: &Link) {
     let link = link.clone();

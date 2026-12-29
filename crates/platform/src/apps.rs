@@ -563,20 +563,66 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
         }
         at += n;
     }
-    unsafe {
-        let i: IShellItem2 = SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?;
-        let target = prop(&i, &PKEY_Link_TargetParsingPath);
-        let mut id = prop(&i, &PKEY_AppUserModel_ID);
-        if id.is_empty() {
-            id = target.clone();
-        }
-        let file = i.GetDisplayName(SIGDN_FILESYSPATH).map(take).unwrap_or_default();
-        if id.is_empty() {
-            id = file.clone();
-        }
-        let plain = prop(&i, &PKEY_Link_Arguments).is_empty();
-        (!id.is_empty()).then_some(Shortcut { id, program: if plain { target } else { String::new() }, file })
+    unsafe { shortcut(&SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?) }
+}
+fn shortcut(i: &IShellItem2) -> Option<Shortcut> {
+    let target = prop(i, &PKEY_Link_TargetParsingPath);
+    let mut id = prop(i, &PKEY_AppUserModel_ID);
+    if id.is_empty() {
+        id = target.clone();
     }
+    let file = unsafe { i.GetDisplayName(SIGDN_FILESYSPATH) }.map(take).unwrap_or_default();
+    if id.is_empty() {
+        id = file.clone();
+    }
+    let plain = prop(i, &PKEY_Link_Arguments).is_empty();
+    (!id.is_empty()).then_some(Shortcut { id, program: if plain { target } else { String::new() }, file })
+}
+
+/// What is pinned in the Start menu of Windows 11, through the command Windows itself has for writing that down.
+/// Takes a second or two.
+pub fn start_pins() -> Option<Vec<Shortcut>> {
+    use smooth_core::start::{exported, Exported};
+    let pins = exported(&start_layout()?)?;
+    let found = pins.into_iter().filter_map(|p| match p {
+        Exported::App(id) => item(&id).ok().map(|_| Shortcut { id, ..Default::default() }),
+        Exported::Link(file) => {
+            let mut b = vec![0u16; 32_768];
+            unsafe { ExpandEnvironmentStringsW(&HSTRING::from(file), Some(&mut b)) };
+            let file = crate::util::text(&b);
+            // A game is known by its link.
+            if let Some(id) = crate::util::read(&file).filter(|_| file.to_lowercase().ends_with(".url")).as_deref().and_then(game) {
+                return Some(Shortcut { id: id.into(), ..Default::default() });
+            }
+            shortcut(&item(&file).ok()?.cast().ok()?)
+        }
+    });
+    Some(found.collect())
+}
+fn game(shortcut: &str) -> Option<&str> {
+    shortcut.lines().find_map(|l| l.strip_prefix("URL=")).map(str::trim).filter(|u| u.starts_with(STEAM))
+}
+fn start_layout() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let path = std::env::temp_dir().join(format!("smooth-{}-start.json", std::process::id()));
+    let mut c = Command::new(crate::util::system(r"WindowsPowerShell\v1.0\powershell.exe"));
+    // The path is not a part of the command, so nothing in it can be taken for one.
+    c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Export-StartLayout -Path $env:SMOOTH_LAYOUT"]).env("SMOOTH_LAYOUT", &path);
+    let c = c.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut p = c.spawn().ok()?;
+    for _ in 0..200 {
+        if !matches!(p.try_wait(), Ok(None)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // It has long ended, or it never will.
+    let _ = p.kill();
+    let _ = p.wait();
+    let json = crate::util::read(&path);
+    let _ = std::fs::remove_file(path);
+    json
 }
 
 /// Recently used documents, newest first: name and full path.

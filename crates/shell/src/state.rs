@@ -213,6 +213,8 @@ pub enum Act {
     Ungroup(u32),
     /// Put an app into a folder, or into a new one together with another.
     Group(String, Tile),
+    /// Take over what is pinned in the Start menu of Windows.
+    TakePins,
     /// Open or close a folder in the list of all apps.
     AppFolder(String),
     /// Go to a letter in all apps.
