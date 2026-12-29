@@ -1140,6 +1140,13 @@ fn ai(l: &mut List) {
             l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
         }
     }
+    if cfg.ai.orca || st.found.orca.is_some() {
+        let sub = match st.found.orca {
+            Some(n) if cfg.ai.orca => format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits")),
+            _ => tr("Nothing is read").into(),
+        };
+        l.toggle("Orca", &sub, cfg.ai.orca, |c| c.ai.orca ^= true);
+    }
     let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
         (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
         (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
