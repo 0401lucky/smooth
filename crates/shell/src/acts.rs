@@ -116,6 +116,11 @@ impl App {
             Act::Keyboard(id) => self.type_with(if self.before != 0 { self.before } else { wins::foreground() }, id),
 
             Act::App(id) => self.app(&id, at.monitor),
+            Act::Playing(id) => {
+                let own: Vec<(isize, &str)> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| (w.hwnd, w.title.as_str())).collect();
+                let song = self.st.track.as_ref().map_or("", |t| &t.title);
+                self.bring(&id, smooth_core::tasks::playing(song, &own, self.st.active));
+            }
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -627,7 +632,10 @@ impl App {
     pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
-        let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
+        self.bring(id, smooth_core::tasks::to_show(&all, self.st.active));
+    }
+    fn bring(&mut self, id: &str, window: Option<isize>) {
+        let Some(w) = window else {
             return self.launch(id.to_string(), false);
         };
         self.close(false);

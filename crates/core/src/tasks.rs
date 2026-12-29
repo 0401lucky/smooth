@@ -65,6 +65,13 @@ pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
     windows.iter().find(|w| **w == active).or(windows.first()).copied()
 }
 
+/// The window of a player to bring forward: the one that names the song, as a browser does for the page in front, or else any.
+pub fn playing(song: &str, windows: &[(isize, &str)], active: isize) -> Option<isize> {
+    let song = song.trim().to_lowercase();
+    let all = |named: bool| windows.iter().filter(|w| !named || !song.is_empty() && w.1.to_lowercase().contains(&song)).map(|w| w.0).collect::<Vec<_>>();
+    to_show(&all(true), active).or_else(|| to_show(&all(false), active))
+}
+
 /// A click outside a menu only closes it, unless it asks for a different app's menu.
 pub fn switch_menu(open: Option<&str>, requested: Option<&str>) -> bool {
     matches!((open, requested), (Some(a), Some(b)) if a != b)
@@ -529,6 +536,13 @@ mod tests {
         assert_eq!(find("Store!Music", r"C:\Apps"), Some(player));
         assert_eq!((find("player.exe", ""), find("", ""), find("Unknown", "")), (None, None, None));
         assert_eq!(media_audio("PLAYER.EXE", ["", player].into_iter(), apps.into_iter(), ""), Some(player));
+    }
+    #[test]
+    fn the_window_with_the_song_in_its_title() {
+        let all = [(1, "Mail - Browser"), (2, "Northern Lights - Videos - Browser"), (3, "NORTHERN LIGHTS live - Browser")];
+        assert_eq!([1, 2, 3].map(|active| playing("Northern Lights", &all, active)), [Some(2), Some(2), Some(3)]);
+        assert_eq!([1, 3].map(|active| playing("In another tab", &all, active)), [Some(1), Some(3)]);
+        assert_eq!((playing(" ", &all, 9), playing("Northern Lights", &[], 1)), (Some(1), None));
     }
     #[test]
     fn whose_window() {

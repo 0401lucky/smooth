@@ -180,6 +180,8 @@ pub enum Act {
     Toggle(What),
     Close,
     App(String),
+    /// The window of that app with the song that plays.
+    Playing(String),
     Windows(String),
     Launch(String),
     Admin(String),
