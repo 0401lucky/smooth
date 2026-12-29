@@ -311,7 +311,12 @@ impl Machine {
         }
         if on.switching && self.alt {
             self.alt_kept = true;
-            return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
+            // AltGr is Ctrl and Alt together, and types.
+            let ctrl = self.down[VK_RCONTROL.0 as usize] || self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RMENU.0 as usize];
+            // Ctrl+W closes a window here as it does a tab elsewhere.
+            let k = if v == VK_W && ctrl { VK_DELETE } else { v };
+            // Holding the key does not close one after the other.
+            return Verdict { swallow: true, mask: false, key: (down && !(was && k == VK_DELETE)).then_some(Key::SwitchKey(k.0)) };
         }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
@@ -767,6 +772,25 @@ mod tests {
         // The list of Windows is in front now.
         assert!(run(&mut m, &ALL, &[(TAB, true), (TAB, false), (ALT, false)]).iter().all(|v| *v == Verdict::default()));
         assert_eq!(run(&mut m, &ALL, &[(ALT, true), (TAB, true)])[1].key, Some(Key::Switch(false)));
+    }
+    #[test]
+    fn ctrl_w_closes_a_window_in_the_switcher() {
+        const CTRL: u16 = VK_LCONTROL.0;
+        const W: u16 = VK_W.0;
+        let on = On { switching: true, ..ALL };
+        let close = Some(Key::SwitchKey(VK_DELETE.0));
+        let mut m = Machine::default();
+        run(&mut m, &ALL, &[(ALT, true), (TAB, true), (TAB, false)]);
+        let v = run(&mut m, &on, &[(W, true), (W, false), (CTRL, true), (W, true), (W, true), (W, false), (CTRL, false), (W, true), (W, false), (ALT, false)]);
+        assert_eq!((v[0].key, v[3].key, v[4].key, v[7].key), (Some(Key::SwitchKey(W)), close, None, Some(Key::SwitchKey(W))), "only with Ctrl, and once");
+        assert!(v[3].swallow && v[4].swallow && v[5].swallow && !v[2].swallow && !v[6].swallow);
+        assert_eq!(v[9].key, Some(Key::SwitchDone));
+        let v = run(&mut m, &on, &[(ALT, true), (VK_DELETE.0, true), (VK_DELETE.0, true), (VK_DELETE.0, false), (VK_DELETE.0, true)]);
+        assert_eq!((v[1].key, v[2].key, v[4].key), (close, None, close), "Delete does the same");
+        // The keyboard sends Ctrl with AltGr.
+        let mut m = Machine::default();
+        run(&mut m, &ALL, &[(CTRL, true), (VK_RMENU.0, true), (TAB, true), (TAB, false)]);
+        assert_eq!(run(&mut m, &on, &[(W, true)])[0].key, Some(Key::SwitchKey(W)));
     }
     #[test]
     fn releases_follow_their_presses() {

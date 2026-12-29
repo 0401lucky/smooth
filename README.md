@@ -55,7 +55,7 @@ What you chose for the same letters before comes first. Pinned apps can be dragg
 Below them are all apps, as tiles or as a list with letters. Start opens out of the pill, at its button or in the middle of the screen, and the web is
 searched with the engine you like, or with an address of your own.
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or Ctrl+W to close.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
