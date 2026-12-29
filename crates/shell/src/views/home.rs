@@ -222,8 +222,21 @@ fn media(ui: &mut Ui, r: Rect) {
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
     if t.sources > 1 {
-        let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
+        use smooth_platform::media::Cmd;
+        // With a dot for each, one goes straight to the right one. A long row of them says nothing.
+        let dots = if t.sources <= 5 { t.sources } else { 0 };
+        let b = top.cut_right((dots as f32 * 13.0).max(30.0));
+        ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
+        for i in 0..dots {
+            let r = rect(b.cx() + (i as f32 - dots as f32 / 2.0) * 13.0, b.y + 25.0, 13.0, 15.0);
+            let on = t.source == Some(i);
+            ui.p.circle(r.cx(), r.cy(), if on { 3.0 } else { 2.5 }, if on { c.text } else { c.faint });
+            let who = st.players.get(i).filter(|_| st.players.len() == t.sources).map(|p| player_name(st, &p.app));
+            let s = ui.spot(r, who.as_deref().unwrap_or(tr("Another player")), 6.5, Act::Media(Cmd::Source(i)));
+            s.role = Role::Toggle(on);
+            s.tip = who;
+        }
+        top.cut_right(6.0);
     }
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
     ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
@@ -581,6 +594,7 @@ mod tests {
             can_next: false,
             can_prev: false,
             can_seek: false,
+            source: Some(0),
             sources: 1,
         });
         // 1080 lines at 100, 125, 150, 175 and 200 %, and a small laptop.

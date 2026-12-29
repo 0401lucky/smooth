@@ -707,6 +707,7 @@ mod tests {
             can_prev: true,
             can_seek: false,
             sources: 1,
+            source: None,
         });
         assert!(shown(&st).is_empty());
     }

@@ -1079,7 +1079,21 @@ mod tests {
     }
     fn track(app: &str, playing: bool) -> os::media::Track {
         let (title, artist) = ("Northern Lights".into(), "The Quiet Hours".into());
-        os::media::Track { app: app.into(), title, artist, cover: None, playing, position: 0.0, duration: 200.0, at: Instant::now(), can_next: true, can_prev: true, can_seek: true, sources: 1 }
+        os::media::Track {
+            app: app.into(),
+            title,
+            artist,
+            cover: None,
+            playing,
+            position: 0.0,
+            duration: 200.0,
+            at: Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            source: Some(0),
+            sources: 1,
+        }
     }
     #[test]
     fn the_pill_keeps_the_song_until_the_next_one() {
