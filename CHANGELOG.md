@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### Fixed
+
+- Notifications show in the pill at once again. In 0.7.0 they could come many seconds late, or only with the next one.
+
 ## 0.7.0
 
 Nearly all of this was proposed, sent in or reported by you: 773 pull requests and 563 issues were gone through for it. Most of what is new
