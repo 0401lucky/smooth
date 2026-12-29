@@ -387,6 +387,15 @@ impl Page {
                 self.drop_part(&f.visual);
             }
         }
+        // An island a little different: the new picture is there before the old one goes, so what is in both does not move.
+        let soft = swap && matches!(w, What::Island(_)) && !cx.motion.content_in().is_zero();
+        if soft {
+            let new = cx.gfx.layer()?;
+            self.root.Children()?.InsertAbove(&new.visual, &self.chrome.visual)?;
+            let old = std::mem::replace(&mut self.chrome, new);
+            fade(&self.chrome.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+            self.part_out(cx, old.visual.cast()?, true)?;
+        }
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
@@ -394,7 +403,7 @@ impl Page {
             out = ui.out;
         })?;
         self.out = out;
-        self.parts(cx)?;
+        self.parts(cx, soft)?;
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
         self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
@@ -407,7 +416,19 @@ impl Page {
         Ok(())
     }
 
-    fn parts(&mut self, cx: &Cx) -> Result<()> {
+    /// Take a part away. `soft`: while another one comes in its place.
+    fn part_out(&mut self, cx: &Cx, v: Visual, soft: bool) -> Result<()> {
+        if !soft {
+            self.drop_part(&v);
+            return Ok(());
+        }
+        let time = cx.motion.content_in();
+        fade(&v, None, 0.0, time, time.mul_f32(0.5))?;
+        self.gone.push((self.root.clone(), v, Instant::now() + time.mul_f32(1.5)));
+        Ok(())
+    }
+
+    fn parts(&mut self, cx: &Cx, soft: bool) -> Result<()> {
         let (k, pal, kids) = (cx.scale, &cx.st.pal, self.root.Children()?);
         let area = (self.size.w, self.size.h);
         match self.out.ring {
@@ -438,9 +459,12 @@ impl Page {
                     }
                     _ => {
                         if let Some(w) = self.wave.take() {
-                            self.drop_part(&w.2.visual);
+                            self.part_out(cx, w.2.visual.cast()?, soft)?;
                         }
                         let w = Wave::new(cx.gfx, r, c)?;
+                        if soft {
+                            fade(&w.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        }
                         kids.InsertAtTop(&w.visual)?;
                         self.wave = Some((r, c, w));
                     }
@@ -448,7 +472,7 @@ impl Page {
             }
             None => {
                 if let Some(w) = self.wave.take() {
-                    self.drop_part(&w.2.visual);
+                    self.part_out(cx, w.2.visual.cast()?, soft)?;
                 }
             }
         }
@@ -457,16 +481,19 @@ impl Page {
                 let r = px(r, k);
                 if self.marquee.as_ref().is_none_or(|m| m.0 != r || m.1 != t) {
                     if let Some(m) = self.marquee.take() {
-                        self.drop_part(&m.2.visual);
+                        self.part_out(cx, m.2.visual.cast()?, soft)?;
                     }
                     let m = Marquee::new(cx.gfx, r, k, &t, s)?;
+                    if soft {
+                        fade(&m.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                    }
                     kids.InsertAtTop(&m.visual)?;
                     self.marquee = Some((r, t, m));
                 }
             }
             None => {
                 if let Some(m) = self.marquee.take() {
-                    self.drop_part(&m.2.visual);
+                    self.part_out(cx, m.2.visual.cast()?, soft)?;
                 }
             }
         }
@@ -890,7 +917,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
@@ -900,7 +927,7 @@ impl Surface {
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
-        let key = views::key(cx.st, what);
+        let key = views::key(cx.st, what, cx.ctx.monitor);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {

@@ -79,6 +79,11 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
         };
+        // The pill is as wide as before somebody pointed at it.
+        if let Some(k) = st.keys.take() {
+            let ctx = Ctx { apps: 0, monitor: k.monitor, w: 1920.0, h: 1080.0 };
+            st.keys = Some(Keys { width: views::bar::size(&st, &gfx.shared, ctx, Island::Pill).0, ..k });
+        }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
@@ -317,7 +322,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
-                if mode != "music" {
+                if !mode.starts_with("music") {
                     st.track = None;
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
@@ -326,6 +331,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
+                    "music-keys" => st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false }),
+                    "music-long" => {
+                        st.track.as_mut()?.title = "Northern Lights over the Old Harbour".into();
+                        st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false });
+                    }
+                    "music-short" => {
+                        st.events.clear();
+                        st.own.clear();
+                        st.agents = None;
+                        let t = st.track.as_mut()?;
+                        (t.title, t.artist, t.playing, t.can_prev) = ("Lights".into(), "Quiet".into(), false, false);
+                        st.keys = Some(Keys { monitor: 1, width: 0.0, hold: true });
+                    }
                     "volume" => st.volume_until = Some(soon),
                     "keyboard" => st.keyboard_until = Some(soon),
                     "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), until: soon }),

@@ -381,6 +381,16 @@ pub struct Shot {
     pub away: bool,
 }
 
+/// The pill of one screen is pointed at while it shows music, and has keys for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Keys {
+    pub monitor: isize,
+    /// How wide it was. It stays that way, or the keys would run away from the pointer with the next song.
+    pub width: f32,
+    /// Paused with them: the music stays, whatever else there is to show, so that it can go on.
+    pub hold: bool,
+}
+
 /// Something small that has just changed: a sign, what it is, and how it is now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hint {
@@ -482,6 +492,7 @@ pub struct State {
     /// The brightness, 0–1, after its keys were pressed, and until when the pill shows it.
     pub light: Option<(f32, Instant)>,
     pub hint: Option<Hint>,
+    pub keys: Option<Keys>,
     /// How bright the panel is in percent, if Windows tells.
     pub bright: Option<u8>,
     pub tray: Vec<os::tray::Icon>,
@@ -632,6 +643,7 @@ impl State {
             song_until: None,
             light: None,
             hint: None,
+            keys: None,
             bright: None,
             tray: vec![],
             weather: None,
@@ -850,7 +862,7 @@ impl State {
             Pill::Media
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.music().is_some_and(|t| t.playing) {
+        } else if self.music().is_some_and(|t| t.playing || self.keys.is_some_and(|k| k.hold)) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
@@ -1112,6 +1124,17 @@ mod tests {
         assert_eq!(st.pill(), Pill::Media);
         st.cfg.pill.music = false;
         assert_eq!(st.pill(), Pill::Idle);
+    }
+    #[test]
+    fn music_paused_in_the_pill_stays_there() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.track = Some(track("player", false));
+        st.events = vec![Event { title: "Dentist".into(), place: String::new(), start: st.now + 600, end: st.now + 1200, all_day: false }];
+        assert!(matches!(st.pill(), Pill::Next(..)));
+        st.keys = Some(Keys { monitor: 1, width: 200.0, hold: true });
+        assert_eq!(st.pill(), Pill::Media);
+        st.track = None;
+        assert!(matches!(st.pill(), Pill::Next(..)));
     }
     #[test]
     fn silent_music_gives_way_to_what_was_chosen() {

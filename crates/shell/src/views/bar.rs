@@ -11,6 +11,7 @@ use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
 use smooth_core::{rect, Rect};
+use smooth_platform::media::Cmd;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
@@ -348,7 +349,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -707,7 +708,26 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+/// How wide a key of the music is, and what is before the title.
+const KEY: f32 = 30.0;
+const COVER: f32 = 48.0;
+
+fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
+    let c = ui.c;
+    let full = ui.p.measure(&t.title, 13.0, 600);
+    let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
+    let style = Ui::style(13.0, 600, c.text, Align::Left);
+    if full > r.w && st.cfg.look.marquee && st.look.animations {
+        ui.out.marquee = Some((title, t.title.clone(), style));
+    } else {
+        ui.p.text(&t.title, title, style);
+    }
+    if let Some(a) = artist {
+        ui.text(&t.artist, a, 11.5, 400, c.dim);
+    }
+}
+
+fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => match (st.cfg.pill.at_rest, &st.weather) {
@@ -771,22 +791,39 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
             let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
-                let full = ui.p.measure(&t.title, 13.0, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
-                let style = Ui::style(13.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
-                    ui.out.marquee = Some((title, t.title.clone(), style));
-                } else {
-                    ui.p.text(&t.title, title, style);
-                }
-                if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
-                }
-            });
-            f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(16.0);
+            let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor) else {
+                f.add(shown, |ui, r| song(ui, st, t, r));
+                f.gap(14.0);
+                f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+                f.gap(16.0);
+                return;
+            };
+            // The keys take the place of the wave, and what else they need from the title. If too little is left of that, all of it.
+            let room = keys.width - COVER;
+            let left = room - 3.0 * KEY - 14.0;
+            let step = if left >= 84.0 {
+                f.add(left, |ui, r| song(ui, st, t, r));
+                f.gap(6.0);
+                KEY
+            } else {
+                let step = ((room - 8.0) / 3.0).clamp(KEY, KEY + 10.0);
+                f.gap(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
+                step
+            };
+            let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+            for (can, glyph, label, cmd) in [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, play.0, play.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)] {
+                f.add(step, |ui, r| {
+                    let r = r.center(30.0, 30.0);
+                    if can {
+                        ui.icon_button(r, glyph, label, Act::Media(cmd));
+                    } else {
+                        // It keeps its place, so that the others keep theirs.
+                        ui.p.icon(glyph, r, 15.0, c.faint);
+                        ui.spot(r, label, 0.0, Act::None).glow = None;
+                    }
+                });
+            }
+            f.x = keys.width;
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };

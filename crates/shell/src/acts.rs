@@ -202,6 +202,9 @@ impl App {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
+                        if let Some(k) = &mut self.st.keys {
+                            k.hold = true;
+                        }
                         self.dirty |= topic::MEDIA;
                     }
                 }
