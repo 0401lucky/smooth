@@ -4,7 +4,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::{Align, TextStyle};
 use smooth_core::color::Color;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::{rect, Rect};
 
 const W: f32 = 360.0;
@@ -24,7 +24,7 @@ pub fn whole(t: &Toast) -> (String, Act) {
         To::File(p) => Act::Url(p.clone()),
         To::Update => Act::Open(What::Update),
     };
-    (format!("{}: {}. {}", t.note.whole_sender(), t.note.title, t.note.body), act)
+    (pair(t.note.whole_sender(), format!("{}. {}", t.note.title, t.note.body)), act)
 }
 /// A right click on it leads to a menu about whoever sent it, if that is not us.
 pub fn about(st: &State, n: &smooth_platform::notify::Note, flash: bool) -> Option<Act> {

@@ -104,6 +104,8 @@ pub struct Words {
     pub ordinals: Phrases,
     /// Between the day and the month, or the month and the year: `5 de enero`.
     pub of: Phrases,
+    /// After one of these a short form of a day is the ordinary word: "the sun", "la mer".
+    pub articles: Phrases,
     /// Go with a date like the joiners, but mean something else in front of other days and times: `no dia 5 de março`.
     pub date_joiners: Phrases,
     /// Behind a year: `2028 года`.
@@ -148,6 +150,7 @@ impl Words {
             "months" => return self.months = value.split('|').map(|m| list(m).into_iter().map(|m| Month::new(m, true)).collect()).collect(),
             "ordinals" => &mut self.ordinals,
             "of" => &mut self.of,
+            "articles" => &mut self.articles,
             "date_joiners" => &mut self.date_joiners,
             "year" => &mut self.year,
             "joiners" => &mut self.joiners,
@@ -182,6 +185,10 @@ struct Head {
     decimal_comma: bool,
     /// `{}%`, unless the sign stands elsewhere.
     percent: &'static str,
+    /// What stands between a name and what is said about it.
+    colon: &'static str,
+    /// The first day of a month in a date, where it is not just its number: `1er`.
+    first_day: &'static str,
     /// A time before noon and one after it, on a clock with 12 hours.
     half_days: Vec<&'static str>,
     /// How a date is written, with `{weekday}`, `{day}` and `{month}`.
@@ -224,6 +231,8 @@ impl Head {
             rule: Rule::OneOther,
             decimal_comma: false,
             percent: "{}%",
+            colon: ": ",
+            first_day: "1",
             half_days: vec!["{} AM", "{} PM"],
             long_date: "{weekday}, {month} {day}",
             month_year: "{month} {year}",
@@ -250,6 +259,8 @@ impl Head {
                 }
                 "decimal" => c.decimal_comma = value == ",",
                 "percent" => c.percent = value,
+                "pair" => c.colon = value.split("{}").nth(1).unwrap_or(c.colon),
+                "first_day" => c.first_day = value,
                 "half_days" => c.half_days = list(value),
                 "long_date" => c.long_date = value,
                 "month_year" => c.month_year = value,
@@ -418,6 +429,11 @@ pub fn percent(n: impl std::fmt::Display) -> String {
     current().head().percent.replace("{}", &n.to_string())
 }
 
+/// `Wi-Fi: off`, or `Wi-Fi : désactivé` in French.
+pub fn pair(name: impl std::fmt::Display, said: impl std::fmt::Display) -> String {
+    format!("{name}{}{said}", current().head().colon)
+}
+
 /// `{} PM`, or `下午{}` in Chinese.
 pub(crate) fn half_day(after_noon: bool) -> &'static str {
     current().head().half_days[after_noon as usize]
@@ -448,7 +464,9 @@ pub fn capital(s: &str) -> String {
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
     let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
-    current().head().long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &d.d.to_string()).replace("{month}", month)
+    let head = current().head();
+    let day = if d.d == 1 { head.first_day.to_string() } else { d.d.to_string() };
+    head.long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &day).replace("{month}", month)
 }
 
 pub fn span(secs: i64) -> String {
@@ -484,7 +502,7 @@ mod tests {
         assert_eq!((weekday_short(0), weekday_short(7), month(12)), ("Mon", "Mon", "December"));
         assert_eq!(language_code(), "en");
         assert!(!decimal_comma());
-        assert_eq!(exact(90), "1m 30s");
+        assert_eq!((exact(90), pair("Wi-Fi", 1)), ("1m 30s".into(), "Wi-Fi: 1".into()));
 
         set_language("pl");
         assert_eq!((0..7).map(|d| capital(weekday(d))).collect::<String>(), "PoniedziałekWtorekŚrodaCzwartekPiątekSobotaNiedziela");
@@ -570,6 +588,7 @@ mod tests {
         assert_eq!((percent(50), exact(90)), ("%50".into(), "1dk 30sn".into()));
         set_language("fr");
         assert_eq!([plural(0, "day", "days"), plural(1, "day", "days"), plural(2, "day", "days")], ["0 jour", "1 jour", "2 jours"].map(String::from));
+        assert_eq!((long_date(crate::date::Date::new(2027, 1, 1)), pair("Wi-Fi", 1)), ("vendredi 1er janvier".into(), "Wi-Fi\u{a0}: 1".into()));
         set_language("en");
     }
     #[test]
@@ -587,7 +606,7 @@ mod tests {
                 assert_eq!(v.len(), n, "{}: {what}", l.code);
                 assert!(v.iter().all(|x| !x.is_empty()), "{}: {what} has an empty one", l.code);
             }
-            assert_eq!(c.percent.matches("{}").count(), 1, "{}: percent", l.code);
+            assert!(c.percent.matches("{}").count() == 1 && c.colon.contains(':'), "{}: percent or pair", l.code);
             assert!(c.half_days.len() == 2 && c.half_days.iter().all(|t| t.matches("{}").count() == 1), "{}: half_days", l.code);
             assert!(["{weekday}", "{day}", "{month}"].iter().all(|p| c.long_date.contains(p)), "{}: long_date", l.code);
             assert!(["{month}", "{year}"].iter().all(|p| c.month_year.contains(p)), "{}: month_year", l.code);
