@@ -280,6 +280,7 @@ Taskbar = Tálca
 About this PC = A gép névjegye
 Device Manager = Eszközkezelő
 Disk Management = Lemezkezelés
+Services = Szolgáltatások
 Computer Management = Számítógép-kezelés
 Event Viewer = Eseménynapló
 Task Scheduler = Feladatütemező

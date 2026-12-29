@@ -283,6 +283,7 @@ Taskbar = Thanh tác vụ
 About this PC = Giới thiệu về PC này
 Device Manager = Trình quản lý Thiết bị
 Disk Management = Quản lý Ổ đĩa
+Services = Dịch vụ
 Computer Management = Quản lý máy tính
 Event Viewer = Trình xem Sự kiện
 Task Scheduler = Trình lập lịch Tác vụ

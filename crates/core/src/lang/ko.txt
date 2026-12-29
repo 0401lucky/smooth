@@ -280,6 +280,7 @@ Taskbar = 작업 표시줄
 About this PC = 이 PC 정보
 Device Manager = 장치 관리자
 Disk Management = 디스크 관리
+Services = 서비스
 Computer Management = 컴퓨터 관리
 Event Viewer = 이벤트 뷰어
 Task Scheduler = 작업 스케줄러

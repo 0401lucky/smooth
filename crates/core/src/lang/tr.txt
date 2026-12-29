@@ -283,6 +283,7 @@ Taskbar = Görev çubuğu
 About this PC = Bu bilgisayar hakkında
 Device Manager = Aygıt Yöneticisi
 Disk Management = Disk Yönetimi
+Services = Hizmetler
 Computer Management = Bilgisayar Yönetimi
 Event Viewer = Olay Görüntüleyicisi
 Task Scheduler = Görev Zamanlayıcı

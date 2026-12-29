@@ -277,6 +277,7 @@ Taskbar = Barra delle applicazioni
 About this PC = Informazioni sul PC
 Device Manager = Gestione dispositivi
 Disk Management = Gestione disco
+Services = Servizi
 Computer Management = Gestione computer
 Event Viewer = Visualizzatore eventi
 Task Scheduler = Utilità di pianificazione

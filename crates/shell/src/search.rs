@@ -47,6 +47,7 @@ const PAGES: &[(&str, &str, &str, char)] = &[
     ("Device Manager", "drivers", "devmgmt.msc", g::CPU),
     ("Computer Management", "", "compmgmt.msc", g::SCREEN),
     ("Disk Management", "partitions, drive letters", "diskmgmt.msc", g::DISK),
+    ("Services", "", "services.msc", g::SETTINGS),
     ("Windows features", "turn Windows features on or off", "OptionalFeatures.exe", g::ADD),
     ("Event Viewer", "", "eventvwr.msc", g::TODO),
     ("Task Scheduler", "", "taskschd.msc", g::TIMER),
@@ -171,7 +172,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 14] = [
+    let commands: [(&'static str, char, Act); 16] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -185,6 +186,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url(smooth_platform::util::system("taskmgr.exe"))),
+        ("Run", g::WINDOW, Act::RunDialog),
+        ("Show desktop", g::HIDE, Act::ShowDesktop),
         ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {
@@ -349,6 +352,26 @@ mod tests {
         // Some have it in their Start menu.
         (st.apps[0].name, st.apps[0].target) = ("Device Manager".into(), r"C:\Windows\system32\devmgmt.msc".into());
         assert!(matches!(&hits(&st)[..], [Hit { act: Act::Launch(_), .. }]));
+    }
+    #[test]
+    fn what_win_x_offers_is_found_by_its_name() {
+        let st = state();
+        for name in [
+            "Installed apps",
+            "Power options",
+            "Event Viewer",
+            "About this PC",
+            "Device Manager",
+            "Network connections",
+            "Disk Management",
+            "Computer Management",
+            "Services",
+            "Task Manager",
+            "Run",
+            "Show desktop",
+        ] {
+            assert_eq!(results(&st, name)[0].title, name);
+        }
     }
     #[test]
     fn hibernate_is_found_only_while_windows_has_it() {

@@ -282,6 +282,7 @@ Taskbar = Barra de tarefas
 About this PC = Sobre este PC
 Device Manager = Gerenciador de Dispositivos
 Disk Management = Gerenciamento de Disco
+Services = Serviços
 Computer Management = Gerenciamento do Computador
 Event Viewer = Visualizador de Eventos
 Task Scheduler = Agendador de Tarefas

@@ -281,6 +281,7 @@ Taskbar = 工作列
 About this PC = 關於這台電腦
 Device Manager = 裝置管理員
 Disk Management = 磁碟管理
+Services = 服務
 Computer Management = 電腦管理
 Event Viewer = 事件檢視器
 Task Scheduler = 工作排程器

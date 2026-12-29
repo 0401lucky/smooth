@@ -279,6 +279,7 @@ Taskbar = Панель задач
 About this PC = О компьютере
 Device Manager = Диспетчер устройств
 Disk Management = Управление дисками
+Services = Службы
 Computer Management = Управление компьютером
 Event Viewer = Просмотр событий
 Task Scheduler = Планировщик заданий

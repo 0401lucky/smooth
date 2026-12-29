@@ -281,6 +281,7 @@ Taskbar = 任务栏
 About this PC = 关于本机
 Device Manager = 设备管理器
 Disk Management = 磁盘管理
+Services = 服务
 Computer Management = 计算机管理
 Event Viewer = 事件查看器
 Task Scheduler = 任务计划程序

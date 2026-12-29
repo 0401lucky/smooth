@@ -278,6 +278,7 @@ Taskbar = Taskleiste
 About this PC = Info zu diesem PC
 Device Manager = Geräte-Manager
 Disk Management = Datenträgerverwaltung
+Services = Dienste
 Computer Management = Computerverwaltung
 Event Viewer = Ereignisanzeige
 Task Scheduler = Aufgabenplanung

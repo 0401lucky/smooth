@@ -277,6 +277,7 @@ Taskbar = Pasek zadań
 About this PC = Informacje o komputerze
 Device Manager = Menedżer urządzeń
 Disk Management = Zarządzanie dyskami
+Services = Usługi
 Computer Management = Zarządzanie komputerem
 Event Viewer = Podgląd zdarzeń
 Task Scheduler = Harmonogram zadań

@@ -281,6 +281,7 @@ Taskbar = タスク バー
 About this PC = バージョン情報
 Device Manager = デバイス マネージャー
 Disk Management = ディスクの管理
+Services = サービス
 Computer Management = コンピューターの管理
 Event Viewer = イベント ビューアー
 Task Scheduler = タスク スケジューラ
