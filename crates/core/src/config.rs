@@ -475,6 +475,8 @@ pub struct Bar {
     pub start_pins: Option<crate::start::StartPins>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// Those that nobody wants to see.
+    pub tray_hidden: Vec<String>,
 }
 
 /// Where a screen differs from the others. What is not said here follows the settings for all of them.
@@ -620,7 +622,16 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
+            self.tray_hidden.retain(|k| k != key);
             self.place_tray();
+        }
+    }
+    pub fn toggle_tray_hidden(&mut self, key: &str) {
+        if self.tray_hidden.iter().any(|k| k == key) {
+            self.tray_hidden.retain(|k| k != key);
+        } else {
+            self.tray_pins.retain(|k| k != key);
+            self.tray_hidden.push(key.to_owned());
         }
     }
     fn repair(&mut self) {
@@ -989,6 +1000,7 @@ impl Default for Bar {
             profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_hidden: vec![],
         }
     }
 }
@@ -1356,7 +1368,16 @@ mod tests {
         (c.pill.at_rest, c.pill.words) = (AtRest::Words, "Back at two".into());
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
-
+    #[test]
+    fn a_tray_icon_is_pinned_or_hidden() {
+        let mut b = Config::default().bar;
+        b.toggle_tray_pin("a");
+        b.toggle_tray_pin("b");
+        b.toggle_tray_hidden("a");
+        assert!(b.tray_pins == ["b"] && b.tray_hidden == ["a"]);
+        b.toggle_tray_pin("a");
+        assert!(b.tray_pins == ["b", "a"] && b.tray_hidden.is_empty(), "whoever pins it wants to see it");
+    }
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
         let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");

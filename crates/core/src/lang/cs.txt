@@ -352,6 +352,7 @@ About = O programu
 Clock and status = Hodiny a stav
 Pin icons = Připnout ikony
 Tray icons = Ikony v oznamovací oblasti
+Hide this icon = Skrýt tuto ikonu
 Show on the bar = Zobrazit na liště
 No tray icons = Žádné aktivní ikony v oznamovací oblasti
 Pill = Pilulka

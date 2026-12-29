@@ -352,6 +352,7 @@ About = Über
 Clock and status = Uhr und Status
 Pin icons = Symbole anheften
 Tray icons = Tray-Symbole
+Hide this icon = Dieses Symbol ausblenden
 Show on the bar = In der Leiste anzeigen
 No tray icons = Keine Tray-Symbole
 Pill = Pille

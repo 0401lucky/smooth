@@ -354,6 +354,7 @@ About = Névjegy
 Clock and status = Óra és állapot
 Pin icons = Ikonok kitűzése
 Tray icons = Tálcaikonok
+Hide this icon = Ikon elrejtése
 Show on the bar = Megjelenítés a sávon
 No tray icons = Nincsenek tálcaikonok
 Pill = Pirula

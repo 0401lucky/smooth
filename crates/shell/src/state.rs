@@ -1061,6 +1061,10 @@ impl State {
             id.to_string()
         }
     }
+    /// All tray icons somebody wants to see.
+    pub fn tray_icons(&self) -> Vec<usize> {
+        (0..self.tray.len()).filter(|i| self.tray[*i].available() && !self.cfg.bar.tray_hidden.contains(&self.tray[*i].pin_key)).collect()
+    }
     /// The apps of one screen.
     pub fn apps_on(&self, monitor: isize) -> Vec<Task> {
         if !self.own_only(monitor) {

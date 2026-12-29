@@ -359,6 +359,7 @@ About = Acerca de
 Clock and status = Reloj y estado
 Pin icons = Anclar iconos
 Tray icons = Iconos de la bandeja
+Hide this icon = Ocultar este icono
 Show on the bar = Mostrar en la barra
 No tray icons = No hay iconos activos en la bandeja
 Pill = Píldora
