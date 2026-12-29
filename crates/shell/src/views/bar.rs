@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, Island, Percentage, Several, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, Island, Marks, Percentage, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -744,13 +744,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 let mut line = |key: String, w, col| ui.out.sprites.push(Sprite { key, r: rect(icon.x, dot, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false });
                 line(format!("dot:{key}"), (icon.w * p.percent as f32 / 100.0).max(4.0), col);
                 line(format!("line:{key}"), icon.w, c.faint.alpha(c.faint.a * 0.6));
-            } else if !t.windows.is_empty() {
-                let w = if on || alert {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
+            } else if !t.windows.is_empty() && (alert || st.cfg.bar.marks != Marks::None) {
+                let lines = st.cfg.bar.marks == Marks::Lines;
+                let w = match t.windows.len() {
+                    _ if lines => icon.w * if on || alert { 1.0 } else { 0.6 },
+                    _ if on || alert => 16.0,
+                    1 => 4.0,
+                    _ => 9.0,
                 };
                 let col = if alert {
                     c.warn

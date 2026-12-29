@@ -136,6 +136,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.cfg.bar.several, st.cfg.bar.titles) = (Several::Apart, name == "bar-titles");
             return Some(vec![]);
         }
+        "bar-lines" => {
+            st.cfg.bar.marks = smooth_core::config::Marks::Lines;
+            st.tasks.iter_mut().filter(|t| t.windows.is_empty()).for_each(|t| t.pinned = true);
+            return Some(vec![]);
+        }
         "bar-progress" => {
             use smooth_platform::tray::{Pace, Progress};
             let windows: Vec<isize> = st.tasks.iter().filter_map(|t| t.windows.first().copied()).collect();

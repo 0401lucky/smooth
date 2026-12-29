@@ -28,6 +28,10 @@ choice!(
     Several { Next, Show, Apart }
 );
 choice!(
+    /// What is under the icon of an open app. Without marks there is still one when the app wants attention.
+    Marks { Dots, Lines, None }
+);
+choice!(
     /// What the wheel does over an app of the bar: nothing, go through its windows, or change how loud it is.
     Wheel { Nothing, Windows, Volume }
 );
@@ -445,6 +449,7 @@ pub struct Bar {
     /// The numbers and small pictures programs put on their icons, such as unread messages.
     pub badges: bool,
     /// Show a window whole while pointing at its preview.
+    pub marks: Marks,
     pub peek: bool,
     pub disk: DiskShows,
     pub desktops: Desks,
@@ -957,6 +962,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             always_show: vec![],
             icons: BTreeMap::new(),
+            marks: Marks::Dots,
             start_button: StartButton::Smooth,
             profiles: BTreeMap::new(),
             start_pins: None,
