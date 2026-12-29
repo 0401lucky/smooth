@@ -334,6 +334,8 @@ pub struct General {
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
+    /// Win+S opens our search, not that of Windows.
+    pub search_key: bool,
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
@@ -704,6 +706,8 @@ pub struct SearchCfg {
     pub files: bool,
     /// Ask the program Everything for them while it is running.
     pub everything: bool,
+    /// The Windows key and the button open the Start menu of Windows.
+    pub windows_start: bool,
     pub start_at: StartAt,
     pub start_size: StartSize,
     pub pinned: bool,
@@ -784,6 +788,7 @@ impl Default for General {
             alt_tab: true,
             media_keys: true,
             clips_key: true,
+            search_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
@@ -875,6 +880,7 @@ impl Default for SearchCfg {
             own: String::new(),
             files: true,
             everything: false,
+            windows_start: false,
             start_at: StartAt::Pill,
             start_size: StartSize::Normal,
             pinned: true,
