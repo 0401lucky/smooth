@@ -440,6 +440,9 @@ only gets a button to join when its text holds an `https` address of a service k
 One thread measures the computer, and only while a meter or its panel can be seen: every two seconds for the bar, every second for a panel, every
 five next to a game. Hidden, it holds nothing open.
 
+The load of the processor is the number the Task Manager of the same Windows shows. Since Windows 11 24H2 that is the part of the time in which it was
+at work. Before, it was how much it got done compared with its normal clock (`% Processor Utility`), which is more when it runs faster than that.
+
 Windows counts for every engine of every graphics card how long it ran for which program (`GPU Engine`), whoever made the card. `platform/counters.rs`
 asks for these counters directly. The library that is meant for it (PDH) gives the same numbers, but takes a third of a second and 6 MB to begin with; a
 reading takes less than a millisecond either way. `core/gpu.rs` adds up the programs on each engine, and the busiest engine stands for the card. With

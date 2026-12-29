@@ -121,11 +121,13 @@ pub fn reg_text(root: HKEY, path: &str, name: &str) -> Option<String> {
 pub fn utf16(b: &[u8]) -> String {
     text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
 }
+/// Which Windows this is.
 /// Live host backdrop blur requires Windows 11 (build 22000+).
 pub fn win11() -> bool {
     build() >= 22000
 }
-fn build() -> u32 {
+/// Which Windows this is.
+pub fn build() -> u32 {
     static BUILD: OnceLock<u32> = OnceLock::new();
     *BUILD.get_or_init(|| reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse().ok()).unwrap_or(0))
 }

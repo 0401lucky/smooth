@@ -1,8 +1,10 @@
 //! Processor, memory, disks, network traffic, graphics cards. Read only while something shows them.
+use crate::counters::Counters;
 use crate::gpu::Cards;
 pub use crate::gpu::Gpu;
 use smooth_core::flow::{Count, Flow};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -73,6 +75,7 @@ pub struct Sampler {
     process_total: u64,
     top_at: Option<Instant>,
     cards: Option<Cards>,
+    utility: Option<Utility>,
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -87,12 +90,39 @@ fn cpu_times() -> (u64, u64) {
     (ft(i), ft(k) + ft(u))
 }
 
+/// How much the processor got done, compared with its normal clock. That is what the Task Manager showed before Windows
+/// 11 24H2, and with a clock above the normal one it is more than the time it was at work.
+struct Utility {
+    counters: Counters,
+    was: (u64, u64),
+}
+static BY_UTILITY: LazyLock<bool> = LazyLock::new(|| crate::util::build() < 26100);
+impl Utility {
+    fn new() -> Option<Utility> {
+        const PROCESSOR: GUID = GUID::from_u128(0xb4fc721a_0378_476f_89ba_a5a79f810b36);
+        Some(Utility { counters: Counters::open(PROCESSOR, "_Total")?, was: (0, 0) })
+    }
+    fn load(&mut self) -> Option<f32> {
+        let mut now = (0, 0);
+        self.counters.read([26, 27], |_, [done, time]| now = (done, time))?;
+        let was = std::mem::replace(&mut self.was, now);
+        // The second one has only 32 bits, and starts over.
+        let time = (now.1 as u32).wrapping_sub(was.1 as u32);
+        (was.0 > 0 && time > 0).then(|| (now.0.saturating_sub(was.0) as f64 / time as f64 / 100.0).min(1.0) as f32)
+    }
+}
+
 impl Sampler {
     pub fn sample(&mut self, ask: Ask) -> Stats {
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
         self.cpu = (idle, total);
+        if *BY_UTILITY && self.utility.is_none() {
+            self.utility = Utility::new();
+        }
+        let time = if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 };
+        let cpu = self.utility.as_mut().and_then(Utility::load).unwrap_or(time);
         let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         unsafe {
             let _ = GlobalMemoryStatusEx(&mut m);
@@ -111,11 +141,11 @@ impl Sampler {
             self.cards = None;
         }
         let gpus = if ask.gpu { self.cards.get_or_insert_default().sample(ask.celsius) } else { vec![] };
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, gpus }
+        Stats { cpu, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, gpus }
     }
     /// Nobody looks any more: let go of what is held open.
     pub fn rest(&mut self) {
-        self.cards = None;
+        (self.cards, self.utility) = (None, None);
         self.clear_top();
     }
 
@@ -291,6 +321,18 @@ mod tests {
         assert!(s.per_process.is_empty());
         assert_eq!(s.process_total, 0);
         assert!(s.top_at.is_none());
+    }
+    #[test]
+    #[ignore = "measures this computer"]
+    fn utility_goes_with_the_time() {
+        let mut s = Sampler { utility: Utility::new(), ..Default::default() };
+        for _ in 0..6 {
+            let was = s.cpu;
+            let t = Instant::now();
+            let v = s.sample(Ask::default()).cpu;
+            println!("{v} of {}, {:?}", 1.0 - (s.cpu.0 - was.0) as f32 / (s.cpu.1 - was.1) as f32, t.elapsed());
+            std::thread::sleep(Duration::from_millis(700));
+        }
     }
     #[test]
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
