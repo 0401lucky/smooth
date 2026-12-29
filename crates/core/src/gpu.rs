@@ -94,6 +94,10 @@ impl Choice {
         self.now = Some(self.now.filter(stays).unwrap_or(best));
         self.now
     }
+    /// Has it had nothing to do lately? Then it may be switched off.
+    pub fn sleeps(&self, card: u64) -> bool {
+        self.usual.get(&card).is_none_or(|v| *v < 0.01)
+    }
 }
 
 /// How busy each card was lately. Another one can stand for all at any time, and it has its own past.
@@ -167,6 +171,7 @@ mod tests {
             c.next(&[(1, 0.03), (2, 0.0)]);
         }
         assert_eq!(c.next(&[(1, 0.03), (2, 0.0)]), Some(1), "the other one sleeps");
+        assert_eq!([1, 2, 3].map(|id| c.sleeps(id)), [false, true, true]);
         assert_eq!(c.next(&[(2, 0.0)]), Some(2), "it is gone");
     }
 }

@@ -60,6 +60,8 @@ pub struct Ask {
     /// Which network adapter; empty for the one that leads to the internet.
     pub adapter: String,
     pub gpu: bool,
+    /// The name of a graphics card; empty for the busiest.
+    pub card: String,
     pub celsius: bool,
     /// The programs that take the most of something, and which processes have a window.
     pub top: Option<(By, HashSet<u32>)>,
@@ -141,7 +143,7 @@ impl Sampler {
             self.drives.clear();
         }
         let gpus = if ask.gpu {
-            self.cards.sample(ask.celsius)
+            self.cards.sample(ask.celsius, &ask.card)
         } else {
             self.cards.rest();
             vec![]

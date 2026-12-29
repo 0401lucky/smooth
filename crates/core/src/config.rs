@@ -514,6 +514,8 @@ pub struct Bar {
     pub desktops: Desks,
     pub scrolling: Scrolling,
     pub gpu: GpuShows,
+    /// The name of the graphics card to measure. Empty is the busiest one.
+    pub card: String,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -1139,6 +1141,7 @@ impl Default for Bar {
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
             gpu: GpuShows::Load,
+            card: String::new(),
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],
