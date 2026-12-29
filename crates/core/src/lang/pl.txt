@@ -578,6 +578,7 @@ Calendars = Kalendarze
 Refreshes every half hour = Odświeża się co pół godziny
 Add a calendar = Dodaj kalendarz
 Private .ics address from Google, Outlook or Apple = Prywatny adres .ics z Google, Outlooka lub Apple
+Holidays come the same way: from the .ics address of a calendar with those of your country. = Święta dodasz tak samo: adresem .ics kalendarza ze świętami Twojego kraju.
 Accounts = Konta
 Shows public contributions of this user = Pokazuje publiczną aktywność tego użytkownika
 User name = Nazwa użytkownika

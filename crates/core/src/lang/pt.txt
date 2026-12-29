@@ -583,6 +583,7 @@ Calendars = Calendários
 Refreshes every half hour = Atualiza a cada meia hora
 Add a calendar = Adicionar um calendário
 Private .ics address from Google, Outlook or Apple = Endereço .ics privado do Google, Outlook ou Apple
+Holidays come the same way: from the .ics address of a calendar with those of your country. = Os feriados vêm do mesmo jeito: pelo endereço .ics de um calendário com os do seu país.
 Accounts = Contas
 Shows public contributions of this user = Mostra as contribuições públicas deste usuário
 User name = Nome de usuário

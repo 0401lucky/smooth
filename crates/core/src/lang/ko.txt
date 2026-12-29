@@ -581,6 +581,7 @@ Calendars = 캘린더
 Refreshes every half hour = 30분마다 새로 고칩니다.
 Add a calendar = 캘린더 추가
 Private .ics address from Google, Outlook or Apple = Google, Outlook 또는 Apple의 비공개 .ics 주소
+Holidays come the same way: from the .ics address of a calendar with those of your country. = 공휴일도 같은 방법으로 추가합니다. 사는 나라의 공휴일 캘린더 .ics 주소를 넣으세요.
 Accounts = 계정
 Shows public contributions of this user = 이 사용자의 공개 기여 내역을 표시합니다.
 User name = 사용자 이름

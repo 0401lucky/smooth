@@ -581,6 +581,7 @@ Calendars = Naptárak
 Refreshes every half hour = Félóránként frissül
 Add a calendar = Naptár hozzáadása
 Private .ics address from Google, Outlook or Apple = Privát .ics-cím a Google-től, az Outlooktól vagy az Apple-től
+Holidays come the same way: from the .ics address of a calendar with those of your country. = Az ünnepnapok ugyanígy kerülnek ide: az országod ünnepeit tartalmazó naptár .ics címével.
 Accounts = Fiókok
 Shows public contributions of this user = Ennek a felhasználónak a nyilvános hozzájárulásait mutatja
 User name = Felhasználónév

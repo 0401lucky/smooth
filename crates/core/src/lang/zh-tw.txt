@@ -582,6 +582,7 @@ Calendars = 行事曆
 Refreshes every half hour = 每半小時更新一次
 Add a calendar = 新增行事曆
 Private .ics address from Google, Outlook or Apple = Google、Outlook 或 Apple 提供的私人 .ics 網址
+Holidays come the same way: from the .ics address of a calendar with those of your country. = 節日也用同樣的方式加入：輸入包含您所在國家/地區節日的行事曆 .ics 位址。
 Accounts = 帳號
 Shows public contributions of this user = 顯示這位使用者的公開貢獻
 User name = 使用者名稱

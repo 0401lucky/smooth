@@ -579,6 +579,7 @@ Calendars = Kalendáře
 Refreshes every half hour = Aktualizuje se každou půlhodinu
 Add a calendar = Přidat kalendář
 Private .ics address from Google, Outlook or Apple = Soukromá adresa .ics z Google, Outlooku nebo Apple
+Holidays come the same way: from the .ics address of a calendar with those of your country. = Stejně přidáte i svátky: adresou .ics kalendáře se svátky vaší země.
 Accounts = Účty
 Shows public contributions of this user = Zobrazuje veřejnou aktivitu tohoto uživatele
 User name = Uživatelské jméno

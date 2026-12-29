@@ -582,6 +582,7 @@ Calendars = カレンダー
 Refreshes every half hour = 30分ごとに更新
 Add a calendar = カレンダーを追加
 Private .ics address from Google, Outlook or Apple = Google、Outlook、Appleの非公開.icsアドレス
+Holidays come the same way: from the .ics address of a calendar with those of your country. = 祝日も同じ方法で追加できます。お住まいの国の祝日カレンダーの .ics アドレスを入力してください。
 Accounts = アカウント
 Shows public contributions of this user = このユーザーの公開コントリビューションを表示します
 User name = ユーザー名

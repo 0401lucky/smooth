@@ -580,6 +580,7 @@ Calendars = Календари
 Refreshes every half hour = Обновляется каждые полчаса
 Add a calendar = Добавить календарь
 Private .ics address from Google, Outlook or Apple = Закрытая ссылка .ics из Google, Outlook или Apple
+Holidays come the same way: from the .ics address of a calendar with those of your country. = Праздники добавляются так же: по адресу .ics календаря с праздниками вашей страны.
 Accounts = Аккаунты
 Shows public contributions of this user = Показывает публичную активность этого пользователя
 User name = Имя пользователя

@@ -582,6 +582,7 @@ Calendars = 日历订阅
 Refreshes every half hour = 每半小时刷新一次
 Add a calendar = 添加日历
 Private .ics address from Google, Outlook or Apple = Google、Outlook 或 Apple 的私密 .ics 地址
+Holidays come the same way: from the .ics address of a calendar with those of your country. = 节假日也用同样的方法添加：输入包含您所在国家/地区节假日的日历的 .ics 地址。
 Accounts = 账户
 Shows public contributions of this user = 显示该用户的公开贡献记录
 User name = 用户名

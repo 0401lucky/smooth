@@ -584,6 +584,7 @@ Calendars = Lịch
 Refreshes every half hour = Cập nhật mỗi nửa giờ
 Add a calendar = Thêm lịch
 Private .ics address from Google, Outlook or Apple = Địa chỉ .ics riêng tư từ Google, Outlook hoặc Apple
+Holidays come the same way: from the .ics address of a calendar with those of your country. = Ngày lễ cũng được thêm như vậy: bằng địa chỉ .ics của lịch có ngày lễ ở nước bạn.
 Accounts = Tài khoản
 Shows public contributions of this user = Hiển thị đóng góp công khai của người dùng này
 User name = Tên người dùng
