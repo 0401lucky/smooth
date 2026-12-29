@@ -692,10 +692,11 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Slide::Brightness(m) => {
-                for x in self.st.screens.iter_mut().filter(|x| x.monitor == *m) {
+                let all = self.st.cfg.quick.all_screens;
+                for x in self.st.screens.iter_mut().filter(|x| all || x.monitor == *m) {
                     x.level = v;
+                    let _ = self.to.light.send(smooth_platform::power::Cmd::Set(x.monitor, v));
                 }
-                let _ = self.to.light.send(smooth_platform::power::Cmd::Set(*m, v));
                 self.dirty |= topic::SOUND;
             }
             Slide::Seek => {

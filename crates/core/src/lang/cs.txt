@@ -42,6 +42,7 @@ Wide tiles = Široké dlaždice
 Small tiles = Malé dlaždice
 Sliders = Posuvníky
 Show percentages = Zobrazit procenta
+One brightness slider for all screens = Jeden posuvník jasu pro všechny obrazovky
 Move up = Posunout nahoru
 Move down = Posunout dolů
 Only addresses that start with https:// work = Fungují pouze adresy začínající na https://

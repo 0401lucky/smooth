@@ -482,6 +482,8 @@ pub struct QuickCfg {
     pub tiles: Vec<Tile>,
     /// Write on the sliders how far they are.
     pub percent: bool,
+    /// The brightness slider sets every screen, and not only the one it is on.
+    pub all_screens: bool,
 }
 
 impl QuickCfg {
@@ -656,7 +658,7 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false }
+        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false }
     }
 }
 impl Default for Home {

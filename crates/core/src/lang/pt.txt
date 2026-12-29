@@ -46,6 +46,7 @@ Wide tiles = Blocos largos
 Small tiles = Blocos pequenos
 Sliders = Controles deslizantes
 Show percentages = Mostrar porcentagens
+One brightness slider for all screens = Um controle de brilho para todas as telas
 Move up = Mover para cima
 Move down = Mover para baixo
 Only addresses that start with https:// work = Só funcionam endereços que começam com https://

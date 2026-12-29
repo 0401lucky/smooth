@@ -43,6 +43,7 @@ Wide tiles = Vignettes larges
 Small tiles = Petites vignettes
 Sliders = Curseurs
 Show percentages = Afficher les pourcentages
+One brightness slider for all screens = Un curseur de luminosité pour tous les écrans
 Move up = Monter
 Move down = Descendre
 Only addresses that start with https:// work = Seules les adresses en https:// fonctionnent

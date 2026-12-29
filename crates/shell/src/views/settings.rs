@@ -547,6 +547,7 @@ fn quick(l: &mut List) {
     }
     l.section(tr("Sliders"));
     l.toggle(tr("Show percentages"), "", st.cfg.quick.percent, |c| c.quick.percent ^= true);
+    l.toggle(tr("One brightness slider for all screens"), "", st.cfg.quick.all_screens, |c| c.quick.all_screens ^= true);
 }
 
 /// `places`: whether there is another one before and after it, if it is shown.

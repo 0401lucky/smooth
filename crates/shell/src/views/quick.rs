@@ -41,7 +41,8 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
-    st.screens.iter().find(|s| s.monitor == ctx.monitor)
+    let all = || st.screens.first().filter(|_| st.cfg.quick.all_screens);
+    st.screens.iter().find(|s| s.monitor == ctx.monitor).or_else(all)
 }
 
 #[test]
@@ -53,6 +54,10 @@ fn brightness_never_controls_a_different_screen() {
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
+    // Unless it is there for all of them.
+    st.screens.pop();
+    st.cfg.quick.all_screens = true;
+    assert_eq!(brightness(&st, ctx).unwrap().level, 0.5);
 }
 
 #[test]

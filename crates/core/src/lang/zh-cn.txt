@@ -45,6 +45,7 @@ Wide tiles = 宽磁贴
 Small tiles = 小磁贴
 Sliders = 滑块
 Show percentages = 显示百分比
+One brightness slider for all screens = 所有屏幕共用一个亮度滑块
 Move up = 上移
 Move down = 下移
 Only addresses that start with https:// work = 仅支持以 https:// 开头的地址

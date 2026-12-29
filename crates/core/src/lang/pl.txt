@@ -41,6 +41,7 @@ Wide tiles = Szerokie kafelki
 Small tiles = Małe kafelki
 Sliders = Suwaki
 Show percentages = Pokaż procenty
+One brightness slider for all screens = Jeden suwak jasności dla wszystkich ekranów
 Move up = Przenieś w górę
 Move down = Przenieś w dół
 Only addresses that start with https:// work = Działają tylko adresy zaczynające się od https://

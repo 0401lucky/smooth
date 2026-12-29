@@ -43,6 +43,7 @@ Wide tiles = Широкие плитки
 Small tiles = Маленькие плитки
 Sliders = Ползунки
 Show percentages = Показывать проценты
+One brightness slider for all screens = Один ползунок яркости для всех экранов
 Move up = Переместить вверх
 Move down = Переместить вниз
 Only addresses that start with https:// work = Поддерживаются только адреса с https://
