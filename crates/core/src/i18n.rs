@@ -385,7 +385,7 @@ macro_rules! languages {
 // English first, then by name. A new language is added here and gets its file in `lang/`.
 languages!(
     "en" "id" "ca" "cs" "da" "de" "et" "es" "fr" "hr" "it" "lv" "lt" "hu" "nl" "nb" "pl" "pt" "ro" "sk" "sl" "sr" "fi" "sv" "vi" "tr"
-    "el" "bg" "kk" "ru" "uk" "hi" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
+    "el" "bg" "kk" "ru" "uk" "ar" "hi" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
 );
 
 pub fn locales() -> &'static [Locale] {
@@ -614,6 +614,23 @@ mod tests {
         assert_eq!(language_code(), "en");
     }
     #[test]
+    fn from_right_to_left() {
+        let _g = alone();
+        let d = crate::date::Date::new(2026, 12, 24);
+        set_language("en");
+        assert_eq!((rtl(), zero(), together("4 × 3".into())), (false, '0', "4 × 3".into()));
+        set_language("ar");
+        assert_eq!((rtl(), zero()), (true, '0'), "which digits they are depends on the country");
+        let f = |n| plural(n, "window", "windows");
+        assert_eq!([0, 1, 2, 3, 10, 11, 99].map(f), ["لا نوافذ", "نافذة واحدة", "نافذتان", "3 نوافذ", "10 نوافذ", "11 نافذة", "99 نافذة"].map(String::from));
+        assert_eq!([100, 102, 103, 111, 1000].map(f), ["100 نافذة", "102 نافذة", "103 نوافذ", "111 نافذة", "1000 نافذة"].map(String::from));
+        assert_eq!((long_date(d), month_year(d)), ("الخميس، 24 ديسمبر".into(), "ديسمبر 2026".into()));
+        assert_eq!(crate::date::clock(13 * 60 + 5, false), "1:05 م");
+        assert_eq!(comma(), "، ");
+        assert_eq!(together("4 × 3".into()), "\u{200e}4 × 3\u{200e}\u{200f}");
+        set_language("en");
+    }
+    #[test]
     fn the_system_language_and_the_choice() {
         assert_eq!(["ru-RU", "pl", "PL_pl", "en-US", "plt-MG", ""].map(detect), ["ru", "pl", "pl", "en", "en", "en"]);
         assert_eq!([resolve("auto", "pl"), resolve("ru", "pl"), resolve("klingon", "pl"), resolve("klingon", "klingon"), resolve("en", "pl")], ["pl", "ru", "pl", "en", "en"]);
@@ -659,6 +676,8 @@ mod tests {
             ("sk-SK", "sk"),
             ("id-ID", "id"),
             ("ca-ES", "ca"),
+            ("ar-SA", "ar"),
+            ("ar-EG", "ar"),
             ("sw-KE", "en"),
         ];
         for (name, code) in some {
