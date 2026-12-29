@@ -449,6 +449,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-date" => What::Menu(Menu::Date),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-drive" => What::Menu(Menu::Drive),
+        "menu-adapter" => What::Menu(Menu::Adapter),
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-desktops" => What::Menu(Menu::Desktops),
         "menu-program" => What::Menu(Menu::Program(st.top.get(1)?.clone())),
@@ -1023,8 +1024,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)],
         down: 1.4e6,
         up: 9.2e4,
+        adapter: String::new(),
         gpus: vec![gpu("Example Graphics 9000 XT", 0.34, 6 * GB + GB / 5, 24 * GB, Some(52.0)), gpu("Example UHD Graphics", 0.03, GB / 2, 16 * GB, None)],
     };
+    st.adapters = [("1", "Ethernet"), ("2", "VPN"), ("3", "Wi-Fi")].map(|(id, name)| os::stats::Adapter { id: id.into(), name: name.into() }).into();
     st.gpu = (0..60).map(|i| 0.22 + 0.12 * (i as f32 * 0.21).sin()).collect();
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();

@@ -501,6 +501,10 @@ pub struct Bar {
     pub disk: DiskShows,
     /// Which drive the disk island is about, by its letter. Empty is the first one, `all` all of them together.
     pub drive: String,
+    /// The id of the network adapter to measure. Empty is the one that leads to the internet.
+    pub adapter: String,
+    /// Speeds as those who sell connections tell them, in bits.
+    pub bits: bool,
     pub desktops: Desks,
     pub scrolling: Scrolling,
     pub gpu: GpuShows,
@@ -1084,6 +1088,8 @@ impl Default for Bar {
             meters: Meters::Full,
             disk: DiskShows::Free,
             drive: String::new(),
+            adapter: String::new(),
+            bits: false,
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
             gpu: GpuShows::Load,

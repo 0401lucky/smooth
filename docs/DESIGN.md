@@ -449,6 +449,10 @@ reading takes less than a millisecond either way. `core/gpu.rs` adds up the prog
 several cards the busiest one is shown, and it stays until another has clearly more to do. The temperature comes from the driver through Windows
 (`D3DKMT_ADAPTER_PERFDATA`), where it tells one, and is asked for only of the card that is shown: a card that sleeps in a laptop would wake up for it.
 
+The traffic is that of one adapter, the one that leads to the internet or the one that was chosen: what goes through a VPN goes through the real one too
+and would count twice. Neither an adapter nor a drive that was chosen is forgotten while it is away. The disk island shows the first drive in the meantime,
+the network island nothing, as the numbers of another connection would only mislead.
+
 The list of programs in a panel comes from one answer of Windows about all processes, also those that nobody may open, such as the virus scanner.
 `core/stats.rs` counts each to the app it works for, going from parent to parent. A window of its own makes it an app, and so does being started by the
 desktop, by a service or by Smooth. The number of a process that ended is given to a new one, so a parent has to be older than its child.

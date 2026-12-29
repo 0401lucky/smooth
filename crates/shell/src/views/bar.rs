@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Bar, Count, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -163,7 +163,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                     DiskShows::Activity => tr("{} active").replace("{}", &percent(d.busy)),
                 }
         }),
-        Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
+        Island::Network => format!("{} {}, {} {}", tr("Download"), speed(&st.cfg.bar, s.down), tr("Upload"), speed(&st.cfg.bar, s.up)),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))).collect();
             all.join(", ")
@@ -242,8 +242,23 @@ pub fn limit(ai: &Ai, used: f32) -> String {
     let words = if ai.count == Count::Left { tr("{} left") } else { tr("{} used") };
     words.replace("{}", &percent(ai.shown(used / 100.0)))
 }
-pub fn speed(v: f64) -> String {
-    format!("{}{}", bytes(v as u64), tr("/s"))
+/// Bytes in a second, told in bits if that is what is wanted.
+pub fn speed(bar: &Bar, v: f64) -> String {
+    if !bar.bits {
+        return format!("{}{}", bytes(v as u64), tr("/s"));
+    }
+    // Not in steps of 1024: that is how connections are sold and Windows tells their speed.
+    let (v, unit) = match v * 8.0 {
+        v if v >= 1e9 => (v / 1e9, tr("Gbps")),
+        v if v >= 1e6 => (v / 1e6, tr("Mbps")),
+        v => (v / 1e3, tr("Kbps")),
+    };
+    let v = if v >= 100.0 || unit == tr("Kbps") { format!("{v:.0}") } else { tenths(v) };
+    format!("{v} {unit}")
+}
+/// One that is as wide as they usually get, so that the island does not change its size all the time.
+fn wide_speed(bar: &Bar) -> String {
+    speed(bar, if bar.bits { 11.1e6 } else { 93.1e6 })
 }
 
 /// Stands for the graphics card, for which the font has no sign.
@@ -666,8 +681,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         // One above the other, and the one that comes in at the bottom.
         Island::Network if form != Meters::Full => {
-            let lines = [('↑', st.stats.up, -14.5), ('↓', st.stats.down, 0.5)].map(|(way, v, y)| (way.to_string(), speed(v), y));
-            let w = lines.iter().map(|l| f.wide(&l.1, 11.5, 400)).fold(f.wide("88.8 MB/s", 11.5, 400), f32::max).ceil() + 1.0;
+            let lines = [('↑', st.stats.up, -14.5), ('↓', st.stats.down, 0.5)].map(|(way, v, y)| (way.to_string(), speed(&st.cfg.bar, v), y));
+            let w = lines.iter().map(|l| f.wide(&l.1, 11.5, 400)).fold(f.wide(&wide_speed(&st.cfg.bar), 11.5, 400), f32::max).ceil() + 1.0;
             f.add(13.0 + w, |ui, r| {
                 for (way, v, y) in &lines {
                     let l = rect(r.x, r.cy() + y, r.w, 14.0);
@@ -680,7 +695,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
                 f.text(&glyph.to_string(), 13.0, 600, c.accent);
                 f.gap(4.0);
-                f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
+                f.sized(&speed(&st.cfg.bar, v), &wide_speed(&st.cfg.bar), 12.5, 400, c.text);
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
             }
         }
@@ -1412,6 +1427,18 @@ mod tests {
         assert_eq!(says(""), ["A: 4 GB free", "A: 50% active"]);
         assert_eq!(says("D"), ["D: 60 GB free", "D: 25% active"]);
         assert_eq!(says("all"), ["64 GB free", "50% active"]);
+    }
+
+    #[test]
+    fn a_connection_in_bits_is_what_it_was_sold_as() {
+        use smooth_core::config::Bar;
+        let says = |bits| {
+            let bar = Bar { bits, ..Default::default() };
+            [0.0, 9e4, 1.4e6, 125e6 / 8.0, 312.5e6].map(|v| super::speed(&bar, v))
+        };
+        assert_eq!(says(false), ["0 KB/s", "88 KB/s", "1.3 MB/s", "14.9 MB/s", "298 MB/s"]);
+        assert_eq!(says(true), ["0 Kbps", "720 Kbps", "11.2 Mbps", "125 Mbps", "2.5 Gbps"]);
+        assert_eq!([false, true].map(|bits| super::wide_speed(&Bar { bits, ..Default::default() })), ["88.8 MB/s", "88.8 Mbps"]);
     }
 
     #[test]

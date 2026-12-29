@@ -882,6 +882,7 @@ impl App {
                 let ask = stats::Ask {
                     disks: disks || disk,
                     disk_activity: disks || disk && self.st.cfg.bar.disk == DiskShows::Activity,
+                    adapter: self.st.cfg.bar.adapter.clone(),
                     gpu: card || gpu,
                     celsius: card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
                     top: match widget {
@@ -2791,8 +2792,10 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.show_focus(None);
-        if what == What::Menu(Menu::Power) {
-            self.st.can_hibernate = util::session::can_hibernate();
+        match what {
+            What::Menu(Menu::Power) => self.st.can_hibernate = util::session::can_hibernate(),
+            What::Menu(Menu::Adapter) => self.st.adapters = stats::adapters(),
+            _ => {}
         }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
@@ -3361,6 +3364,10 @@ impl App {
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
+        }
+        if was.bar.adapter != now.bar.adapter {
+            self.st.traffic.clear();
+            self.later(Tick::Stats, 0);
         }
         let shows = |c: &Config, i| c.bar.zone(i).map(|_| (c.bar.disk, c.bar.gpu));
         if [Island::Disk, Island::Gpu].into_iter().any(|i| shows(&now, i).is_some() && shows(&now, i) != shows(&was, i)) {

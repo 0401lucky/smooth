@@ -263,6 +263,14 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.push(line(Bar::ALL_DRIVES.into(), tr("All together"), all));
             v
         }
+        Menu::Adapter => {
+            let now = &st.cfg.bar.adapter;
+            let line = |id: &str, label: &str| {
+                let to = id.to_string();
+                i(if now == id { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.bar.adapter = to.clone())))
+            };
+            std::iter::once(line("", tr("Automatic"))).chain(st.adapters.iter().map(|a| line(&a.id, &a.name))).collect()
+        }
         Menu::Power => {
             let mut v = vec![i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)), i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep))];
             if st.can_hibernate {

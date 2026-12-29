@@ -561,6 +561,20 @@ fn islands(l: &mut List) {
                 l.select(tr("Drive"), "", &name, widest, Menu::Drive);
             }
         }
+        if i == Island::Network && now.is_some() {
+            // Its name is known from the menu, and before that from measuring it.
+            let id = &cfg.bar.adapter;
+            let name = match st.adapters.iter().find(|a| a.id == *id) {
+                _ if id.is_empty() => tr("Automatic"),
+                Some(a) => &a.name,
+                None if st.stats.adapter.is_empty() => tr("Not connected"),
+                None => &st.stats.adapter,
+            };
+            let w = l.ui.p.measure(name, 13.0, 600);
+            l.select(tr("Network adapter"), "", name, w, Menu::Adapter);
+            let bytes = format!("{}{}", tr("MB"), tr("/s"));
+            l.pick(tr("Speeds"), "", picks!(cfg.bar.bits, bar.bits; bytes.as_str() => false, tr("Mbps") => true));
+        }
         if i == Island::Gpu && now.is_some() {
             l.warn = cfg.bar.gpu == GpuShows::Temperature && st.stats.gpus.first().is_some_and(|g| g.celsius.is_none());
             let sub = if l.warn { tr("This card does not tell its temperature") } else { "" };

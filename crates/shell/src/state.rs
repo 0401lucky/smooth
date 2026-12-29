@@ -103,6 +103,8 @@ pub enum Menu {
     Engine,
     /// The drives the disk island can be about.
     Drive,
+    /// The network adapters to measure.
+    Adapter,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -649,6 +651,8 @@ pub struct State {
     /// The load of the graphics card that is shown.
     pub gpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
+    /// Those to choose from, as they were when somebody last wanted to.
+    pub adapters: Vec<os::stats::Adapter>,
     pub top: Vec<os::stats::Process>,
 
     pub notes: Vec<os::notify::Note>,
@@ -852,6 +856,7 @@ impl State {
             cpu: Default::default(),
             gpu: Default::default(),
             traffic: Default::default(),
+            adapters: vec![],
             top: vec![],
             notes: vec![],
             notes_denied: false,

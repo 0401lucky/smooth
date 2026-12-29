@@ -2,7 +2,7 @@
 use crate::counters::Counters;
 use crate::gpu::Cards;
 pub use crate::gpu::Gpu;
-use crate::util::process_path;
+use crate::util::{process_path, text};
 use smooth_core::flow::{Count, Flow};
 use smooth_core::stats::{entries, Entry, Sample};
 pub use smooth_core::stats::{By, Instance, Process};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusNotPresent;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Ioctl::*;
 use windows::Win32::System::SystemInformation::*;
@@ -46,6 +47,8 @@ pub struct Stats {
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
+    /// The name of the network adapter that was asked for, if it is there.
+    pub adapter: String,
     /// The one that stands for all comes first.
     pub gpus: Vec<Gpu>,
 }
@@ -54,6 +57,8 @@ pub struct Stats {
 pub struct Ask {
     pub disks: bool,
     pub disk_activity: bool,
+    /// Which network adapter; empty for the one that leads to the internet.
+    pub adapter: String,
     pub gpu: bool,
     pub celsius: bool,
     /// The programs that take the most of something, and which processes have a window.
@@ -125,7 +130,7 @@ impl Sampler {
         unsafe {
             let _ = GlobalMemoryStatusEx(&mut m);
         }
-        let traffic = traffic();
+        let (traffic, adapter) = traffic(&ask.adapter);
         let now = Instant::now();
         let secs = self.net_at.replace(now).map_or(0.0, |at| (now - at).as_secs_f64());
         let (down, up) = self.net.speed(traffic, secs);
@@ -140,7 +145,7 @@ impl Sampler {
         }
         let gpus = if ask.gpu { self.cards.get_or_insert_default().sample(ask.celsius) } else { vec![] };
         let uptime = unsafe { GetTickCount64() } as i64 / 1000;
-        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, gpus }
+        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, adapter, gpus }
     }
     /// Nobody looks any more: let go of what is held open.
     pub fn rest(&mut self) {
@@ -243,16 +248,50 @@ fn end_one(i: &Instance) -> bool {
     }
 }
 
-fn traffic() -> Option<Count> {
+/// What one adapter has counted, and its name if it was asked for. All together would count twice: what goes through a
+/// virtual one goes through a real one too.
+fn traffic(adapter: &str) -> (Option<Count>, String) {
+    let mut row = MIB_IF_ROW2::default();
     unsafe {
-        // Only the interface that leads to the internet; virtual ones would count twice.
-        let mut i = 0u32;
-        if GetBestInterface(u32::from_le_bytes([1, 1, 1, 1]), &mut i) != 0 {
-            return None;
+        let known = if adapter.is_empty() {
+            GetBestInterface(u32::from_le_bytes([1, 1, 1, 1]), &mut row.InterfaceIndex) == 0
+        } else {
+            u128::from_str_radix(&adapter.replace('-', ""), 16).is_ok_and(|id| ConvertInterfaceGuidToLuid(&GUID::from_u128(id), &mut row.InterfaceLuid).is_ok())
+        };
+        if !known || GetIfEntry2(&mut row).is_err() || row.OperStatus == IfOperStatusNotPresent {
+            return Default::default();
         }
-        let mut row = MIB_IF_ROW2 { InterfaceIndex: i, ..Default::default() };
-        GetIfEntry2(&mut row).is_ok().then_some(Count { adapter: i, down: row.InOctets, up: row.OutOctets })
     }
+    let name = if adapter.is_empty() { String::new() } else { text(&row.Alias) };
+    (Some(Count { adapter: row.InterfaceIndex, down: row.InOctets, up: row.OutOctets }), name)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Adapter {
+    pub id: String,
+    pub name: String,
+}
+/// The network adapters there are to choose from, by name.
+pub fn adapters() -> Vec<Adapter> {
+    let mut table = std::ptr::null_mut();
+    let mut all = vec![];
+    unsafe {
+        if GetIfTable2(&mut table).is_err() || table.is_null() {
+            return all;
+        }
+        for row in std::slice::from_raw_parts((&raw const (*table).Table).cast::<MIB_IF_ROW2>(), (*table).NumEntries as usize) {
+            let name = text(&row.Alias);
+            // Filters repeat what the adapter below them counts. Windows marks the names of those it hides with a star.
+            let filter = row.InterfaceAndOperStatusFlags._bitfield & 2 != 0;
+            let real = !matches!(row.Type, IF_TYPE_SOFTWARE_LOOPBACK | IF_TYPE_TUNNEL) && row.OperStatus != IfOperStatusNotPresent;
+            if real && !filter && !name.is_empty() && !name.contains('*') {
+                all.push(Adapter { id: format!("{:?}", row.InterfaceGuid), name });
+            }
+        }
+        FreeMibTable(table.cast());
+    }
+    all.sort_by_key(|a| a.name.to_lowercase());
+    all
 }
 
 /// The part of the time between two readings of (idle time, clock) that was not idle.
@@ -314,6 +353,16 @@ mod tests {
         assert_eq!(busy((10, 100), (10, 100)), 0.0);
         // After a drive was taken out and another has its number.
         assert_eq!(busy((500, 900), (1, 2)), 0.0);
+    }
+    #[test]
+    fn every_adapter_to_choose_can_be_measured() {
+        for a in adapters() {
+            let (count, name) = traffic(&a.id);
+            assert!(count.is_some() && name == a.name, "{}", a.id);
+        }
+        for gone in ["no adapter", "00000000-0000-0000-0000-000000000001"] {
+            assert_eq!(traffic(gone), (None, String::new()), "never another one instead");
+        }
     }
     #[test]
     fn this_process_is_found_with_what_it_uses() {
