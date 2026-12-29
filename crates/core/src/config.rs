@@ -739,6 +739,8 @@ pub struct Alerts {
     /// Where, while the bar is on every screen.
     pub screen: TellOn,
     pub codes: bool,
+    /// Also over a video or a game.
+    pub over_full: bool,
     pub seconds: u32,
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
@@ -913,7 +915,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, quiet_shared: true, in_pill: true, screen: TellOn::All, codes: true, seconds: 6, agents: Agents::Off, shots: true, downloads: false, muted: vec![] }
+        Self { do_not_disturb: false, quiet_shared: true, in_pill: true, screen: TellOn::All, codes: true, over_full: false, seconds: 6, agents: Agents::Off, shots: true, downloads: false, muted: vec![] }
     }
 }
 impl Default for Games {

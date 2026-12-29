@@ -2263,7 +2263,8 @@ impl App {
             }
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume and the brightness are.
+    /// Has the pill something to say that is worth coming out for? Over a video only the volume and the brightness are,
+    /// unless notifications are wanted there too.
     fn news(&self, monitor: isize, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
@@ -2274,7 +2275,7 @@ impl App {
         let typing = st.keyboard_until.is_some_and(|t| t > now);
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
         let told = st.tells(monitor) && (code || st.toast.as_ref().is_some_and(|t| t.until > now));
-        level || !full && (shot || song || typing || told)
+        level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
