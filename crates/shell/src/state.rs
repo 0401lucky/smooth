@@ -469,6 +469,8 @@ pub struct State {
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
+    /// The file of the picture of the account.
+    pub user_picture: Option<String>,
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
@@ -640,6 +642,7 @@ impl State {
             accent,
             now,
             user: String::new(),
+            user_picture: None,
             apps: vec![],
             wins: vec![],
             owner: Default::default(),

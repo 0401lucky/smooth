@@ -177,6 +177,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "start-large" => {
             (st.cfg.search.start_size, st.cfg.search.pinned) = (StartSize::Large, false);
+            // The one Windows shows for somebody without a picture.
+            st.user_picture = Some(r"C:\ProgramData\Microsoft\User Account Pictures\user-192.png".into());
             What::Start
         }
         "start-list" => {
