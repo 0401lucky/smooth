@@ -139,7 +139,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let mut v = vec![];
     let comma = smooth_platform::util::decimal_comma();
-    if let Some(x) = calc::eval(q, comma, smooth_platform::util::thousand_points()) {
+    // `2027-02-01 - 2026-12-24` would also be a calculation.
+    let days = quickadd::sum(q, smooth_core::date::Date::of(st.now));
+    if let Some(sum) = days {
+        let (title, sub, copy) = match sum {
+            quickadd::Sum::Day(d) => (smooth_core::i18n::capital(&smooth_core::i18n::long_date(d)), d.key(), d.key()),
+            quickadd::Sum::Days(n) => (smooth_core::i18n::plural(n, "day", "days"), q.to_string(), n.to_string()),
+        };
+        v.push(hit(&title, &sub, IconRef::Glyph(g::CALENDAR), tr("Result"), Act::Copy(copy), 1000));
+    } else if let Some(x) = calc::eval(q, comma, smooth_platform::util::thousand_points()) {
         let s = calc::show(x, comma);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
     }
