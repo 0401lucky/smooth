@@ -748,7 +748,6 @@ You decide that in the settings, under Privacy = Włączysz to w ustawieniach, w
 Needs “Remember what I copy”, under Privacy = Wymaga „Zapamiętuj, co kopiuję” w Prywatności
 Screenshots = Zrzuty ekranu
 They wait in the pill for a moment, to be dragged where you need them = Czekają chwilę w pigułce, by przeciągnąć je, gdzie trzeba
-Downloads = Pobrane pliki
 A file waits in the pill once it is complete, to be opened or dragged away = Gotowy plik czeka w pigułce, by go otworzyć lub przeciągnąć
 Downloaded = Pobrano
 KB = KB

@@ -756,7 +756,6 @@ You decide that in the settings, under Privacy = Lo decides en la configuración
 Needs “Remember what I copy”, under Privacy = Requiere «Recordar lo que copio», en Privacidad
 Screenshots = Capturas de pantalla
 They wait in the pill for a moment, to be dragged where you need them = Esperan un momento en la píldora, para arrastrarlas donde las necesites
-Downloads = Descargas
 A file waits in the pill once it is complete, to be opened or dragged away = El archivo terminado espera en la píldora para abrirlo o arrastrarlo
 Downloaded = Descargado
 KB = KB
