@@ -398,6 +398,21 @@ fn copy(st: &mut State) {
     }
 }
 
+/// Body spots are local to a scroller; report only the part that is clickable inside
+/// the viewport, in the same coordinates as the rest of the view.
+fn body_spots(out: &mut Out, spots: Vec<Spot>, viewport: Rect, scroll: f32) {
+    for mut spot in spots {
+        let x = (spot.r.x + viewport.x).max(viewport.x);
+        let y = (spot.r.y + viewport.y - scroll).max(viewport.y);
+        let right = (spot.r.right() + viewport.x).min(viewport.right());
+        let bottom = (spot.r.bottom() + viewport.y - scroll).min(viewport.bottom());
+        if right > x && bottom > y {
+            spot.r = rect(x, y, right - x, bottom - y);
+            out.spots.push(spot);
+        }
+    }
+}
+
 /// The parts of views, each in a file of its own and without the glass, for putting them together elsewhere.
 /// `layers.json` says where everything goes. A view can have a value: `pill-volume:0.4`, `search:timer 10`.
 fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::HashMap<String, Option<Rc<Bitmap>>>, dir: &std::path::Path, names: &[&String], scale: f32) -> Result<()> {
@@ -461,12 +476,20 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| {
+                            let mut ui = Ui::new(p, &st, ctx);
+                            views::body(&mut ui, &what);
+                            body_spots(&mut out, ui.out.spots, a, 0.0);
+                        });
                         p.unclip();
                     }
                     if let Some((a, h)) = out.day {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx)));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| {
+                            let mut ui = Ui::new(p, &st, ctx);
+                            views::day(&mut ui);
+                            body_spots(&mut out, ui.out.spots, a, 0.0);
+                        });
                         p.unclip();
                     }
                 })?;
@@ -559,7 +582,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
+            let scroll = scroll.max(0.0).min((h - r.h).max(0.0));
+            p.inner(rect(r.x, r.y - scroll, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -569,12 +593,17 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 if let Some(c) = o.caret {
                     p.fill(c, 0.8, st.pal.accent);
                 }
+                body_spots(&mut out, o.spots, r, scroll);
             });
             p.unclip();
         }
         if let Some((r, h)) = out.day {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
+            p.inner(rect(r.x, r.y, r.w, h), |p| {
+                let mut ui = Ui::new(p, st, ctx);
+                views::day(&mut ui);
+                body_spots(&mut out, ui.out.spots, r, 0.0);
+            });
             p.unclip();
         }
     });
@@ -843,4 +872,43 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.towns = vec![];
     st
+}
+
+#[cfg(test)]
+mod scroller_tests {
+    use super::*;
+
+    #[test]
+    fn apps_overflow_draws_and_exposes_clickable_visible_cells_when_scrolled() {
+        // A real render, using the same view/actions as the live scroller. Force
+        // more than one page of tiles without depending on the runner's screen.
+        let mut st = demo(false, None, None);
+        for i in 0..20 {
+            let id = format!("Fixture{i:02}");
+            st.apps.push(os::apps::App { id: id.clone(), name: id.clone(), ..Default::default() });
+            st.tasks.push(Task { id, windows: vec![], pinned: true });
+        }
+        let gfx = crate::ui::tests::Easel::new();
+        // Less than two rows fit, so the last cell must appear only after scrolling.
+        let ctx = Ctx { monitor: 1, apps: 5, w: 640.0, h: 260.0 };
+        let what = What::Widget(Island::Apps);
+        let draw = |scroll| {
+            gfx.draw(&st, ctx, (444.0, 170.0), |ui| {
+                ui.out = view(ui.p, &st, ctx, &what, rect(0.0, 0.0, 444.0, 170.0), scroll);
+            })
+        };
+        let at_start = draw(0.0);
+        let click = |out: &Out, id: &str| out.spots.iter().any(|s| matches!(&s.act, Act::App(app) if app == id) && matches!(&s.alt, Act::Open(What::Menu(Menu::App(app))) if app == id));
+        assert!(click(&at_start, "Notes") && click(&at_start, "MSEdge"));
+        assert!(!click(&at_start, "Fixture19"));
+        let at_end = draw(10_000.0);
+        assert!(!click(&at_end, "Notes"));
+        assert!(click(&at_end, "Fixture19"));
+        for out in [at_start, at_end] {
+            let viewport = out.body.unwrap().0;
+            for s in out.spots {
+                assert!(s.r.x >= viewport.x && s.r.right() <= viewport.right() && s.r.y >= viewport.y && s.r.bottom() <= viewport.bottom());
+            }
+        }
+    }
 }

@@ -5,12 +5,19 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Text;
 using System.Windows.Automation;
 
 internal static class NativeSettings {
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool IsChild(IntPtr parent,IntPtr child);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,StringBuilder name,int count);
+    [DllImport("user32",EntryPoint="SendMessageTimeoutW")] static extern IntPtr Send(IntPtr h,uint msg,UIntPtr w,IntPtr l,
+                                                                          uint flags,uint ms,out UIntPtr value);
+    [DllImport("user32",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)] static extern IntPtr ReadText(IntPtr h,uint msg,UIntPtr w,
+                                                                          StringBuilder text,uint flags,uint ms,out UIntPtr value);
     static uint owner;
     static void Need(bool yes,string what) { if(!yes) throw new InvalidOperationException(what); }
     static T Until<T>(Func<T> find,string what) where T:class {
@@ -47,6 +54,35 @@ internal static class NativeSettings {
     static void State(string name,ToggleState expected) {
         Until(()=>Pattern<TogglePattern>(name,TogglePattern.Pattern).Current.ToggleState==expected ? "ok" : null,name+" "+expected);
     }
+    static void TypeFileName(AutomationElement win,AutomationElement input,string path) {
+        var h=new IntPtr(input.Current.NativeWindowHandle);
+        var dialog=new IntPtr(win.Current.NativeWindowHandle);
+        uint pid;GetWindowThreadProcessId(h,out pid);
+        var cls=new StringBuilder(60);
+        Need(pid==owner && IsChild(dialog,h) && GetClassName(h,cls,cls.Capacity)>0 && cls.ToString()=="Edit",
+             "Refusing input outside the owned native filename Edit");
+        Need(path.Length>0 && path.Length<255 && Path.IsPathRooted(path),"Expected bounded absolute fixture path");
+        // ValuePattern.SetValue alone can leave the common dialog's filename model at
+        // its suggested name. Type into this verified native Edit only. No global
+        // keyboard, foreground manipulation, clipboard, or shell message to another app.
+        input.SetFocus();
+        UIntPtr result;
+        Need(Send(h,0xb1,UIntPtr.Zero,new IntPtr(-1),2,1000,out result)!=IntPtr.Zero,"Cannot select filename"); // EM_SETSEL
+        foreach(char c in path) {
+            Need(c>=32 && c!=127,"Control characters not allowed");
+            Need(Send(h,0x102,new UIntPtr(c),new IntPtr(1),2,1000,out result)!=IntPtr.Zero,"Typing timed out"); // WM_CHAR
+        }
+        // Verify both native text and the accessibility value before ever clicking Save.
+        Func<string> selected=()=>{
+            var native=new StringBuilder(512);
+            Need(ReadText(h,0xd,new UIntPtr((uint)native.Capacity),native,2,1000,out result)!=IntPtr.Zero,"Filename readback failed"); // WM_GETTEXT
+            var typed=((ValuePattern)input.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+            return String.Equals(typed,path,StringComparison.OrdinalIgnoreCase) && String.Equals(native.ToString(),path,StringComparison.OrdinalIgnoreCase) ? "selected" : null;
+        };
+        Until(selected,"filename model did not contain the expected synthetic absolute path");
+        Thread.Sleep(250);Need(selected()!=null,"Filename was replaced by an autocomplete or default");
+        Console.WriteLine("Verified owned native filename edit and UIA selection for "+Path.GetFileName(path));
+    }
     static void FileDialog(string path,bool save) {
         var win=Until(()=>Element("#32770",x=>x),"Smooth-owned file dialog");
         // Native Windows IFileDialog: target the file-name edit, not its address/search bar.
@@ -59,7 +95,7 @@ internal static class NativeSettings {
                    (parent!=null && parent.Current.AutomationId=="FileNameControlHost")) return e;
             } return null;
         },"file-name edit");
-        ((ValuePattern)input.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+        TypeFileName(win,input,path);
         var ok=Until(()=>win.FindFirst(TreeScope.Descendants,new AndCondition(
             new PropertyCondition(AutomationElement.AutomationIdProperty,"1"),
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button))),"file dialog decision button");
@@ -102,7 +138,14 @@ internal static class NativeSettings {
         Search("Settings in a file");
         Pattern<InvokePattern>("Save\u2026, Settings in a file",InvokePattern.Pattern).Invoke();
         FileDialog(saved,true);
-        var exported=Until(()=>File.Exists(saved)?File.ReadAllText(saved):null,"export completed");
+        string exported;
+        try { exported=Until(()=>File.Exists(saved)?File.ReadAllText(saved):null,"export completed"); }
+        catch(TimeoutException) {
+            // Inspect only three fixed synthetic candidates; no directory listing or private file contents.
+            Console.Error.WriteLine("No requested export: duplicateExtension={0}, unchangedDefaultInFixture={1}, modifiedConfig={2}",
+                File.Exists(saved+".toml"),File.Exists(Path.Combine(fixture,"Smooth.toml")),File.ReadAllText(cfg)!=off);
+            throw;
+        }
         Need(exported.Contains("[quick]") && exported.Contains("percent = false"),
              "Export did not contain the synthetic live settings");
         File.WriteAllText(imported,exported.Replace("percent = false","percent = true"));

@@ -40,7 +40,7 @@ def run():
         subprocess.run([str(fw/'csc.exe'), '/nologo', '/warnaserror+', '/platform:x64', '/out:'+str(harness),
                         *['/reference:'+str(fw/'WPF'/(s+'.dll')) for s in ('UIAutomationClient','UIAutomationTypes','WindowsBase')],
                         str(Path(__file__).with_name('native_settings.cs'))], check=True, timeout=30)
-        proc = subprocess.Popen([exe,'--try'], env=env)
+        proc = subprocess.Popen([exe,'--try'], env=env, cwd=root)
         try:
             until(lambda: any(d.owner(h) == proc.pid for h in d.windows('SmoothShellHost',str(home))), 18, 'own trial host')
             subprocess.run([exe], env=env, check=True, timeout=12)  # Normal second launch opens Settings.
