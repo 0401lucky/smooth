@@ -129,6 +129,13 @@ claude = false
 claude_code = false
 '@)
     [IO.File]::WriteAllText($todo, '[{"text":"Upgrade fixture only","done":false,"day":{"y":2026,"m":1,"d":1}}]')
+    # For v0.6.3+ exercise the installed app in Simplified Chinese (as on the user's
+    # desktop), and the portable copy in English. Older published controls stay testable.
+    $chinese = $Installed -and ([version]$fixture.old -ge [version]'0.6.3')
+    $labels = if ($chinese) { $fixture.zh } else { $fixture.en }
+    if ($chinese) {
+        [IO.File]::WriteAllText($cfg, ([IO.File]::ReadAllText($cfg)).Replace('language = "en"', 'language = "zh-CN"'))
+    }
     $stateHash=(Get-FileHash $cfg).Hash
     $exe = if ($Installed) { "$env:LOCALAPPDATA\Programs\Smooth\smooth.exe" } else { $portable }
     try {
@@ -152,12 +159,11 @@ claude_code = false
         # restricted to its own HWNDs; never search desktop titles or other apps.
         $show = Start-Process -FilePath $exe -PassThru
         if (!$show.WaitForExit(12000) -or $show.ExitCode -ne 0) { throw 'Settings did not open' }
-        Click-Button $before.Id @('About')
-        Click-Button $before.Id @('Look for a new one','Look again')
+        Click-Button $before.Id @($labels.about)
+        Click-Button $before.Id @($labels.check)
         # Require both old & new displayed in the accessible label, not just a newer flag.
-        $detail="See what is new, Version $($fixture.old), Smooth $($fixture.new) is here"
-        Click-Button $before.Id @($detail) 45
-        Click-Button $before.Id @('Update now')
+        Click-Button $before.Id @($labels.detail) 45
+        Click-Button $before.Id @($labels.install)
         if (!$before.WaitForExit(65000) -or $before.ExitCode -ne 0) { throw 'Old binary did not complete the GUI update' }
         $memory=Join-Path $env:SMOOTH_HOME 'update-0401lucky-smooth.json'
         $after=Wait-For {
@@ -182,7 +188,7 @@ claude_code = false
             (Get-FileHash $portable).Hash -ne $fixture.old_sha)) {
             throw 'Installed app registry did not advance or the original download was overwritten'
         }
-        Write-Host "$mode $($fixture.old) -> $($fixture.new): actual About/Update now, public bytes, fresh process at original path, synthetic settings retained"
+        Write-Host "$mode $($fixture.old) -> $($fixture.new): actual $($labels.about)/$($labels.install), public bytes, fresh process at original path, synthetic settings retained"
     } finally {
         # Close only the Smooth instance with our private home and executable.
         if ((Test-Path -LiteralPath $exe) -and (Host-Process $exe)) {

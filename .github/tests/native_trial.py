@@ -14,6 +14,7 @@ import ctypes as C
 from ctypes import wintypes as W
 import os
 from pathlib import Path
+from typing import NamedTuple
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,13 @@ def winapi(dll, name, result, *args):
     return fn
 
 
+class BarLook(NamedTuple):
+    layered: bool
+    attrs: tuple | None  # effective (flags, alpha if active, colour key if active)
+    mark: int
+    keymark: int
+
+
 class Desktop:
     def __init__(self):
         dll = C.WinDLL('user32', use_last_error=True)
@@ -33,6 +41,29 @@ class Desktop:
         self.visible = winapi(dll, 'IsWindowVisible', W.BOOL, W.HWND)
         self.thread = winapi(dll, 'GetWindowThreadProcessId', W.DWORD, W.HWND, C.POINTER(W.DWORD))
         self.params = winapi(dll, 'SystemParametersInfoW', W.BOOL, W.UINT, W.UINT, C.c_void_p, W.UINT)
+
+        self.exstyle = winapi(dll, 'GetWindowLongW', W.LONG, W.HWND, C.c_int)
+        self.prop = winapi(dll, 'GetPropW', W.HANDLE, W.HWND, W.LPCWSTR)
+        self.layer = winapi(dll, 'GetLayeredWindowAttributes', W.BOOL, W.HWND, C.POINTER(W.DWORD),
+                            C.POINTER(C.c_ubyte), C.POINTER(W.DWORD))
+
+    def bar_look(self, hwnd):
+        key, alpha, flags = W.DWORD(), C.c_ubyte(), W.DWORD()
+        layered = bool(self.exstyle(hwnd, -20) & 0x80000)  # GWL_EXSTYLE, WS_EX_LAYERED
+        attrs = None
+        if layered and self.layer(hwnd, C.byref(key), C.byref(alpha), C.byref(flags)):
+            attrs = (flags.value, alpha.value if flags.value & 2 else None, key.value if flags.value & 1 else None)
+        return BarLook(layered, attrs, self.prop(hwnd, 'Smooth.Clear') or 0, self.prop(hwnd, 'Smooth.Clear.ColorKey') or 0)
+
+    def taken_transparent(self, hwnd, before):
+        # This fork's v0.6.4 contract on the hosted Server (not the frozen 0.6.2/0.6.3 SW_HIDE contract):
+        # the original Explorer window remains visible but fully transparent, its *own* optical state saved for recovery.
+        now = self.bar_look(hwnd)
+        oldflags, oldalpha, oldkey = before.attrs or (0, None, None)
+        return (not before.mark and not before.keymark and bool(self.visible(hwnd)) and now.layered
+                and now.attrs == (2, 0, None) and (now.mark & 255) == (2 if before.layered else 1)
+                and ((now.mark >> 8) & 3) == oldflags and (oldalpha is None or ((now.mark >> 16) & 255) == oldalpha)
+                and now.keymark == (oldkey + 1 if oldkey is not None else 0))
 
     def windows(self, cls, title=None):
         after = None
@@ -109,11 +140,12 @@ def check_trial(exe, home):
     initial = desk.taskbar()
     if not any(visible for _, _, visible in initial[0]):
         raise RuntimeError('A visible Explorer taskbar on a disposable interactive desktop is required')
+    looks = {h: desk.bar_look(h) for h, _, _ in initial[0]}
     env = dict(os.environ, SMOOTH_HOME=str(home), SMOOTH_TEST='1', CLAUDE_CONFIG_DIR=str(home / 'empty'))
     (home / 'config.toml').write_text(CONFIG, encoding='utf-8')
 
     def unchanged():
-        if (home / 'taskbar.txt').exists() or (home / 'crash.txt').exists() or desk.taskbar() != initial:
+        if (home / 'taskbar.txt').exists() or (home / 'crash.txt').exists() or desk.taskbar() != initial or any(desk.bar_look(h) != saved for h, saved in looks.items()):
             raise RuntimeError('Unexpected taskbar state, work area, takeover journal or crash record')
 
     # First lose a process, then relaunch from the same home and exit normally.

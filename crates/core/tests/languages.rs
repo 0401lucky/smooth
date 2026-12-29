@@ -52,7 +52,9 @@ fn standalone_language_reads_never_repair_or_create_settings() {
     assert_eq!(read_language(&path), "auto");
     let source = "[general]\nlanguage = 'zh-CN'\nsize = -1\n";
     let utf16: Vec<_> = [0xff, 0xfe].into_iter().chain(source.encode_utf16().flat_map(u16::to_le_bytes)).collect();
-    for (bytes, want) in [(source.as_bytes(), "zh-cn"), (utf16.as_slice(), "zh-cn"), (b"[" as &[u8], "auto"), (&[0xff, 0x00, 0xfe], "auto")] {
+    for (bytes, want) in
+        [(source.as_bytes(), "zh-cn"), (utf16.as_slice(), "zh-cn"), (b"[" as &[u8], "auto"), (&[0xff, 0x00, 0xfe], "auto"), (&[0xff, 0xfe, 0x00], "auto"), (&[0xff, 0xfe, 0x00, 0xd8], "auto")]
+    {
         std::fs::write(&path, bytes).unwrap();
         assert_eq!(read_language(&path), want);
         assert_eq!(std::fs::read(&path).unwrap(), bytes);

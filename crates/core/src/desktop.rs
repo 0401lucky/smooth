@@ -47,7 +47,11 @@ impl DesktopMode {
         self == Self::Replace && display_available
     }
     pub fn reserve(self, c: &Config) -> bool {
-        self == Self::Replace && c.bar.reserve_space && c.bar.hide == Hide::Never
+        self.reserve_on(c, c.bar.hide)
+    }
+    /// Auto-hide can differ per monitor. The trial must never reserve work area on any of them.
+    pub fn reserve_on(self, c: &Config, hide: Hide) -> bool {
+        self == Self::Replace && c.bar.reserve_space && hide == Hide::Never
     }
     pub fn shortcuts(self, c: &Config, game: bool) -> Shortcuts {
         if self == Self::Trial {
@@ -104,6 +108,10 @@ mod tests {
         }
         c.bar.hide = Hide::Covered;
         assert!(!DesktopMode::Replace.reserve(&c));
+        for mode in [DesktopMode::Trial, DesktopMode::Alongside, DesktopMode::Replace] {
+            assert_eq!(mode.reserve_on(&c, Hide::Never), mode == DesktopMode::Replace);
+            assert!(!mode.reserve_on(&c, Hide::Always) && !mode.reserve_on(&c, Hide::Covered));
+        }
         c.general.win_key = false;
         c.general.alt_tab = false;
         c.general.media_keys = false;

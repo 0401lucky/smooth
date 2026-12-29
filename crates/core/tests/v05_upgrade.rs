@@ -227,8 +227,20 @@ fn old_config_keeps_appearance_pin_order_and_privacy_choices() {
     config.save(&path).unwrap();
     let mut newer = table(&path);
     assert_eq!(newer["ai"].as_table_mut().unwrap().remove("claude"), Some(toml::Value::Boolean(false)));
-    // Every old value, not just the fields above, survives one save.
-    assert_eq!(newer, CONFIG.parse::<toml::Table>().unwrap());
+    assert_eq!(newer["ai"]["wsl"], toml::Value::Boolean(false));
+    // Check EVERY v0.5 key. New sections/keys are allowed, but dropping an old field,
+    // changing any pin/map, or restoring a permission fails the per-field comparison.
+    for (section, values) in CONFIG.parse::<toml::Table>().unwrap() {
+        for (key, value) in values.as_table().unwrap() {
+            let expected = if section == "general" && key == "size" {
+                assert_eq!(value.as_str(), Some("large"));
+                toml::Value::Float(114.0) // The new percentage at the same physical size.
+            } else {
+                value.clone()
+            };
+            assert_eq!(newer[&section][key], expected, "{section}.{key}");
+        }
+    }
     assert_eq!(Config::load(&path), config);
     assert!(!path.with_extension("broken.toml").exists());
     assert!(!path.with_extension("tmp").exists());

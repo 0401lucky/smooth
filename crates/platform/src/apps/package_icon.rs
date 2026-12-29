@@ -148,8 +148,33 @@ fn from_package(root: &Path, id: &str, px: u32, dark: bool) -> Option<Pixels> {
     let stem = base.file_stem()?.to_str()?;
     // At most one existing file per form and two forms (light only), even for corrupt assets.
     // Try a readable standard if light art is missing or unusable; leave the rest to Explorer.
+    // Some newer packages use only scale-qualified names. Inspect one bounded directory
+    // inside this same registered app, only after its standard taskbar filenames did not match.
+    let inventory = std::cell::OnceCell::<Option<Vec<String>>>::new();
     TaskbarArt::for_theme(dark).iter().find_map(|&form| {
-        let file = form.names(stem, px).map(|name| dir.join(name)).find(|p| p.symlink_metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()))?;
+        let file = form.names(stem, px).map(|name| dir.join(name)).find(|p| p.symlink_metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())).or_else(|| {
+            let names = inventory
+                .get_or_init(|| {
+                    const MAX_ENTRIES: usize = 512;
+                    let mut names = Vec::new();
+                    for (n, e) in dir.read_dir().ok()?.enumerate() {
+                        if n == MAX_ENTRIES {
+                            return None;
+                        }
+                        let Ok(e) = e else { continue };
+                        if e.file_type().is_ok_and(|t| t.is_file() && !t.is_symlink()) {
+                            if let Ok(name) = e.file_name().into_string() {
+                                names.push(name);
+                            }
+                        }
+                    }
+                    names.sort();
+                    Some(names)
+                })
+                .as_ref()?;
+            let candidates = names.iter().map(String::as_str).filter(|n| form != TaskbarArt::StandardOnLight || !n.to_ascii_lowercase().contains("theme-"));
+            super::unplated(candidates, stem, px, form == TaskbarArt::Light).map(|name| dir.join(name))
+        })?;
         let bytes = read_bounded(&root, &file)?;
         let p = decode_png(&bytes, px)?;
         form.accepts(p.bgra.as_chunks::<4>().0).then_some(p)

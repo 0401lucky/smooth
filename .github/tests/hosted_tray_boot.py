@@ -115,6 +115,9 @@ def run(exe, root):
     if len(before[0]) != 1 or not before[0][0][2]:
         raise RuntimeError('Need one visible Explorer taskbar on the disposable desktop')
     bar, explorer, _ = before[0][0]
+    look = desk.bar_look(bar)
+    if look.mark or look.keymark or (look.attrs and look.attrs[1] == 0):
+        raise RuntimeError('Explorer already marked or transparent; refusing to take it over')
     if ps('(Get-Process -Id ' + str(explorer) + ').Path', env).lower() != str(Path(os.environ['WINDIR']) / 'explorer.exe').lower():
         raise RuntimeError('Need the actual Windows Explorer shell')
     original = flags()
@@ -168,7 +171,7 @@ def run(exe, root):
                 def taken():
                     if proc.poll() is not None:
                         raise RuntimeError('Smooth exited before takeover')
-                    return (journal.is_file() and desk.owner(bar) == explorer and not desk.visible(bar)
+                    return (journal.is_file() and desk.owner(bar) == explorer and desk.taken_transparent(bar, look)
                             and any(desk.owner(h) == proc.pid for h in desk.windows('SmoothShellHost', str(profile)))
                             and any(desk.owner(h) == proc.pid for h in desk.windows('Shell_TrayWnd'))
                             and any(desk.owner(h) == proc.pid and desk.visible(h) for h in desk.windows('SmoothShell')))
@@ -193,10 +196,10 @@ def run(exe, root):
                     if watcher and wait(watcher, 16000) != 0:
                         raise RuntimeError('Own watch process did not exit after Smooth')
                     wait_exe_quiet(exe, env)
-                    until(lambda: desk.taskbar() == before and not journal.exists(), 18, 'Explorer restoration')
+                    until(lambda: desk.taskbar() == before and desk.bar_look(bar) == look and not journal.exists(), 18, 'Explorer restoration')
                     if proc.returncode != 0 or flags() != original or (profile / 'crash.txt').exists():
                         raise RuntimeError('Normal quit or Explorer recovery failed')
-                    print(phase + ': own watcher exited; original Explorer taskbar and work area restored', flush=True)
+                    print(phase + ': own watcher exited; original Explorer taskbar, layered attributes and work area restored', flush=True)
                 finally:
                     if watcher:
                         close(watcher)

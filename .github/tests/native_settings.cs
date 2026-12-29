@@ -1,0 +1,122 @@
+// Real accessibility actions on the disposable Smooth instance and its own file dialogs.
+// No desktop-wide input, screenshots, accounts or network settings are used.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Automation;
+
+internal static class NativeSettings {
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    static uint owner;
+    static void Need(bool yes,string what) { if(!yes) throw new InvalidOperationException(what); }
+    static T Until<T>(Func<T> find,string what) where T:class {
+        var watch=Stopwatch.StartNew();
+        do {
+            try { var answer=find(); if(answer!=null) return answer; }
+            catch(ElementNotAvailableException) { }
+            Thread.Sleep(100);
+        } while(watch.ElapsedMilliseconds<14000);
+        throw new TimeoutException(what);
+    }
+    static AutomationElement Element(string cls,Func<AutomationElement,AutomationElement> extract) {
+        for(var h=FindWindowEx(IntPtr.Zero,IntPtr.Zero,cls,null);h!=IntPtr.Zero;h=FindWindowEx(IntPtr.Zero,h,cls,null)) {
+            uint pid; GetWindowThreadProcessId(h,out pid);
+            if(pid!=owner || !IsWindowVisible(h)) continue;
+            var result=extract(AutomationElement.FromHandle(h));
+            if(result!=null) return result;
+        }
+        return null;
+    }
+    static T Pattern<T>(string name,AutomationPattern kind) where T:class {
+        var found=Until(()=>Element("SmoothShell", root=>{
+            foreach(AutomationElement e in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)) {
+                object p; var label=e.Current.Name;
+                if(!e.Current.IsOffscreen && (label==name || label.StartsWith(name+", ",StringComparison.Ordinal))
+                   && e.TryGetCurrentPattern(kind,out p)) return e;
+            } return null;
+        }),name);
+        return (T)found.GetCurrentPattern(kind);
+    }
+    static void Search(string value) {
+        Pattern<ValuePattern>("Find a setting",ValuePattern.Pattern).SetValue(value);
+    }
+    static void State(string name,ToggleState expected) {
+        Until(()=>Pattern<TogglePattern>(name,TogglePattern.Pattern).Current.ToggleState==expected ? "ok" : null,name+" "+expected);
+    }
+    static void FileDialog(string path,bool save) {
+        var win=Until(()=>Element("#32770",x=>x),"Smooth-owned file dialog");
+        // Native Windows IFileDialog: target the file-name edit, not its address/search bar.
+        var input=Until(()=>{
+            foreach(AutomationElement e in win.FindAll(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit))) {
+                if(e.Current.IsOffscreen) continue;
+                var name=e.Current.Name.TrimEnd(':'); var parent=TreeWalker.ControlViewWalker.GetParent(e);
+                if(name.Equals("File name",StringComparison.OrdinalIgnoreCase) ||
+                   (parent!=null && parent.Current.AutomationId=="FileNameControlHost")) return e;
+            } return null;
+        },"file-name edit");
+        ((ValuePattern)input.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+        var ok=Until(()=>win.FindFirst(TreeScope.Descendants,new AndCondition(
+            new PropertyCondition(AutomationElement.AutomationIdProperty,"1"),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button))),"file dialog decision button");
+        Need(ok.Current.IsEnabled && ok.Current.Name==(save ? "Save" : "Open"),"Refusing unexpected file dialog action");
+        ((InvokePattern)ok.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        Until(()=>Element("#32770",x=>x)==null?"closed":null,"file dialog closed");
+    }
+    static void Reopen(string exe) {
+        using(var old=Process.GetProcessById((int)owner)) {
+            Need(String.Equals(Path.GetFullPath(old.MainModule.FileName),exe,StringComparison.OrdinalIgnoreCase),
+                 "Refusing to relaunch an unrelated executable");
+            // The native Save/Load command deliberately closes Settings. Reopen it by the
+            // same ordinary second launch a user performs, not by drawing a synthetic panel.
+            using(var show=Process.Start(new ProcessStartInfo(exe){UseShellExecute=false}))
+                Need(show.WaitForExit(12000) && show.ExitCode==0 && !old.HasExited,"Settings did not reopen in the old process");
+        }
+    }
+    static void Do(string[] a) {
+        owner=UInt32.Parse(a[0]); var home=Path.GetFullPath(Environment.GetEnvironmentVariable("SMOOTH_HOME"));
+        var fixture=Directory.GetParent(home).FullName;
+        var cfg=Path.Combine(home,"config.toml"); var good=File.ReadAllText(cfg);
+        Need(good.Contains("percent = true") && String.Equals(Directory.GetParent(fixture).FullName,
+             Path.GetFullPath(Environment.GetEnvironmentVariable("RUNNER_TEMP")).TrimEnd(Path.DirectorySeparatorChar),StringComparison.OrdinalIgnoreCase),
+             "Refusing files outside the synthetic trial");
+        Search("Show percentages");
+        State("Show percentages",ToggleState.On);
+        // Hold an incomplete TOML write over the watcher's debounce; the old setting must remain.
+        File.WriteAllText(cfg,"[quick\npercent = ");
+        Thread.Sleep(1500);
+        State("Show percentages",ToggleState.On);
+        var off=good.Replace("percent = true","percent = false");
+        File.WriteAllText(cfg,off);
+        State("Show percentages",ToggleState.Off);
+        Console.WriteLine("Actual settings search, partial-write rejection and valid config hot reload passed");
+        Search("VPN");
+        State("VPN",ToggleState.Off); // only read the tile preference; never change a real network
+        var saved=Path.Combine(fixture,"export.toml");
+        var imported=Path.Combine(fixture,"import.toml");
+        Need(!File.Exists(saved) && !File.Exists(imported),"Fresh files required");
+        Search("Settings in a file");
+        Pattern<InvokePattern>("Save\u2026, Settings in a file",InvokePattern.Pattern).Invoke();
+        FileDialog(saved,true);
+        var exported=Until(()=>File.Exists(saved)?File.ReadAllText(saved):null,"export completed");
+        Need(exported.Contains("[quick]") && exported.Contains("percent = false"),
+             "Export did not contain the synthetic live settings");
+        File.WriteAllText(imported,exported.Replace("percent = false","percent = true"));
+        Reopen(Path.GetFullPath(a[1]));
+        Search("Settings from a file");
+        Pattern<InvokePattern>("Load\u2026, Settings from a file",InvokePattern.Pattern).Invoke();
+        FileDialog(imported,false);
+        Reopen(Path.GetFullPath(a[1]));
+        Search("Show percentages");
+        State("Show percentages",ToggleState.On);
+        Until(()=>File.ReadAllText(cfg).Contains("percent = true")?"saved":null,"import persisted");
+        Console.WriteLine("Disabled-by-default VPN tile, actual native Save/Load dialogs and restored setting passed");
+    }
+    static int Main(string[] a) {
+        try { Do(a);return 0; } catch(Exception e) {Console.Error.WriteLine(e);return 1;}
+    }
+}
