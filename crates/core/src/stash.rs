@@ -136,6 +136,9 @@ impl StashItem {
         if self.link().is_some() {
             t += "\nlink";
         }
+        if self.color().is_some() {
+            t += &format!("\ncolor\n{}", tr("Colours"));
+        }
         plain(&t)
     }
     fn weight(&self) -> u64 {
@@ -472,6 +475,9 @@ mod tests {
         assert_eq!(s.find("picture", Sort::All), [4, 3, 2]);
         assert_eq!(s.find("plan", Sort::All), [5, 4]);
         assert_eq!(s.find("plan", Sort::Files), [4]);
+        s.push(text("#2f7cf6"), 6, None);
+        assert_eq!(s.find("colour", Sort::All), [6]);
+        s.remove(6);
         assert_eq!(s.find("", Sort::Pictures), [4, 3, 2]);
         assert_eq!(s.find("", Sort::Texts), [1, 5]);
         assert!(s.find("plan nothing", Sort::All).is_empty());
