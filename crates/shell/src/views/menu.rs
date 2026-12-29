@@ -263,6 +263,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.push(line(Bar::ALL_DRIVES.into(), tr("All together"), all));
             v
         }
+        Menu::RecycleBin => {
+            vec![i(g::FOLDER, tr("Open"), Act::Url(super::bar::BIN.into())), None, bad(g::DELETE, tr("Empty Recycle Bin"), Act::EmptyRecycleBin)]
+        }
         Menu::Adapter => {
             let now = &st.cfg.bar.adapter;
             let line = |id: &str, label: &str| {

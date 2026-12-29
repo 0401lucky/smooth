@@ -114,6 +114,8 @@ pub enum Msg {
     DesktopChanged,
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    /// What is in the recycle bin now.
+    Recycled(String),
     ChosenTool(Tool, String),
     /// The settings are in the file the user chose, or what went wrong.
     Kept(Result<(), String>),

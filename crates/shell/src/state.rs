@@ -105,6 +105,7 @@ pub enum Menu {
     Drive,
     /// The network adapters to measure.
     Adapter,
+    RecycleBin,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -271,6 +272,7 @@ pub enum Act {
     NewDesktop,
     CloseDesktop,
     TaskView,
+    EmptyRecycleBin,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),

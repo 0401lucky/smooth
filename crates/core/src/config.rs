@@ -481,6 +481,8 @@ pub struct Bar {
     pub hop: bool,
     /// Icons that are full squares, such as those of many games, get round corners.
     pub round_icons: bool,
+    /// Behind the apps.
+    pub recycle_bin: bool,
     pub middle_click_closes: bool,
     pub several: Several,
     pub wheel: Wheel,
@@ -1074,6 +1076,7 @@ impl Default for Bar {
             growth: 1.4,
             hop: true,
             round_icons: false,
+            recycle_bin: false,
             middle_click_closes: false,
             several: Several::Next,
             wheel: Wheel::Nothing,

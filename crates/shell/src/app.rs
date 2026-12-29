@@ -1850,6 +1850,7 @@ impl App {
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
+            Msg::Recycled(what) => self.say(tr("Moved to the Recycle Bin"), &what),
         }
     }
 

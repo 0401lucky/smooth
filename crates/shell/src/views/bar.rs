@@ -21,6 +21,7 @@ pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
+pub const BIN: &str = "shell:RecycleBinFolder";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -917,6 +918,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
+    if st.cfg.bar.recycle_bin {
+        f.add(SLOT, |ui, r| {
+            ui.p.icon(g::DELETE, r, 18.0, c.dim);
+            let s = ui.spot(r.center(38.0, 34.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
+            s.alt = Act::Open(What::Menu(Menu::RecycleBin));
+            s.tip = st.cfg.bar.labels.then(|| tr("Recycle Bin").into());
+        });
+    }
     f.gap(5.0);
 }
 
@@ -1439,6 +1448,21 @@ mod tests {
         assert_eq!(says(false), ["0 KB/s", "88 KB/s", "1.3 MB/s", "14.9 MB/s", "298 MB/s"]);
         assert_eq!(says(true), ["0 Kbps", "720 Kbps", "11.2 Mbps", "125 Mbps", "2.5 Gbps"]);
         assert_eq!([false, true].map(|bits| super::wide_speed(&Bar { bits, ..Default::default() })), ["88.8 MB/s", "88.8 Mbps"]);
+    }
+
+    #[test]
+    fn the_recycle_bin_stays_when_the_apps_are_many() {
+        use super::*;
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.bar.recycle_bin = true;
+        st.tasks = (0..40).map(|i| smooth_core::tasks::Task { id: i.to_string(), ..Default::default() }).collect();
+        let mut ctx = Ctx { apps: 0, monitor: 1, w: 900.0, h: 600.0 };
+        let all = crate::layout::islands(&st, &sh, &mut ctx, None);
+        assert!((4..40).contains(&ctx.apps) && all.iter().all(|(_, r)| r.x >= 0.0 && r.right() <= ctx.w), "{} in {all:?}", ctx.apps);
+        let wide = size(&st, &sh, ctx, Island::Apps).0;
+        st.cfg.bar.recycle_bin = false;
+        assert_eq!(wide - size(&st, &sh, ctx, Island::Apps).0, SLOT);
     }
 
     #[test]

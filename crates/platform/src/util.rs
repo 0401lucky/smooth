@@ -446,6 +446,39 @@ pub fn reveal(path: &str) {
     run(&explorer(), &format!("/select,\"{path}\""), false);
 }
 
+/// Windows asks before it does this, and says so when it did not work. Blocks, as `recycle` does.
+pub fn empty_recycle_bin() {
+    for_dialogs();
+    unsafe {
+        let _ = SHEmptyRecycleBinW(None, None, 0);
+    }
+}
+/// Move files where they can be brought back from. Windows asks whatever it asks in Explorer, above all before they are
+/// gone for good, as on many a stick or network drive. `false` if they are still there.
+pub fn recycle(files: &[String]) -> bool {
+    if files.is_empty() || !files.iter().all(|f| can_go(f)) {
+        return false;
+    }
+    for_dialogs();
+    // An empty one ends the list.
+    let list: Vec<u16> = files.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).collect();
+    let flags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING;
+    let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(list.as_ptr()), fFlags: flags.0 as u16, ..Default::default() };
+    unsafe { SHFileOperationW(&mut op) == 0 && !op.fAnyOperationsAborted.as_bool() }
+}
+/// Not a whole drive, and nothing that would be looked for in the folder we happen to be in.
+fn can_go(file: &str) -> bool {
+    let p = Path::new(file);
+    p.is_absolute() && p.file_name().is_some()
+}
+/// The dialogs of Windows want a thread of the old kind.
+fn for_dialogs() {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+}
+
 /// Bring a window to the front and give it the keyboard.
 pub fn foreground(w: HWND) {
     unsafe {
@@ -642,6 +675,11 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_whole_drive_goes_to_the_recycle_bin() {
+        assert!([r"C:\a.txt", r"D:\Old things\", r"\\server\share\a.txt"].iter().all(|f| super::can_go(f)));
+        assert!(![r"D:\", "D:", r"\\server\share", r"\\server\share\", "a.txt", r"\a.txt", r"D:\a\..", ""].iter().any(|f| super::can_go(f)));
+    }
     #[test]
     fn a_file_that_is_too_long_is_not_read() {
         let p = std::env::temp_dir().join(format!("smooth-read-{}", std::process::id()));
