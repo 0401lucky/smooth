@@ -369,6 +369,29 @@ these words and turned into `x` and `y` at the end, so there is one bar and not 
   while the pointer is on it. Where a panel is open, the short form has to do.
 - The column cannot grow into a panel, so all panels open beside it. They unfold from their island and go back into it.
 
+## From right to left
+
+A language that is read from right to left (`@direction = rtl`) turns the whole layout around, and there is no switch for it. The views know
+nothing of this. They count from the left as ever, and two places mirror what they do:
+
+- The painter mirrors the place of everything it draws (`Painter::at`), and gives each text its direction: one with Arabic or Hebrew letters is
+  read from right to left, any other from left to right, and names inside of it are the work of DirectWrite.
+- `Ui::done` mirrors the record of the view once: what can be clicked, dragged, scrolled and typed into. From there on, everything is where it is
+  seen, for the pointer, the focus, the animations and the readers of the screen.
+
+What belongs to the layout goes with it: sliders fill up from the right, the scroll mark is on the left, a curve has its newest value on the
+left, menus open to the left of the pointer, and the arrows that point back and on are changed for each other. What means the same everywhere stays:
+pictures, rings, clock times, QR codes, the digits of a code, the keys of a player and how far a song is. A view keeps such a thing with `Ui::fixed`.
+
+- The lying bar is mirrored like the taskbar of Windows: the first group begins at the right edge, the clock is at the left. The order that is kept is
+  the same, so another language changes nothing in the settings, only the first group is called the right one there. `layout::mirrored` says so to the
+  few places that think along the bar. An upright bar stays at the edge where the user has put it, and only what is in it is mirrored.
+- The arrow keys follow the text in a field, by its first letter, and the layout in a row. Win and an arrow, and going to the neighbour above or
+  beside, mean the side of the screen.
+- Digits are the ones of the region (`util::zero_digit`) as long as it speaks the language of the interface, or else those of the file (`@digits`). The
+  painter puts them in when it draws, next to Arabic letters or alone, so everything behind it counts with `0` to `9`. What was typed or copied keeps
+  its own.
+
 ## Moving windows
 
 Pointing at a preview can show the window whole, if that is switched on. Windows has no public call for it, only `dwmapi` number 113

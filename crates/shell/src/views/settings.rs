@@ -713,7 +713,12 @@ fn islands(l: &mut List) {
     if !cfg.bar.locked {
         l.note(tr("Drag islands along the bar to arrange them."));
     }
-    let ends = if cfg.bar.edge.upright() { [tr("Top"), tr("Bottom")] } else { [tr("Left"), tr("Right")] };
+    let ends = match cfg.bar.edge.upright() {
+        true => [tr("Top"), tr("Bottom")],
+        // Where one reads from right to left, the first group is on the right.
+        false if st.rtl => [tr("Right"), tr("Left")],
+        false => [tr("Left"), tr("Right")],
+    };
     for i in Island::ALL.iter().copied() {
         let now = cfg.bar.zone(i);
         let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
@@ -1241,7 +1246,7 @@ fn ai(l: &mut List) {
                 [w] => limit(&cfg.ai, w.used),
                 all => all.iter().map(|w| super::bar::percent(cfg.ai.shown(w.used / 100.0))).collect::<Vec<_>>().join(" · "),
             };
-            let sub = [&p.maker, &left].into_iter().filter(|s| !s.is_empty() && **s != p.name).cloned().collect::<Vec<_>>().join(", ");
+            let sub = [&p.maker, &left].into_iter().filter(|s| !s.is_empty() && **s != p.name).cloned().collect::<Vec<_>>().join(smooth_core::i18n::comma());
             let to = |s: Showing| -> Change {
                 let id = p.id.clone();
                 Rc::new(move |c: &mut Config| {

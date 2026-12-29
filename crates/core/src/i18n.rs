@@ -1,8 +1,9 @@
 //! English is the source language; the key is the English text itself.
 //!
 //! A language is one file in `lang/` plus one line in `LOCALES`. The file holds `@meta = value` lines (how the language
-//! names its days and months, which plural rule it follows) and `English = translation` lines. Forms of a number
-//! are a line with `one|many` as the key and one form per `|` as the value. The number goes in front, or where a form has `{}`.
+//! names its days and months, which plural rule it follows, whether it is read from right to left) and
+//! `English = translation` lines. Forms of a number are a line with `one|many` as the key and one form per `|` as the value.
+//! The number goes in front, or where a form has `{}`; a form without it beside others that have it says the number itself.
 //!
 //! The `@add_` lines are what somebody writes in that language when they add an appointment or a timer: words or phrases with
 //! commas between them. They are understood next to the English ones.
@@ -40,6 +41,8 @@ enum Rule {
     Lithuanian,
     /// 1 and 21 against the rest, with 11 as the rest.
     Latvian,
+    /// 0, 1, 2, a few (3-10 and 103-110), many (11-99 and 111-199), the rest.
+    Arabic,
 }
 impl Rule {
     fn form(self, n: u64) -> usize {
@@ -65,6 +68,10 @@ impl Rule {
             (Rule::Lithuanian, ..) => 1,
             (Rule::Latvian, 1, t) => (t == 11) as usize,
             (Rule::Latvian, ..) => 1,
+            (Rule::Arabic, ..) if n < 3 => n as usize,
+            (Rule::Arabic, _, 3..=10) => 3,
+            (Rule::Arabic, _, 11..) => 4,
+            (Rule::Arabic, ..) => 5,
         }
     }
     #[cfg(test)]
@@ -74,6 +81,7 @@ impl Rule {
             Rule::OneOther | Rule::French | Rule::Latvian => 2,
             Rule::Czech | Rule::Polish | Rule::EastSlavic | Rule::Romanian | Rule::Lithuanian => 3,
             Rule::Slovenian => 4,
+            Rule::Arabic => 6,
         }
     }
 }
@@ -200,6 +208,10 @@ struct Head {
     /// What Windows calls it, such as `pl`, or `zh-TW` and `zh-HK`. The code, when the file does not say.
     tags: Vec<&'static str>,
     rule: Rule,
+    /// Read from right to left.
+    rtl: bool,
+    /// The first of its ten digits.
+    zero: char,
     decimal_comma: bool,
     /// `{}%`, unless the sign stands elsewhere.
     percent: &'static str,
@@ -247,6 +259,8 @@ impl Head {
             name: "",
             tags: vec![],
             rule: Rule::OneOther,
+            rtl: false,
+            zero: '0',
             decimal_comma: false,
             percent: "{}%",
             colon: ": ",
@@ -276,9 +290,12 @@ impl Head {
                         "slovenian" => Rule::Slovenian,
                         "lithuanian" => Rule::Lithuanian,
                         "latvian" => Rule::Latvian,
+                        "arabic" => Rule::Arabic,
                         _ => Rule::OneOther,
                     }
                 }
+                "direction" => c.rtl = value == "rtl",
+                "digits" => c.zero = value.chars().next().unwrap_or('0'),
                 "decimal" => c.decimal_comma = value == ",",
                 "percent" => c.percent = value,
                 "pair" => c.colon = value.split("{}").nth(1).unwrap_or(c.colon),
@@ -421,6 +438,31 @@ pub fn resolve(setting: &str, system: &str) -> &'static str {
 pub fn decimal_comma() -> bool {
     current().head().decimal_comma
 }
+/// Whether the language in use is read from right to left.
+pub fn rtl() -> bool {
+    current().head().rtl
+}
+/// The first of the ten digits it is written with, unless Windows says otherwise.
+pub fn zero() -> char {
+    current().head().zero
+}
+/// Between two things in a row.
+pub fn comma() -> &'static str {
+    if rtl() {
+        "، "
+    } else {
+        ", "
+    }
+}
+/// What belongs together in the order it has, such as `1920 × 1080`, also in the middle of a text that runs the other way.
+pub fn together(s: String) -> String {
+    if rtl() {
+        // Marks that show nothing: what is between them runs from left to right, and what follows does not.
+        format!("\u{200e}{s}\u{200e}\u{200f}")
+    } else {
+        s
+    }
+}
 
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
@@ -442,9 +484,12 @@ pub fn words() -> Vec<&'static Words> {
 /// `1 file`, `2 files`: the forms of the language are under `one|many` in its file, English is used without them.
 pub fn plural(n: u64, one: &str, many: &str) -> String {
     let c = current();
-    let form = c.texts().forms.get(format!("{one}|{many}").as_str()).and_then(|f| f.get(c.head().rule.form(n)).copied());
+    let forms = c.texts().forms.get(format!("{one}|{many}").as_str());
+    let form = forms.and_then(|f| f.get(c.head().rule.form(n)).copied());
     match form.unwrap_or(if n == 1 { one } else { many }) {
         f if f.contains("{}") => f.replace("{}", &n.to_string()),
+        // "Two windows" is one word in Arabic.
+        f if forms.is_some_and(|all| all.iter().any(|f| f.contains("{}"))) => f.into(),
         f => format!("{n} {f}"),
     }
 }

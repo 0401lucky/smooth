@@ -311,18 +311,22 @@ fn media(ui: &mut Ui, r: Rect) {
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
-        let whole = countdown(t.duration as i64);
-        let w = ui.p.measure(&whole, 11.5, 400) + 10.0;
+        // A song runs from left to right in every language.
+        let mut ends = [now, t.duration].map(|s| countdown(s as i64));
+        let w = ui.p.measure(&ends[1], 11.5, 400) + 10.0;
+        if st.rtl {
+            ends.reverse();
+        }
         let mut row = rect(a.x, a.y + 3.0, a.w, 14.0);
-        ui.text(&countdown(now as i64), row.cut_left(w), 11.5, 400, c.dim);
-        ui.right(&whole, row.cut_right(w), 11.5, 400, c.dim);
+        ui.text(&ends[0], row.cut_left(w), 11.5, 400, c.dim);
+        ui.right(&ends[1], row.cut_right(w), 11.5, 400, c.dim);
         let line = row;
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = (now / t.duration) as f32;
         ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
+        ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), bar), 2.0, tint);
         if t.can_seek {
-            ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
+            ui.p.circle(ui.fixed(rect(bar.x + bar.w * v, bar.y, 0.0, 4.0), bar).x, bar.cy(), 5.0, tint.mix(c.text, 0.3));
             let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
             s.role = Role::Slider;
             s.glow = None;
@@ -359,7 +363,7 @@ fn loudness(ui: &mut Ui, mut r: Rect, source: &str) {
     ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, c.text);
     let spot = ui.spot(line, &pair(tr("Volume"), &name), 0.0, Act::Slide(Slide::App(s.exe.clone())));
     (spot.role, spot.glow, spot.value) = (Role::Slider, None, v);
-    spot.tip = Some(format!("{name}, {}", super::bar::percent(v)));
+    spot.tip = Some(format!("{name}{}{}", smooth_core::i18n::comma(), super::bar::percent(v)));
 }
 
 pub(super) fn transport_keys(
@@ -372,7 +376,8 @@ pub(super) fn transport_keys(
 ) {
     let c = ui.c;
     let m = keys.center(128.0, 32.0);
-    let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));
+    // They point along the song, so they stay in their order.
+    let [p, k, n] = [0.0, 48.0, 96.0].map(|x| ui.fixed(rect(m.x + x, m.y, 32.0, 32.0), m));
     if let Some(cmd) = prev {
         ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(cmd));
     }
@@ -485,9 +490,9 @@ pub fn body(ui: &mut Ui) {
                 ui.right(&ago(st, i.at), r.cut_right(58.0), 11.5, 400, c.faint);
                 r.cut_right(8.0);
                 if sub.is_empty() {
-                    ui.text(&title, r, 13.0, 400, c.text);
+                    ui.p.verbatim(|| ui.text(&title, r, 13.0, 400, c.text));
                 } else {
-                    ui.text(&title, rect(r.x, r.y + 5.0, r.w, 20.0), 14.0, 600, c.text);
+                    ui.p.verbatim(|| ui.text(&title, rect(r.x, r.y + 5.0, r.w, 20.0), 14.0, 600, c.text));
                     ui.text(&sub, rect(r.x, r.y + 24.0, r.w, 16.0), 11.5, 400, c.dim);
                 }
             }

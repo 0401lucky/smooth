@@ -596,6 +596,8 @@ impl TrayDrag {
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
+    /// The language is read from right to left, and so everything is laid out.
+    pub rtl: bool,
     /// While a contrast theme is on in Windows, its colours are the ones to use.
     pub contrast: Option<Contrast>,
     pub pal: Palette,
@@ -837,6 +839,7 @@ impl State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,
+            rtl: false,
             contrast: None,
             accent,
             now,
