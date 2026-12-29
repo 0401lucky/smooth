@@ -344,6 +344,7 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Положение на экране
 Bottom = Снизу
 Top = Сверху
+Distance from the edge = Расстояние от края
 On every screen = На каждом экране
 Open apps = Открытые приложения
 On the bar of each screen = На панели каждого экрана

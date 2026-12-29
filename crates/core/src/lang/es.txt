@@ -350,6 +350,7 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Ubicación en la pantalla
 Bottom = Abajo
 Top = Arriba
+Distance from the edge = Distancia al borde
 On every screen = En todas las pantallas
 Open apps = Aplicaciones abiertas
 On the bar of each screen = En la barra de cada pantalla

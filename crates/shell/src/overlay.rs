@@ -351,7 +351,7 @@ impl Overlay {
             self.forget_strip();
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::strip(st) * self.scale).round() as i32;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, st.cfg.bar.edge == Edge::Top, height);
         self.strip_at = Some(Instant::now());
     }
@@ -361,7 +361,7 @@ impl Overlay {
         if self.strip.is_none() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::strip(st) * self.scale).round() as i32;
         let top = st.cfg.bar.edge == Edge::Top;
         let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return };
         if ask_again(&mut self.strip_tries, smooth_platform::taskbar::strip_uncovered(work, &self.m, top, height)) {
@@ -371,7 +371,7 @@ impl Overlay {
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, ((st.cfg.bar.distance + views::bar::PILL_H) * self.scale).round() as i32);
         match st.cfg.bar.edge {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
@@ -752,8 +752,9 @@ impl Overlay {
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. The first and the last one
     /// have all of their corner.
     fn to_the_edge(&self, st: &State, r: Rect) -> Rect {
-        let left = if r.x < layout::MARGIN + 1.0 { 0.0 } else { r.x };
-        let right = if r.right() > self.ctx.w - layout::MARGIN - 1.0 { self.ctx.w } else { r.right() };
+        let margin = st.cfg.bar.distance + 1.0;
+        let left = if r.x < margin { 0.0 } else { r.x };
+        let right = if r.right() > self.ctx.w - margin { self.ctx.w } else { r.right() };
         let r = rect(left, r.y, right - left, r.h);
         match st.cfg.bar.edge {
             Edge::Bottom => rect(r.x, r.cy(), r.w, self.ctx.h - r.cy()),
@@ -869,7 +870,8 @@ impl Overlay {
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
-        let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
+        let far = (68.0 + st.cfg.bar.distance) * self.scale;
+        let dy = if st.cfg.bar.edge == Edge::Bottom { far } else { -far };
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();

@@ -97,6 +97,8 @@ pub enum Tick {
     Clean,
     Save,
     Restyle,
+    /// The bar has a new place now.
+    Settled,
     Display,
     Trim,
     /// The second click of a double click on a tray icon did not come.
@@ -857,6 +859,10 @@ impl App {
             Tick::Save => self.save(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
+            Tick::Settled => {
+                self.reserve();
+                self.look_around();
+            }
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -1771,8 +1777,8 @@ impl App {
             }
             self.dirty |= topic::CLOCK;
         }
-        let top = self.st.cfg.bar.edge == Edge::Top && self.st.cfg.bar.hide != Hide::Never;
         for s in &mut self.screens {
+            let top = self.st.cfg.bar.edge == Edge::Top && self.st.hide_on(s.m.id) != Hide::Never;
             let on = top && self.st.wins.iter().any(|w| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.corner()));
             s.spare(&self.st, on);
         }
@@ -1866,7 +1872,7 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0)) && !s.spares(self.pointer().0)
     }
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+        self.depth(s).is_some_and(|d| (d as f32) < (72.0 + self.st.cfg.bar.distance) * s.scale)
     }
 
     fn power(&mut self) -> bool {

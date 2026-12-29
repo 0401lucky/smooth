@@ -344,6 +344,7 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Position à l'écran
 Bottom = Bas
 Top = Haut
+Distance from the edge = Distance du bord
 On every screen = Sur tous les écrans
 Open apps = Applications ouvertes
 On the bar of each screen = Sur la barre de chaque écran

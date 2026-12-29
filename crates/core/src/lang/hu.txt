@@ -345,6 +345,7 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Hely a képernyőn
 Bottom = Alul
 Top = Felül
+Distance from the edge = Távolság a széltől
 On every screen = Minden képernyőn
 Open apps = Nyitott alkalmazások
 On the bar of each screen = Minden képernyő sávján

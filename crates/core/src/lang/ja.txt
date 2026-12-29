@@ -346,6 +346,7 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = 画面での位置
 Bottom = 下
 Top = 上
+Distance from the edge = 画面の端からの距離
 On every screen = すべての画面に表示
 Open apps = 開いているアプリ
 On the bar of each screen = 各画面のバーに表示
