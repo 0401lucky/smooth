@@ -323,6 +323,8 @@ pub enum Act {
     Terminal(bool),
     Url(String),
     Reveal(String),
+    /// Take a file off the list of those opened last. The file itself stays.
+    Unlist(String),
     Copy(String),
     Town(Town),
     Set(Change),
