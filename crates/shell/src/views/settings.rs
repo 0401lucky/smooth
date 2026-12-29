@@ -622,6 +622,7 @@ fn apps(l: &mut List) {
         let k = id.clone();
         l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
     }
+    switcher(l);
     // Those that were chosen stay in the list while they are closed, or they could not be switched off.
     let closed = cfg.bar.always_show.iter().filter(|id| !st.left_out.iter().any(|a| a.0 == **id)).map(|id| (id, None));
     let apps: Vec<_> = st.left_out.iter().map(|(id, why)| (id, Some(*why))).chain(closed).collect();
@@ -638,6 +639,15 @@ fn apps(l: &mut List) {
         };
         l.switch(&st.app_name(id), sub, on, Act::Set(Rc::new(move |c| if on { c.bar.always_show.retain(|x| *x != k) } else { c.bar.always_show.push(k.clone()) })));
     }
+}
+
+fn switcher(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    if !cfg.general.alt_tab {
+        return;
+    }
+    l.section("Alt+Tab");
+    l.toggle(tr("Choose only by click"), tr("Pointing at a window does not select it"), cfg.switcher.by_click, |c| c.switcher.by_click ^= true);
 }
 
 fn home(l: &mut List) {

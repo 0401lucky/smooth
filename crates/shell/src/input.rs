@@ -346,7 +346,8 @@ impl App {
             if std::mem::replace(&mut self.st.pointed, over) != over {
                 self.dirty |= topic::VIEW;
             }
-            if let Some(i) = self.st.switch.iter().position(|x| Some(*x) == over).filter(|i| *i != self.st.selected) {
+            let chosen = over.filter(|_| !self.st.cfg.switcher.by_click);
+            if let Some(i) = self.st.switch.iter().position(|x| Some(*x) == chosen).filter(|i| *i != self.st.selected) {
                 self.st.selected = i;
                 self.dirty |= topic::VIEW;
             }

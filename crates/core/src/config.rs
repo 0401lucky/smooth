@@ -247,6 +247,7 @@ pub struct Config {
     pub general: General,
     pub look: Look,
     pub bar: Bar,
+    pub switcher: Switcher,
     pub quick: QuickCfg,
     pub status: Status,
     pub pill: PillCfg,
@@ -350,6 +351,14 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+}
+
+/// Alt+Tab, unless it is left to Windows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Switcher {
+    /// Pointing at a window does not choose it.
+    pub by_click: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1037,6 +1046,7 @@ impl Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
             bar: section(&t, "bar"),
+            switcher: section(&t, "switcher"),
             quick: section(&t, "quick"),
             status: section(&t, "status"),
             pill: section(&t, "pill"),
