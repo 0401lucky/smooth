@@ -6,6 +6,8 @@
 //!
 //! The `@add_` lines are what somebody writes in that language when they add an appointment or a timer: words or phrases with
 //! commas between them. They are understood next to the English ones.
+//!
+//! `build.rs` packs the files. A language that is not in use costs a few kilobytes of the program and no memory.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::OnceLock;
