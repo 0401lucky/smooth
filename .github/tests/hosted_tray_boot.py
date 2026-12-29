@@ -6,7 +6,6 @@ broadcast, not at a guessed wall-clock boot time. Check the user's actual
 Quick settings panel, then restart only this test's Smooth, not Explorer/the
 machine. This widens a startup ordering, not proof of Win10 or WeChat behavior.
 """
-import ctypes as C
 import json
 import os
 from pathlib import Path

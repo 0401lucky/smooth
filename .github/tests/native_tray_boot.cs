@@ -12,18 +12,18 @@ using System.Windows.Automation;
 using System.Windows.Forms;
 
 class NativeTrayBoot {
-    const string Prefix = "Smooth QA tray startup ", Early = Prefix + "ready", Late = Prefix + "deferred", After = Prefix + "new";
+    const string Prefix = "Smooth QA tray startup ", Early = Prefix + "ready", Late = Prefix + "deferred", After = Prefix + "new", Silent = Prefix + "passive";
     const uint Add = 0, Modify = 1, Delete = 2, SetVersion = 4;
     const uint Message = 1, Icon = 2, Tip = 4, State = 8, ByGuid = 0x20, ShowTip = 0x80;
     static readonly Guid lateGuid = Guid.NewGuid(); // fresh in this disposable shell
     static readonly uint recreated = RegisterWindowMessage("TaskbarCreated");
-    static readonly Dictionary<uint, string> labels = new Dictionary<uint,string> { {1,Early},{2,Late},{3,After} };
+    static readonly Dictionary<uint, string> labels = new Dictionary<uint,string> { {1,Early},{2,Late},{3,After},{4,Silent} };
     static readonly HashSet<uint> alive = new HashSet<uint>();
     static readonly HashSet<uint> hidden = new HashSet<uint>();
     static Control dispatch;
     static Listener owner, readyReceiver, delayedReceiver;
     static IntPtr startingBar;
-    static int bootReplay, delayedReplays;
+    static int bootReplay, delayedReplays, firstPhaseReplays;
     static Exception uiError;
     static System.Windows.Forms.Timer armDelayed;
     static int finalCode;
@@ -69,7 +69,7 @@ class NativeTrayBoot {
         return new Data { size=(uint)Marshal.SizeOf(typeof(Data)), window=owner.Handle,
             id=id, flags=flags | (id==2 ? ByGuid : 0), callback=0x8000+11,
             icon=SystemIcons.Information.Handle, tip=labels[id], state=hidden.Contains(id)?1u:0u,
-            mask=1, info="", title="", guid=id==2?lateGuid:Guid.Empty };
+            mask=1, info="", title="", infoFlags=0, balloon=IntPtr.Zero, guid=id==2?lateGuid:Guid.Empty };
     }
     static void Put(uint id) {
         Data d = Packet(id, Message|Icon|Tip|State|ShowTip);
@@ -178,15 +178,23 @@ class NativeTrayBoot {
             Count(pid,After,1,5000);
         }
         Count(pid,Late,1,18500); // the actual cold-start omission in v0.6.2
-        Need(OnUI(()=>delayedReplays)>0,"no real replay reached the late component");
+        int replies=OnUI(()=>delayedReplays);
+        Need(replies > (cold ? 0 : firstPhaseReplays),"no new replay reached this component on this host");
+        if(cold) firstPhaseReplays=replies;
         if(cold) {
+            // This icon remains in Explorer but does not participate in replay.
+            // A tip-only update has no callback, picture or visibility evidence.
+            // Its return value belongs to Windows; only assert public UI behavior.
+            OnUI(delegate { Data partial=Packet(4,Tip); Notify(Modify,ref partial); });
             OnUI(delegate { Put(2); Put(2); }); // same GUID, once in the panel
             Count(pid,Late,1,3500);
             OnUI(()=>SetHidden(3,true)); Count(pid,After,0,3500);
+            Count(pid,Silent,0,1800);
             OnUI(()=>SetHidden(3,false)); Count(pid,After,1,3500);
             OnUI(()=>Remove(3)); Count(pid,After,0,3500);
         } else {
             Count(pid,After,0,1800); // reopening Smooth must not resurrect the deleted icon
+            Count(pid,Silent,0,1800);
             Count(pid,Early,1,3500);
         }
     }
@@ -217,7 +225,7 @@ class NativeTrayBoot {
             startingBar=Tray(); Need(startingBar!=IntPtr.Zero,"no preexisting Explorer receiver");
             dispatch=new Control(); Need(dispatch.Handle!=IntPtr.Zero,"failed to create dispatcher");
             owner=new Listener(true,null); readyReceiver=new Listener(false,EarlyReplay);
-            Put(1); Put(2); // independent icons already accepted before Smooth starts
+            Put(1); Put(2); Put(4); // independent icons already accepted before Smooth starts
             var commands=new Thread(Commands); commands.SetApartmentState(ApartmentState.MTA); commands.IsBackground=true;
             commands.Start(); Application.Run();
         } catch(Exception e) { Console.Error.WriteLine(e.GetBaseException().Message); finalCode=2; }
