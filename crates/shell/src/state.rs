@@ -224,6 +224,7 @@ pub enum Act {
     Wifi(bool),
     RefreshWifi,
     Bluetooth(bool),
+    Airplane(bool),
     Night(bool),
     /// Windows and the apps, not our own theme.
     AllDark(bool),

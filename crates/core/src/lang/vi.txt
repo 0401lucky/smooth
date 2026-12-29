@@ -164,6 +164,7 @@ Light = Sáng
 Screenshot = Chụp màn hình
 Colour picker = Bộ chọn màu
 Night light = Ánh sáng đêm
+Airplane mode = Chế độ máy bay
 Mute microphones = Tắt tiếng micrô
 Microphone = Micrô
 Dark mode = Chế độ tối

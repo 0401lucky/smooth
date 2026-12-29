@@ -160,6 +160,7 @@ Light = Clair
 Screenshot = Capture d'écran
 Colour picker = Pipette
 Night light = Mode nuit
+Airplane mode = Mode avion
 Mute microphones = Désactiver les micros
 Microphone = Micro
 Dark mode = Mode sombre

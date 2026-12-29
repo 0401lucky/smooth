@@ -1,5 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::{headset, Post};
+use smooth_core::hush::{out, Hush};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -52,6 +53,8 @@ pub struct Net {
     /// `None`: this computer has no such radio.
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
+    /// Whether everything that sends is off. `None`: nothing here does.
+    pub airplane: Option<bool>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
     /// Windows wants the location permission before it lists networks.
@@ -69,7 +72,7 @@ pub struct Net {
 impl Net {
     /// Leave the switches as they are shown, because this was read before one of them was used.
     pub fn keep_switches(&mut self, shown: &Net) {
-        (self.wifi, self.bluetooth) = (shown.wifi, shown.bluetooth);
+        (self.wifi, self.bluetooth, self.airplane) = (shown.wifi, shown.bluetooth, shown.airplane);
     }
     pub fn asked(&self, d: &Bluetooth) -> Option<Asked> {
         self.asked.iter().find(|a| a.device == d.id).copied()
@@ -139,6 +142,8 @@ pub enum Cmd {
     Devices,
     WifiPower(bool),
     BluetoothPower(bool),
+    /// Switch off everything that sends, or bring back what was on.
+    Airplane(bool),
     /// Connect a paired device, or let it go.
     Ask(GUID, bool),
     /// See whether it has done so; so many looks are left.
@@ -151,14 +156,24 @@ pub enum Cmd {
     Forget(String),
 }
 
-fn radio(kind: RadioKind) -> Option<Radio> {
-    Radio::GetRadiosAsync().ok()?.join().ok()?.into_iter().find(|r| r.Kind().is_ok_and(|k| k == kind))
+fn radios() -> Vec<Radio> {
+    Radio::GetRadiosAsync().and_then(|a| a.join()).map_or(vec![], |all| all.into_iter().collect())
 }
-fn power(kind: RadioKind, on: bool) {
+fn sends(r: &Radio) -> bool {
+    r.State().is_ok_and(|s| s == RadioState::On)
+}
+fn power(on: bool, which: impl Fn(&Radio) -> bool) {
     let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
-    if let Some(r) = radio(kind) {
+    for r in radios().iter().filter(|r| which(r)) {
         let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
     }
+}
+fn is(r: &Radio, kind: RadioKind) -> bool {
+    r.Kind().is_ok_and(|k| k == kind)
+}
+/// Each with whether it is off.
+fn resting(all: &[Radio]) -> Vec<(String, bool)> {
+    all.iter().map(|r| (r.Name().unwrap_or_default().to_string(), !sends(r))).collect()
 }
 
 fn status(n: &mut Net) {
@@ -471,17 +486,16 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             let _ = send.send(Cmd::Refresh);
             Ok(())
         }));
-        for kind in [RadioKind::WiFi, RadioKind::Bluetooth] {
-            if let Some(r) = radio(kind) {
-                let send = own.clone();
-                let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                    let _ = send.send(Cmd::Refresh);
-                    Ok(())
-                }));
-                // Keep it: the event dies with the object.
-                std::mem::forget(r);
-            }
+        for r in radios() {
+            let send = own.clone();
+            let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+                let _ = send.send(Cmd::Refresh);
+                Ok(())
+            }));
+            // Keep it: the event dies with the object.
+            std::mem::forget(r);
         }
+        let mut hush = Hush::default();
         let mut net = Net::default();
         let mut seen = Seen::default();
         let mut pending: Option<Scan> = None;
@@ -491,7 +505,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
             let mut devices = matches!(cmd, Cmd::Devices);
-            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_)) as u32;
+            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_)) as u32;
             match cmd {
                 Cmd::Scanned(until) => {
                     // An answer can arrive just after its timeout, even during another scan.
@@ -499,9 +513,15 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         done.wlan.read(&mut net, &mut seen);
                     }
                 }
-                Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
+                Cmd::WifiPower(on) => power(on, |r| is(r, RadioKind::WiFi)),
                 Cmd::BluetoothPower(on) => {
-                    power(RadioKind::Bluetooth, on);
+                    power(on, |r| is(r, RadioKind::Bluetooth));
+                    net.asked.clear();
+                    devices = true;
+                }
+                Cmd::Airplane(on) => {
+                    let list = hush.set(&resting(&radios()), on);
+                    power(!on, |r| r.Name().is_ok_and(|n| list.contains(&n.to_string())));
                     net.asked.clear();
                     devices = true;
                 }
@@ -577,8 +597,9 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 _ => {}
             }
             status(&mut net);
-            let on = |k| radio(k).map(|r| r.State().is_ok_and(|s| s == RadioState::On));
-            (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
+            let all = radios();
+            let on = |k| all.iter().find(|r| is(r, k)).map(sends);
+            (net.wifi, net.bluetooth, net.airplane) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth), out(&resting(&all)));
             if net.wifi != Some(true) {
                 pending = None;
             } else if scan && pending.is_none() {

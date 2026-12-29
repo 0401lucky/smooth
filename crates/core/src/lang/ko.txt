@@ -161,6 +161,7 @@ Light = 밝게
 Screenshot = 스크린샷
 Colour picker = 색상 선택기
 Night light = 야간 모드
+Airplane mode = 비행기 모드
 Mute microphones = 마이크 음소거
 Microphone = 마이크
 Dark mode = 다크 모드
