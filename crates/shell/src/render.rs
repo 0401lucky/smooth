@@ -448,6 +448,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-bar" => What::Menu(Menu::Bar),
         "menu-date" => What::Menu(Menu::Date),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
+        "menu-drive" => What::Menu(Menu::Drive),
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-desktops" => What::Menu(Menu::Desktops),
         "menu-program" => What::Menu(Menu::Program(st.top.get(1)?.clone())),

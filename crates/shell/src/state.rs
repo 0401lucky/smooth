@@ -101,6 +101,8 @@ pub enum Menu {
     AtRest,
     /// What the web is searched with.
     Engine,
+    /// The drives the disk island can be about.
+    Drive,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),

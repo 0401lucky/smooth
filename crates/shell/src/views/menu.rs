@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Config, DateShows, Engine};
+use smooth_core::config::{AtRest, Bar, Config, DateShows, Engine};
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -252,6 +252,15 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::CLOSE, tr("Close desktop"), Act::CloseDesktop));
             }
             v.extend([i(g::TASK_VIEW, tr("Task View"), Act::TaskView), None, i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands)))]);
+            v
+        }
+        Menu::Drive => {
+            let bar = &st.cfg.bar;
+            let line = |to: String, label: &str, now| i(if now { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.bar.drive = to.clone())));
+            let shown = bar.drives(&st.stats.disks, |d| d.letter);
+            let all = bar.drive == Bar::ALL_DRIVES;
+            let mut v: Vec<_> = st.stats.disks.iter().map(|d| line(d.letter.into(), &d.name(), !all && shown.contains(d))).collect();
+            v.push(line(Bar::ALL_DRIVES.into(), tr("All together"), all));
             v
         }
         Menu::Power => {

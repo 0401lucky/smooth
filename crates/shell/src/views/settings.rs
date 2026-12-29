@@ -550,6 +550,16 @@ fn islands(l: &mut List) {
         }
         if i == Island::Disk && now.is_some() {
             l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            // Known since the island measures them.
+            if st.stats.disks.len() > 1 {
+                let all = [tr("All together").to_string()].into_iter().chain(st.stats.disks.iter().map(|d| d.name())).collect::<Vec<_>>();
+                let widest = all.iter().map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+                let name = match cfg.bar.drives(&st.stats.disks, |d| d.letter) {
+                    [d] => d.name(),
+                    _ => all[0].clone(),
+                };
+                l.select(tr("Drive"), "", &name, widest, Menu::Drive);
+            }
         }
         if i == Island::Gpu && now.is_some() {
             l.warn = cfg.bar.gpu == GpuShows::Temperature && st.stats.gpus.first().is_some_and(|g| g.celsius.is_none());

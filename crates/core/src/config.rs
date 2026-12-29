@@ -499,6 +499,8 @@ pub struct Bar {
     pub peek: bool,
     pub meters: Meters,
     pub disk: DiskShows,
+    /// Which drive the disk island is about, by its letter. Empty is the first one, `all` all of them together.
+    pub drive: String,
     pub desktops: Desks,
     pub scrolling: Scrolling,
     pub gpu: GpuShows,
@@ -536,6 +538,16 @@ pub struct OnScreen {
 }
 
 impl Bar {
+    pub const ALL_DRIVES: &'static str = "all";
+    /// The drives the disk island is about. One that is not there may come back; until then it is the first.
+    pub fn drives<'a, T>(&self, all: &'a [T], letter: impl Fn(&T) -> char) -> &'a [T] {
+        let one = |d: &T| self.drive.len() == 1 && self.drive.starts_with(letter(d));
+        match all.iter().find(|d| one(d)) {
+            Some(d) => std::slice::from_ref(d),
+            None if self.drive == Self::ALL_DRIVES => all,
+            None => &all[..all.len().min(1)],
+        }
+    }
     /// Which of the screens have a bar, by their place in the list; the main one comes first in it. There is always a
     /// bar, for without any nobody could get to the settings, and which screens are connected changes.
     pub fn bars(&self, all: &[&str]) -> Vec<usize> {
@@ -1071,6 +1083,7 @@ impl Default for Bar {
             peek: false,
             meters: Meters::Full,
             disk: DiskShows::Free,
+            drive: String::new(),
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
             gpu: GpuShows::Load,
@@ -1362,6 +1375,15 @@ mod tests {
         q.toggle(Focus);
         q.toggle(Cast);
         assert_eq!(q.tiles, [Sound, Network, Quiet, Cast]);
+    }
+    #[test]
+    fn a_drive_that_is_gone_can_come_back() {
+        let shown = |bar: &str, all: &'static str| {
+            let bar = Config::parse(&format!("[bar]\ndrive = '{bar}'")).bar;
+            bar.drives(&all.chars().collect::<Vec<_>>(), |d| *d).iter().collect::<String>()
+        };
+        assert_eq!([shown("", "ACD"), shown("D", "ACD"), shown("all", "ACD")], ["A", "D", "ACD"]);
+        assert_eq!([shown("X", "ACD"), shown("Data", "CD"), shown("D", ""), shown("", "")], ["A", "C", "", ""]);
     }
     #[test]
     fn a_program_stands_in_for_one_of_windows() {

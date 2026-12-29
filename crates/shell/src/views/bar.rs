@@ -13,7 +13,7 @@ use smooth_core::i18n::{plural, span, tr};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Cmd;
-use smooth_platform::stats::Gpu;
+use smooth_platform::stats::{Disk, Gpu};
 use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
@@ -121,6 +121,14 @@ pub fn curves(st: &State) -> u32 {
         _ => 0,
     }
 }
+/// The letter of all drives together.
+const ALL: char = '*';
+/// What the disk island is about. Several drives are as busy as the busiest.
+fn disk(st: &State) -> Option<Disk> {
+    let mut all = st.cfg.bar.drives(&st.stats.disks, |d| d.letter).iter().cloned();
+    let one = all.next()?;
+    Some(all.fold(one, |a, d| Disk { letter: ALL, free: a.free + d.free, total: a.total + d.total, busy: a.busy.max(d.busy), ..a }))
+}
 /// The graphics card, and what there is to tell about it. Not every one knows its temperature.
 fn gpu(st: &State) -> (Option<&Gpu>, GpuShows) {
     let g = st.stats.gpus.first();
@@ -147,9 +155,13 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             (Some(g), GpuShows::Memory) => format!("{}, {}", percent(part(g.used, g.total)), bytes(g.used)),
             (Some(g), GpuShows::Temperature) => g.celsius.map(celsius).unwrap_or_default(),
         },
-        Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
-            DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
-            DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
+        Island::Disk => disk(st).map_or(String::new(), |d| {
+            let which = if d.letter == ALL { String::new() } else { format!("{}: ", d.letter) };
+            which
+                + &match st.cfg.bar.disk {
+                    DiskShows::Free => tr("{} free").replace("{}", &bytes(d.free)),
+                    DiskShows::Activity => tr("{} active").replace("{}", &percent(d.busy)),
+                }
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
@@ -633,7 +645,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             (g, _) => busy(f, form, CARD, g.map(|g| g.load), &st.gpu),
         },
         Island::Disk => {
-            let d = st.stats.disks.first().cloned().unwrap_or_default();
+            let d = disk(st).unwrap_or_default();
             let v = if d.total > 0 { 1.0 - part(d.free, d.total) } else { 0.0 };
             match st.cfg.bar.disk {
                 DiskShows::Free if form != Meters::Full => short(f, form, g::DISK, v, &bytes(d.free), ""),
@@ -1385,6 +1397,21 @@ mod tests {
         let now = meters(&st);
         assert_ne!(now[0], was[0]);
         assert_eq!(now[1..], was[1..]);
+    }
+
+    #[test]
+    fn the_disk_island_is_about_the_drive_that_was_chosen() {
+        use super::*;
+        let mut st = State::new(Default::default(), plain());
+        let one = |letter, free: u64, busy| Disk { letter, free: free << 30, total: 500 << 30, busy, ..Default::default() };
+        st.stats.disks = vec![one('A', 4, 0.5), one('D', 60, 0.25)];
+        let mut says = |drive: &str| {
+            st.cfg.bar.drive = drive.into();
+            DiskShows::ALL.iter().map(|shows| (st.cfg.bar.disk = *shows, detail(&st, Island::Disk, 0)).1).collect::<Vec<_>>()
+        };
+        assert_eq!(says(""), ["A: 4 GB free", "A: 50% active"]);
+        assert_eq!(says("D"), ["D: 60 GB free", "D: 25% active"]);
+        assert_eq!(says("all"), ["64 GB free", "50% active"]);
     }
 
     #[test]
