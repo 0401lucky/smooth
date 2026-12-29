@@ -1401,9 +1401,8 @@ impl App {
             _ => return,
         };
         self.close(false);
-        util::thread("open", move || {
-            util::run(&program, "", false);
-        });
+        let tools = self.st.cfg.tools.clone();
+        util::thread("open", move || crate::acts::launch(&tools, &program));
     }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();

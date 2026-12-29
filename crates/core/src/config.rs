@@ -217,6 +217,58 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub tools: Tools,
+}
+
+/// Something of Windows another program can stand in for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    TaskManager,
+    Files,
+    Settings,
+}
+/// Those programs. Empty is the one of Windows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    pub task_manager: String,
+    pub file_manager: String,
+    /// Gets the address of the page, such as `ms-settings:display`.
+    pub settings: String,
+}
+impl Tools {
+    pub fn slot(&mut self, t: Tool) -> &mut String {
+        match t {
+            Tool::TaskManager => &mut self.task_manager,
+            Tool::Files => &mut self.file_manager,
+            Tool::Settings => &mut self.settings,
+        }
+    }
+    /// The path of the program that was chosen. "Copy as path" puts quotes around it.
+    pub fn chosen(&self, t: Tool) -> Option<&str> {
+        let p = match t {
+            Tool::TaskManager => &self.task_manager,
+            Tool::Files => &self.file_manager,
+            Tool::Settings => &self.settings,
+        };
+        Some(p.trim().trim_matches('"').trim()).filter(|p| !p.is_empty())
+    }
+}
+impl Tool {
+    /// Whose work it is to open this, and the words the program gets for it.
+    pub fn of(target: &str, folder: bool) -> Option<(Tool, String)> {
+        let low = target.to_lowercase();
+        if low.starts_with("ms-settings:") {
+            return Some((Tool::Settings, target.to_owned()));
+        }
+        match low.rsplit('\\').next() {
+            Some("taskmgr.exe") => Some((Tool::TaskManager, String::new())),
+            Some("explorer.exe") => Some((Tool::Files, String::new())),
+            // After a single backslash the quote would belong to the path, as in "D:\".
+            _ if folder => Some((Tool::Files, format!("\"{target}{}\"", if target.ends_with('\\') { "\\" } else { "" }))),
+            _ => None,
+        }
+    }
 }
 
 /// Up to 0.6 there were four sizes, and they had names.
@@ -815,6 +867,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
@@ -910,6 +963,28 @@ mod tests {
         q.toggle(Focus);
         q.toggle(Cast);
         assert_eq!(q.tiles, [Sound, Network, Quiet, Cast]);
+    }
+    #[test]
+    fn a_program_stands_in_for_one_of_windows() {
+        let all = [Tool::TaskManager, Tool::Files, Tool::Settings];
+        assert!(all.iter().all(|t| Config::default().tools.chosen(*t).is_none()));
+        let mut c = Config::parse("[tools]\ntask_manager = ' \"C:\\Tools\\Tasks.exe\" '\nfile_manager = '\"\"'\nsettings = 5");
+        assert_eq!(all.map(|t| c.tools.chosen(t)), [Some(r"C:\Tools\Tasks.exe"), None, None]);
+        *c.tools.slot(Tool::Settings) = r"D:\Set.exe".into();
+        assert_eq!(c.tools.chosen(Tool::Settings), Some(r"D:\Set.exe"));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn knows_what_a_program_can_stand_in_for() {
+        let of = |t, folder| Tool::of(t, folder).unzip();
+        assert_eq!(of("ms-settings:display", false), (Some(Tool::Settings), Some("ms-settings:display".into())));
+        assert_eq!(of(r"C:\Windows\System32\Taskmgr.exe", false), (Some(Tool::TaskManager), Some(String::new())));
+        assert_eq!(of(r"C:\Windows\explorer.exe", false), (Some(Tool::Files), Some(String::new())));
+        assert_eq!(of(r"C:\My things", true).1.as_deref(), Some(r#""C:\My things""#));
+        assert_eq!(of(r"D:\", true).1.as_deref(), Some(r#""D:\\""#));
+        for other in ["https://example.org/explorer.exe?", "ms-settings-connectabledevices:devicediscovery", r"C:\a.txt", "ms-gamebar:"] {
+            assert_eq!(Tool::of(other, false), None, "{other}");
+        }
     }
     #[test]
     fn one_thing_is_changed_and_the_rest_stays() {

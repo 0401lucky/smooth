@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, DateShows, Hide, Island};
+use smooth_core::config::{Agents, AppsOn, Config, DateShows, Hide, Island, Tool};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -270,6 +270,7 @@ pub enum Act {
     /// Copy this program to the user's programs and go on from there.
     Install,
     /// Write the settings into a file of the user's choice, or take them from one.
+    ChooseTool(Tool),
     KeepSettings,
     LoadSettings,
     Claude(Claude),
