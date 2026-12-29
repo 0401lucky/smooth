@@ -544,13 +544,14 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => {
-            ui.text(tr("Play through"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            // Windows also has spatial sound, and an output of its own for each app.
+            part(ui, a.cut_top(28.0), tr("Play through"), "ms-settings:sound");
             for d in &st.sound.devices {
                 let r = a.cut_top(44.0).inset(0.0, 2.0);
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
             }
             a.cut_top(12.0);
-            ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            part(ui, a.cut_top(28.0), tr("Apps"), "ms-settings:apps-volume");
             a.cut_top(4.0);
             sessions(ui, a);
         }
@@ -562,6 +563,15 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Main if st.mixer => sessions(ui, a),
         _ => {}
     }
+}
+
+/// A heading with the way to the page of Windows that can do more.
+fn part(ui: &mut Ui, r: Rect, title: &str, page: &str) {
+    let mut r = r.inset(4.0, 0.0);
+    let more = tr("Windows settings");
+    let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &format!("{title}: {more}"), Act::Url(page.into()));
+    b.tip = Some(more.into());
+    ui.text(title, r, 12.5, 600, ui.c.dim);
 }
 
 fn session_height(st: &State) -> f32 {
