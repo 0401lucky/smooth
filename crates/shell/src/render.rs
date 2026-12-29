@@ -390,6 +390,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
+        "note" => {
+            st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+            What::Note
+        }
         "tip" => What::Tip("Visual Studio Code".into()),
         "tip-status" => What::Tip(views::bar::status(st).join(" · ")),
         "welcome0" => What::Welcome(0),

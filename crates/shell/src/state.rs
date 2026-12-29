@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, AtRest, Config, DateShows, Hide, Island, Tool};
+use smooth_core::config::{Agents, AppsOn, AtRest, Config, Corner, DateShows, Hide, Island, Tool};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -51,6 +51,8 @@ pub enum What {
     Carried(isize),
     Menu(Menu),
     Tip(String),
+    /// A notification on a card in a corner of the screen.
+    Note,
     Settings(Page),
     Welcome(u8),
 }
@@ -923,6 +925,11 @@ impl State {
     pub fn tells(&self, monitor: isize) -> bool {
         self.told_on.is_none_or(|m| m == monitor)
     }
+    /// The corner of that screen that has a card for the newest notification now.
+    pub fn card(&self, monitor: isize) -> Option<Corner> {
+        let there = self.tells(monitor) && self.toast.as_ref().is_some_and(|t| t.until > Instant::now());
+        Some(self.cfg.alerts.card).filter(|c| there && *c != Corner::Off)
+    }
     /// What the pill of that screen shows.
     pub fn pill(&self, monitor: isize) -> Pill {
         let now = Instant::now();
@@ -941,7 +948,7 @@ impl State {
     /// What it shows when that moment is over.
     pub fn pill_below(&self, monitor: isize) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor));
+        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor) && self.cfg.alerts.card == Corner::Off);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if shot.is_some() && shot > toast {
             // Of these two whichever came last.
@@ -1180,6 +1187,17 @@ pub mod tests {
         // The volume belongs to whoever turns it, wherever they look.
         st.volume_until = Some(until);
         assert_eq!([st.pill(1), st.pill(2)], [Pill::Volume, Pill::Volume]);
+    }
+    #[test]
+    fn news_is_in_the_pill_or_on_a_card() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, link: None, source: None, tray: None };
+        st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+        assert!(st.pill(1) == Pill::Toast && st.card(1).is_none());
+        st.cfg.alerts.card = Corner::TopRight;
+        assert!(st.pill(1) == Pill::Idle && st.card(1) == Some(Corner::TopRight));
+        st.told_on = Some(2);
+        assert_eq!([st.card(1), st.card(2)], [None, Some(Corner::TopRight)]);
     }
     pub fn track(app: &str, playing: bool) -> os::media::Track {
         let (title, artist) = ("Northern Lights".into(), "The Quiet Hours".into());

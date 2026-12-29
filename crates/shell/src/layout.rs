@@ -3,7 +3,7 @@ use crate::state::{State, What};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Bar, Edge, Island, Zone};
+use smooth_core::config::{Bar, Corner, Edge, Island, Zone};
 use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -168,6 +168,13 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
 pub fn follow_island(x: f32, was: Rect, is: Rect) -> f32 {
     is.x + (x - was.x).clamp(0.0, is.w)
 }
+/// A corner of the screen, clear of the bar.
+pub fn corner(st: &State, ctx: Ctx, c: Corner, s: (f32, f32)) -> Rect {
+    let left = matches!(c, Corner::TopLeft | Corner::BottomLeft);
+    let top = matches!(c, Corner::TopLeft | Corner::TopRight);
+    let far = if top == (st.cfg.bar.edge == Edge::Top) { strip(st) + MARGIN } else { MARGIN };
+    rect(if left { MARGIN } else { ctx.w - s.0 - MARGIN }, if top { far } else { ctx.h - s.1 - far }, s.0, s.1)
+}
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
@@ -222,6 +229,18 @@ mod tests {
         assert!(shown(&st, Some((Island::Pill, (456.0, 700.0)))));
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         assert!(shown(&st, None));
+    }
+    #[test]
+    fn a_card_in_a_corner_is_clear_of_the_bar() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        for edge in [Edge::Bottom, Edge::Top] {
+            st.cfg.bar.edge = edge;
+            for c in [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight] {
+                let r = corner(&st, ctx, c, (360.0, 90.0));
+                let (above, below) = if edge == Edge::Top { (strip(&st), 0.0) } else { (0.0, strip(&st)) };
+                assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.y >= above + MARGIN && r.bottom() <= ctx.h - below - MARGIN, "{edge:?} {c:?} {r:?}");
+            }
+        }
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

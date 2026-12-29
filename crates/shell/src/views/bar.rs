@@ -109,7 +109,7 @@ pub fn meters(st: &State) -> [(u32, String); 3] {
     [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i, 0)))
 }
 /// The downloaded file the pill tells about, in the list of what was copied.
-fn offered(st: &State) -> Option<u64> {
+pub fn offered(st: &State) -> Option<u64> {
     let To::File(p) = &st.toast.as_ref()?.to else { return None };
     st.stash.items.iter().find(|i| matches!(&i.kind, StashKind::Files(f) if f[..] == [p.clone()])).map(|i| i.id)
 }
@@ -143,19 +143,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
         Island::Pill => Some(match st.pill(monitor) {
-            Pill::Toast => {
-                let t = st.toast.as_ref()?;
-                (
-                    format!("{}: {}. {}", t.note.whole_sender(), t.note.title, t.note.body),
-                    match &t.to {
-                        To::Sender => Act::NoteOpen(t.note.id),
-                        To::Thread(id) => Act::Agent(id.clone()),
-                        To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
-                        To::File(p) => Act::Url(p.clone()),
-                        To::Update => Act::Open(What::Update),
-                    },
-                )
-            }
+            Pill::Toast => super::note::whole(st.toast.as_ref()?),
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
@@ -928,16 +916,10 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(8.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, to, .. }) = &st.toast else { return };
+            let Some(t @ Toast { note: n, to, .. }) = &st.toast else { return };
             let file = if let To::File(p) = to { Some(p) } else { None };
             f.gap(16.0);
-            f.add(32.0, |ui, r| match (file, smooth_core::color::Color::parse(&n.body)) {
-                (Some(p), _) => ui.picture(&IconRef::File(p.clone()), r.center(32.0, 32.0)),
-                _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-                (_, Some(picked)) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                _ if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
-                _ => ui.p.icon(g::BELL, r, 20.0, c.dim),
-            });
+            f.add(32.0, |ui, r| super::note::face(ui, t, r));
             f.gap(13.0);
             let body = n.body.replace('\n', " · ");
             let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 10.0).min(165.0));
