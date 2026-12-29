@@ -1868,9 +1868,10 @@ impl App {
             },
             reduced: !self.st.moves(),
         };
+        let round = cfg.bar.round_icons;
         self.st.colour(dark, accent);
         let dark = self.st.pal.dark;
-        if (crate::icons::LIGHT.swap(!dark, Relaxed) == dark) | (crate::icons::ROUND.swap(cfg.bar.round_icons, Relaxed) != cfg.bar.round_icons) {
+        if (crate::icons::LIGHT.swap(!dark, Relaxed) == dark) | (crate::icons::ROUND.swap(round, Relaxed) != round) {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
         self.tray_pictures();

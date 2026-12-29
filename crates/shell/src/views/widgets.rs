@@ -272,7 +272,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         let name = if n == 0 { tr("Today").to_string() } else { capital(weekday(d.date.weekday())) };
         let row = rect(r.x - 8.0, r.y + 1.0, r.w + 16.0, r.h - 2.0);
         if n == st.forecast {
-            ui.p.fill(row, 9.0, c.card);
+            ui.plate(row, 9.0, c.card);
         }
         ui.spot(row, &name, 9.0, Act::Forecast(n)).role = Role::Radio(n == st.forecast);
         ui.text(&name, r.cut_left(106.0), 13.0, 400, c.text);

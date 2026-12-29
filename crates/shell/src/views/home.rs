@@ -539,7 +539,7 @@ pub fn body(ui: &mut Ui) {
             let rows = st.note_rows();
             if let Some(first) = rows.iter().position(|r| r.open) {
                 let n = rows.iter().filter(|r| r.open).count();
-                ui.p.fill(rect(a.x, a.y + first as f32 * h + 1.0, a.w, n as f32 * h - 2.0), 12.0, c.card);
+                ui.plate(rect(a.x, a.y + first as f32 * h + 1.0, a.w, n as f32 * h - 2.0), 12.0, c.card);
             }
             for row in rows {
                 let n = &st.notes[row.i];
@@ -563,7 +563,7 @@ pub fn body(ui: &mut Ui) {
                     let b = words.cut_right(60.0);
                     let b = rect(b.x + 4.0, b.y + 3.0, 54.0, 24.0);
                     let label = if row.open { tr("Only the newest") } else { tr("Show all of them") };
-                    ui.p.fill(b, 12.0, c.card);
+                    ui.plate(b, 12.0, c.card);
                     ui.p.icon(if row.open { g::UP } else { g::DOWN }, rect(b.right() - 24.0, b.y, 20.0, b.h), 10.0, c.dim);
                     ui.right(&format!("+{}", row.behind.len()), rect(b.x, b.y, b.w - 26.0, b.h), 11.5, 600, c.dim);
                     ui.spot(b, label, 12.0, Act::Unfold(from)).detail = n.app.clone();
