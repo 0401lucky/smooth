@@ -287,6 +287,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
+        "tip-status" => What::Tip(views::bar::status(st).join(" · ")),
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),

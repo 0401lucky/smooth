@@ -275,15 +275,19 @@ pub fn opens_quick(st: &State) -> bool {
     symbols(st).iter().any(|s| !matches!(s, Symbol::Microphone | Symbol::Camera))
 }
 /// What they say, in words.
-fn status(st: &State, shown: &[Symbol]) -> String {
+pub fn status(st: &State) -> Vec<String> {
     let words = |s: &Symbol| match s {
+        Symbol::Microphone => Some(tr("{} is listening").replace("{}", &st.app_name(st.in_use.microphone.first()?))),
+        Symbol::Camera => Some(format!("{}: {}", tr("Camera in use"), st.app_name(st.in_use.camera.first()?))),
         Symbol::Network if st.net.flight => Some([tr("Airplane mode"), &st.net.name].join(" ").trim_end().to_string()),
         Symbol::Network if st.net.name.is_empty() => Some(tr("Not connected").to_string()),
         Symbol::Network => Some(st.net.name.clone()),
-        Symbol::Sound => Some(percent(st.sound.volume)),
+        Symbol::Sound if st.sound.muted => Some(tr("Muted").to_string()),
+        Symbol::Sound => Some(format!("{} {}", tr("Volume"), percent(st.sound.volume))),
+        Symbol::Battery => st.battery.as_ref().map(|b| format!("{}, {}", smooth_core::i18n::percent(b.percent), super::quick::battery(b))),
         _ => None,
     };
-    shown.iter().filter_map(words).collect::<Vec<_>>().join(", ")
+    symbols(st).iter().filter_map(words).collect()
 }
 
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
@@ -321,7 +325,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+            let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
@@ -332,17 +336,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
+                    s.tip = tip;
                 }
             };
             if let Some(w) = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather)) {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+                chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
             if let Some(l) = st.keyboard.layout() {
-                chunk(f, tr("Keyboard language"), l.name.clone(), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
+                chunk(f, tr("Keyboard language"), l.name.clone(), Some(l.name.clone()), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
                     // As wide as the widest of them, so that the clock stays where it is.
                     let widest = st.keyboard.layouts.iter().map(|l| l.short.as_str()).max_by(|a, b| f.wide(a, 12.5, 600).total_cmp(&f.wide(b, 12.5, 600)));
                     f.sized(st.keyboard.sign.unwrap_or(&l.short), widest.unwrap_or(""), 12.5, 600, c.dim);
@@ -350,7 +355,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             let shown = symbols(st);
             if !shown.is_empty() {
-                chunk(f, tr("Quick settings"), status(st, &shown), Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+                let words = status(st);
+                chunk(f, tr("Quick settings"), words.join(", "), Some(words.join(" · ")), Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                     for (n, s) in shown.iter().enumerate() {
                         if n > 0 {
                             f.gap(if matches!(shown[n - 1], Symbol::Microphone | Symbol::Camera) { 7.0 } else { 8.0 });
@@ -387,8 +393,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(6.0);
                 return;
             }
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
+            let long = smooth_core::i18n::long_date(day);
+            chunk(f, tr("Home"), format!("{long}, {}", st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(What::Home), &mut |f| {
                 let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
                 if !clock {
                     return f.text(&date, 13.0, 400, c.dim);
@@ -930,16 +936,21 @@ mod tests {
         use super::*;
         let mut st = State::new(Default::default(), plain());
         st.sound.volume = 0.4;
-        let says = |st: &State| status(st, &symbols(st));
-        assert_eq!(says(&st), "Not connected, 40%");
+        let says = |st: &State| status(st).join(" · ");
+        assert_eq!(says(&st), "Not connected · Volume 40%");
+        st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(125) });
+        assert_eq!(says(&st), "Not connected · Volume 40% · 78%, 2h 5m left");
+        (st.battery, st.sound.muted) = (None, true);
+        assert_eq!(says(&st), "Not connected · Muted");
         st.net.name = "Lighthouse".into();
         st.cfg.status.show(Symbol::Sound, false);
         assert_eq!((says(&st), opens_quick(&st)), ("Lighthouse".into(), true));
         st.net.flight = true;
         assert_eq!(says(&st), "Airplane mode Lighthouse");
         st.cfg.status.show(Symbol::Network, false);
-        st.in_use.microphone = vec![Default::default()];
+        st.in_use.microphone = vec!["C:\\Recorder.exe".into()];
         assert_eq!((symbols(&st), opens_quick(&st)), (vec![Symbol::Microphone], false), "a program that listens does not do so for ever");
+        assert_eq!(says(&st), "Recorder is listening");
         // With nothing left the time stays, or there would be nothing to point at.
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
