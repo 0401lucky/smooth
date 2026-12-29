@@ -11,6 +11,7 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::lyrics::{self, Line};
 use smooth_core::release::{Release, Version};
+use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::{Aside, Task};
@@ -31,6 +32,7 @@ pub enum What {
     /// The music card of Home on its own.
     Player,
     Start,
+    StartFolder(u32),
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -67,6 +69,7 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    StartFolder(u32),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -124,6 +127,7 @@ pub enum Tab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
+    FolderName,
     Todo,
     Agenda,
     Timer,
@@ -196,6 +200,12 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    StartTile(Tile),
+    EditFolder(u32),
+    Ungroup(u32),
+    /// Put an app into a folder, or into a new one together with another.
+    Group(String, Tile),
+    MoveOut(u32, String),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -535,6 +545,8 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    pub start_folder: Option<u32>,
+    pub pin_drag: Option<smooth_core::start::Drag>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -682,6 +694,8 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            start_folder: None,
+            pin_drag: None,
             clips: vec![],
             sort: Sort::All,
             selected: 0,
@@ -792,6 +806,12 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    pub fn start_pins(&self) -> StartPins {
+        self.cfg.bar.start_pins.clone().unwrap_or_else(|| StartPins::from_bar(self.pins()))
+    }
+    pub fn start_folder(&self) -> Option<&Folder> {
+        self.cfg.bar.start_pins.as_ref()?.folder(self.start_folder?)
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {

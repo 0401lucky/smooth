@@ -373,7 +373,8 @@ pub struct Bar {
     /// Apps whose windows are shown even if they ask to be left out.
     pub always_show: Vec<String>,
     pub icons: BTreeMap<String, String>,
-    pub start_pins: Option<Vec<String>>,
+    /// Start follows the bar until its first edit.
+    pub start_pins: Option<crate::start::StartPins>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
 }
@@ -927,6 +928,9 @@ impl Config {
         self.bar.repair();
         let mut seen = std::collections::HashSet::new();
         self.quick.tiles.retain(|t| seen.insert(*t));
+        if let Some(pins) = &mut self.bar.start_pins {
+            pins.repair();
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

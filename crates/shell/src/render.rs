@@ -162,6 +162,32 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "start-folders" | "start-folder" | "start-rename" => {
+            use smooth_core::start::Tile;
+            let mut pins = st.start_pins();
+            let app = |i: usize| Tile::App(st.taskbar_pins[i].clone());
+            pins.group(&app(2), &app(1), tr("Apps"));
+            pins.group(&app(3), &Tile::Folder(1), tr("Apps"));
+            st.cfg.bar.start_pins = Some(pins);
+            if name != "start-folders" {
+                st.start_folder = Some(1);
+            }
+            if name == "start-rename" {
+                let mut field = TextBox::new(tr("Apps"));
+                field.select_all();
+                st.field = Some(Field::FolderName);
+                st.drafts.insert(Field::FolderName, field);
+            }
+            What::Start
+        }
+        "start-new-folder" | "start-insert" => {
+            use smooth_core::start::{Drag, Tile, Zone};
+            let mut d = Drag::new(&st.start_pins(), None, &Tile::App(st.taskbar_pins[3].clone()))?;
+            d.aim(Some(if name == "start-new-folder" { Zone::Over(1) } else { Zone::Between(1) }), false);
+            d.arm();
+            st.pin_drag = Some(d);
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -618,6 +644,15 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
+                if let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) {
+                    for (i, tile) in d.tiles.iter().enumerate() {
+                        if i != d.from {
+                            if let Some(&r) = ui.out.pin_cells.get(d.position(i)) {
+                                views::start::paint_tile(&ui, r, tile, d.preview(i));
+                            }
+                        }
+                    }
+                }
                 let o = ui.out;
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
@@ -674,6 +709,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> R
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
                 glass(p, st, r, views::radius(x, r.h));
                 view(p, st, ctx, x, r, scroll);
+                if let Some(f) = st.start_folder().filter(|_| *x == What::Start) {
+                    let sheet = What::StartFolder(f.id);
+                    let (w, h) = views::start::folder_size(st, ctx);
+                    let folder = r.center(w, h);
+                    let radius = views::radius(&sheet, h);
+                    p.fill(folder, radius, st.pal.tint.0.alpha(1.0));
+                    glass(p, st, folder, radius);
+                    view(p, st, ctx, &sheet, folder, scroll);
+                }
             }
         }
     })?;
