@@ -422,7 +422,7 @@ fn id_of(m: HMONITOR) -> isize {
     m.0 as isize
 }
 /// Show one window as it is and the others as glass, without touching any of them. `target`: the
-/// window, and ours that stays above it; `None` ends it. Windows gives this away only by its number.
+/// window, or 0 for the desktop, and ours that stays above it; `None` ends it. Windows gives this away only by its number.
 pub fn peek(target: Option<(isize, isize)>) -> bool {
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     type Preview = unsafe extern "system" fn(BOOL, HWND, HWND, u32, *const RECT) -> HRESULT;
@@ -431,7 +431,7 @@ pub fn peek(target: Option<(isize, isize)>) -> bool {
         // DwmpActivateLivePreview
         let Some(entry) = GetModuleHandleW(w!("dwmapi.dll")).ok().and_then(|m| GetProcAddress(m, PCSTR(113 as _))) else { return false };
         let preview = std::mem::transmute::<unsafe extern "system" fn() -> isize, Preview>(entry);
-        preview(target.is_some().into(), hwnd(window), hwnd(above), 3, std::ptr::null()).is_ok()
+        preview(target.is_some().into(), hwnd(window), hwnd(above), if window == 0 { 1 } else { 3 }, std::ptr::null()).is_ok()
     }
 }
 

@@ -480,6 +480,7 @@ Only windows of this screen = Uniquement les fenêtres de cet écran
 The one the pointer is on = Celui où se trouve le pointeur
 Choose only by click = Choisir uniquement d'un clic
 Pointing at a window does not select it = Survoler une fenêtre ne la sélectionne pas
+Shows a window while pointing at its preview, and the desktop at its button = Affiche la fenêtre au survol de sa miniature, et le bureau au survol de son bouton
 Show new songs in the pill = Afficher les nouveaux titres dans la pilule
 For a moment, also while it shows something else = Un instant, même si elle affiche autre chose
 Hidden from the bar = Masquées de la barre

@@ -481,6 +481,7 @@ Only windows of this screen = Csak ennek a képernyőnek az ablakai
 The one the pointer is on = Azé, amelyiken a mutató van
 Choose only by click = Választás csak kattintással
 Pointing at a window does not select it = Az ablakra mutatás még nem jelöli ki
+Shows a window while pointing at its preview, and the desktop at its button = Az előnézetre mutatva az ablakot, a gombjára mutatva az asztalt mutatja
 Show new songs in the pill = Új számok megjelenítése a pirulában
 For a moment, also while it shows something else = Egy pillanatra, akkor is, ha épp mást mutat
 Hidden from the bar = Elrejtve a sávról

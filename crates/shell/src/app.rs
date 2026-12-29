@@ -270,7 +270,7 @@ pub struct App {
     pub dropping: bool,
     /// The list whose edge it is at.
     pub edge: Option<(isize, Slot)>,
-    /// The window that is shown whole while pointing at its preview.
+    /// The window that is shown whole while pointing at its preview, or 0 for the desktop.
     pub peeked: Option<isize>,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
@@ -638,7 +638,7 @@ impl App {
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
         }
-        if self.peeked.is_some_and(|h| !self.peek_panel_hovered() || !self.st.wins.iter().any(|w| w.hwnd == h)) {
+        if self.peeked.is_some_and(|h| !self.looks_at(h)) {
             self.end_peek();
         }
         let now = Instant::now();
