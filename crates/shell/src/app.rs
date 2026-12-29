@@ -2390,7 +2390,10 @@ impl App {
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = in_sight(&self.st.wins, &behind).find(|w| w.monitor == s.m.id).map(|w| w.hwnd);
-            if self.xbox || scaled.contains(&s.m.id) || [Some(front).filter(|h| !behind.contains(h)), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
+            if self.xbox
+                || scaled.contains(&s.m.id)
+                || [Some(front).filter(|h| !behind.contains(h)), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id) && !wins::lies_over(h, s.input))
+            {
                 covered.push(s.m.id);
             }
         }
@@ -2440,7 +2443,7 @@ impl App {
             self.leave_to_game();
         }
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
+        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
         self.aside();
