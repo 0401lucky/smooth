@@ -50,7 +50,11 @@ def verify_exe(exe):
 FROZEN_URL = 'https://github.com/0401lucky/smooth/releases/download/v0.6.2/smooth.exe'
 FROZEN_SHA256 = '6881fc622c8f4b20fe9d2c697cfa3446d861d44466f5a3561e527625cc8a784a'
 FROZEN_SIZE = 4419584
-FROZEN_RED = 'FAIL COLD LATE_MISSING'
+FROZEN_REDS = {
+    'FAIL COLD LATE_MISSING': 'deferred only (ready/new visible)',
+    'FAIL COLD EARLY_REPLAY_BEFORE_RECEIVER': 'first native replay while Explorer still primary; both pre-registered icons absent/new visible',
+    'FAIL COLD STARTUP_ANNOUNCEMENT_MISSING': 'armed live listener received no startup announcement; both pre-registered icons absent/new visible',
+}
 
 
 def verified_frozen(path):
@@ -188,8 +192,10 @@ def run(exe, root, frozen_red=False):
     close = winapi(kernel, 'CloseHandle', W.BOOL, W.HANDLE)
     try:
         expect('READY', 12)
-        baseline_reproduced = False
+        baseline_red = None
         for phase in ('COLD', 'WARM'):
+            send('ARM ' + phase)
+            expect('ARMED ' + phase, 10)
             proc = subprocess.Popen([str(exe)], env=env)
             watcher = None
             try:
@@ -206,10 +212,11 @@ def run(exe, root, frozen_red=False):
                 watcher = watch_handle(exe, proc.pid, env, open_process)
                 send(phase + ' ' + str(proc.pid))
                 if frozen_red:
-                    expect(FROZEN_RED, 55)
-                    baseline_reproduced = True
+                    baseline_red = receive(60)
+                    if baseline_red not in FROZEN_REDS:
+                        raise RuntimeError(f'Pinned baseline precise UI assertion missing; observed {baseline_red!r}')
                 else:
-                    expect('PASS ' + phase, 55)
+                    expect('PASS ' + phase, 60)
             finally:
                 # On an assertion failure, still take the ordinary quit path so
                 # the hosted desktop is restored. Never terminate Explorer.
@@ -233,14 +240,14 @@ def run(exe, root, frozen_red=False):
                     if watcher:
                         close(watcher)
             if frozen_red:
-                if not baseline_reproduced or phase != 'COLD':
+                if baseline_red not in FROZEN_REDS or phase != 'COLD':
                     raise RuntimeError('Pinned baseline did not reproduce the expected omission')
                 # Native Explorer is back; the fixture can now remove every
                 # owned icon through the real API and confirm its final code.
                 send('STOP')
                 if app.wait(timeout=8) != 42:
                     raise RuntimeError('Frozen fixture did not exit through its precise assertion and clean native tray teardown')
-                print('FROZEN RED: only deferred tray button absent; ready/new controls, Explorer restoration and fixture cleanup verified', flush=True)
+                print('FROZEN RED: ' + FROZEN_REDS[baseline_red] + '; 18.5s actual UI, original Explorer restoration and native fixture cleanup verified', flush=True)
                 return
             print(phase + ': synthetic tray buttons, exact-once/absent controls and desktop restoration passed', flush=True)
         send('STOP')
@@ -248,7 +255,13 @@ def run(exe, root, frozen_red=False):
             raise RuntimeError('Synthetic shell notification client did not shut down cleanly')
     finally:
         if app.poll() is None:
-            app.stdin.close()  # EOF closes its own synthetic icons and windows
+            # The phase finally above has restored Explorer first. Ask even
+            # a failed fixture to dispose its own icons through the real API.
+            try:
+                send('STOP')
+            except (BrokenPipeError,OSError):
+                pass
+            app.stdin.close()
             try:
                 app.wait(timeout=4)
             except subprocess.TimeoutExpired:
@@ -272,21 +285,20 @@ if __name__ == '__main__':
     own_pr = (event == 'pull_request' and os.environ.get('GITHUB_HEAD_REF') == wanted_branch and
               document['pull_request']['head']['repo']['full_name'] == guard['GITHUB_REPOSITORY'] and
               document['pull_request']['base']['repo']['full_name'] == guard['GITHUB_REPOSITORY'])
-    dispatch = (sys.argv[1:] == ['--compare-frozen-v0.6.2'] and
-                os.environ.get('GITHUB_WORKFLOW') == 'ci' and
-                os.environ.get('SMOOTH_TRAY_COMPARE') == 'true' and
-                (own_pr or (event == 'workflow_dispatch' and
-                            os.environ.get('GITHUB_REF') == 'refs/heads/' + wanted_branch)))
-    event_allowed = dispatch or (len(sys.argv) == 1 and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request')
+    frozen = (sys.argv[1:] == ['--frozen-v0.6.2-only'] and own_pr and
+              os.environ.get('GITHUB_WORKFLOW') == 'ci' and
+              os.environ.get('SMOOTH_TRAY_COMPARE') == 'true')
+    event_allowed = frozen or (len(sys.argv) == 1 and event == 'pull_request')
     if sys.platform != 'win32' or not event_allowed or any(os.environ.get(k) != v for k,v in guard.items()):
-        raise SystemExit('Requires the dedicated public fork PR job or exact diagnostic dispatch on a disposable GitHub-hosted Windows Server')
+        raise SystemExit('Requires the dedicated public fork PR job or exact frozen diagnostic branch on a disposable GitHub-hosted Windows Server')
     repo = document['repository']
     if repo['private'] or repo['full_name'] != guard['GITHUB_REPOSITORY'] or sys.getwindowsversion().product_type != 3:
         raise SystemExit('Expected public fork and Windows Server; this is not a work-PC diagnostic')
     host_platform()
-    exe = (Path(os.environ['GITHUB_WORKSPACE']) / 'target/x86_64-pc-windows-msvc/release/smooth.exe').resolve(strict=True)
-    if dispatch:
+    if frozen:
         with temporary_probe_dir('Smooth-Tray-Frozen-') as root:
             run(fetch_frozen(root), root, frozen_red=True)
-    with temporary_probe_dir('Smooth-Tray-Boot-') as root:
-        run(exe, root)
+    else:
+        exe = (Path(os.environ['GITHUB_WORKSPACE']) / 'target/x86_64-pc-windows-msvc/release/smooth.exe').resolve(strict=True)
+        with temporary_probe_dir('Smooth-Tray-Boot-') as root:
+            run(exe, root)

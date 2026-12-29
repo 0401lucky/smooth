@@ -23,7 +23,10 @@ class NativeTrayBoot {
     static Control dispatch;
     static Listener owner, readyReceiver, delayedReceiver, targetedReceiver;
     static IntPtr startingBar;
-    static int bootReplay, delayedReplays, firstPhaseReplays, directReplays;
+    static int delayedReplays, firstPhaseReplays, directReplays;
+    static bool armed, firstRoutedWhileExplorerPrimary, initialRegistrations;
+    static int phaseAnnouncements, rawAnnouncements;
+    static uint firstProxyPid;
     static Exception uiError;
     static System.Windows.Forms.Timer armDelayed;
     static int finalCode;
@@ -45,6 +48,7 @@ class NativeTrayBoot {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
 
     // Broadcasts do not reach a message-only window. This is a normal tray icon
     // callback HWND. The application uses separate top-level windows to learn of
@@ -72,9 +76,10 @@ class NativeTrayBoot {
             icon=SystemIcons.Information.Handle, tip=labels[id], state=hidden.Contains(id)?1u:0u,
             mask=1, info="", title="", infoFlags=0, balloon=IntPtr.Zero, guid=id==2?lateGuid:Guid.Empty };
     }
-    static void Put(uint id) {
+    static void Put(uint id, bool requireAdd=false) {
         Data d = Packet(id, Message|Icon|Tip|State|ShowTip);
-        Need(Notify(Add,ref d) || Notify(Modify,ref d), "shell refused owned tray icon registration");
+        bool added=Notify(Add,ref d);
+        Need(added || (!requireAdd && Notify(Modify,ref d)), "shell refused owned tray icon registration: "+labels[id]);
         d = Packet(id,0); d.version=4;
         Need(Notify(SetVersion,ref d), "shell refused callback version");
         alive.Add(id);
@@ -90,21 +95,52 @@ class NativeTrayBoot {
         Need(Notify(Modify,ref d),"shell refused hidden-state change");
     }
     static IntPtr Tray() { return FindWindow("Shell_TrayWnd",null); }
+    static uint ReceiverPid() {
+        uint pid; GetWindowThreadProcessId(Tray(),out pid); return pid;
+    }
+    static uint OtherTrayPid() {
+        IntPtr h=IntPtr.Zero;
+        while((h=FindWindowEx(IntPtr.Zero,h,"Shell_TrayWnd",null))!=IntPtr.Zero) {
+            if(h==startingBar) continue;
+            uint pid; GetWindowThreadProcessId(h,out pid);
+            if(pid!=0) return pid;
+        }
+        return 0;
+    }
+    static void Arm(bool cold) {
+        Need(Tray()==startingBar && OtherTrayPid()==0,"fixture arm needs restored original Explorer receiver");
+        Need(initialRegistrations && alive.Contains(1) && alive.Contains(2) &&
+             IsWindow(readyReceiver.Handle) && IsWindow(owner.Handle),"owned pre-registered icons and listener must be live");
+        Need(!armed,"fixture already armed");
+        phaseAnnouncements=0; rawAnnouncements=0; firstProxyPid=0;
+        firstRoutedWhileExplorerPrimary=false; armed=true;
+        Console.Error.WriteLine((cold?"COLD":"WARM")+": armed own listener before launch");
+    }
     static void EarlyReplay() {
-        // Do not confuse unrelated idle-shell broadcasts before startup with
-        // the first takeover contact. Background fixture never adjusts Z-order.
-        if(Tray()==startingBar && bootReplay==0) return;
-        bootReplay++;
+        if(!armed) return;
+        rawAnnouncements++;
+        uint alternative=OtherTrayPid();
+        if(alternative==0) return; // isolate unrelated native-shell announcements
+        bool first=phaseAnnouncements++==0;
+        IntPtr before=Tray();
         if(alive.Contains(1)) Put(1);
+        IntPtr after=Tray();
+        if(first) {
+            firstProxyPid=alternative;
+            // Both observations bracket the documented native registration call.
+            // Never force the receiving window to the top or send an extra TBC.
+            firstRoutedWhileExplorerPrimary=before==startingBar && after==startingBar;
+            Console.Error.WriteLine("Observed TaskbarCreated with replacement receiver present; ready icon registration accepted, original Explorer primary before and after registration: "+firstRoutedWhileExplorerPrimary);
+        }
         if(alive.Contains(3)) Put(3);
-        if(bootReplay==1) {
-            // No deferred icon registration here. Only after this initial
-            // enumeration finished does the second component start listening;
-            // it will re-add solely in response to an actual later broadcast.
+        if(delayedReceiver==null && armDelayed==null) {
+            // Listener starts after the first actual announcement. The
+            // deferred icon never proactively ADDs in this path.
             armDelayed=new System.Windows.Forms.Timer { Interval=160 };
             armDelayed.Tick += delegate {
                 armDelayed.Stop(); armDelayed.Dispose(); armDelayed=null;
                 delayedReceiver=new Listener(false, delegate {
+                    if(!armed || OtherTrayPid()==0) return;
                     delayedReplays++;
                     if(alive.Contains(2)) Put(2);
                 });
@@ -168,28 +204,45 @@ class NativeTrayBoot {
         Until(()=>Buttons(pid,name).Count==want,timeout,
             "Visible synthetic tray button count did not reach "+want+" for "+name);
     }
-    // A diagnostic run against the pinned old release may accept this precise
-    // assertion (and only this assertion). A lost Quick panel, duplicate
-    // icons, process death or fixture fault are not a valid old-release red.
-    class DeferredRegistrationMissing : Exception {
-        public DeferredRegistrationMissing() : base("Visible synthetic tray button count did not reach 1 for "+Late) {}
+    // Distinct, exact old-release failure classifications. None excuses
+    // a dead fixture, missing UI/control, arbitrary timeout, or duplicates.
+    class StartupRegistrationMissing : Exception {
+        public readonly string Marker;
+        public StartupRegistrationMissing(string marker,string detail) : base(detail) { Marker=marker; }
     }
-    static void Deferred(int pid, bool cold) {
+    static void Recovered(int pid, bool cold) {
         Stopwatch sw=Stopwatch.StartNew();
-        int max=0;
+        int maxEarly=0, maxLate=0, controlledSamples=0;
         do {
-            int n=Buttons(pid,Late).Count;
-            if(n==1) return;
-            max=Math.Max(max,n);
+            int ready=Buttons(pid,Early).Count, deferred=Buttons(pid,Late).Count;
+            maxEarly=Math.Max(maxEarly,ready); maxLate=Math.Max(maxLate,deferred);
+            if(ready==1 && deferred==1) {
+                Need(OnUI(()=>phaseAnnouncements>0 && firstProxyPid==pid && delayedReceiver!=null &&
+                     delayedReplays>(cold?0:firstPhaseReplays)),"icons appeared without the intended replay lifecycle");
+                if(cold) firstPhaseReplays=OnUI(()=>delayedReplays);
+                Console.Error.WriteLine((cold?"COLD":"WARM")+": ready/deferred registered exactly once after actual replay");
+                return;
+            }
+            if(cold && ReceiverPid()==pid && Buttons(pid,"Pin icons").Count==1 &&
+               Buttons(pid,After).Count==1) controlledSamples++;
             Thread.Sleep(120);
         } while(sw.ElapsedMilliseconds<18500);
-        // A UIA/COM query exception must propagate as an infrastructure
-        // failure, never be mistaken for the elapsed 18.5-second assertion.
-        if(cold && max==0 && Buttons(pid,"Pin icons").Count==1 &&
-           Buttons(pid,Early).Count==1 && Buttons(pid,After).Count==1 &&
-           OnUI(()=>bootReplay>0 && delayedReceiver!=null && delayedReplays==0))
-            throw new DeferredRegistrationMissing();
-        throw new TimeoutException("Visible synthetic tray button count did not reach 1 for "+Late);
+        bool controlled=cold && controlledSamples>=2 && ReceiverPid()==pid &&
+            Buttons(pid,"Pin icons").Count==1 && Buttons(pid,After).Count==1 &&
+            OnUI(()=>armed && initialRegistrations && alive.Contains(1) && alive.Contains(2) &&
+                 IsWindow(readyReceiver.Handle) && IsWindow(owner.Handle));
+        if(controlled && maxLate==0 && maxEarly==1 && Buttons(pid,Early).Count==1 &&
+           OnUI(()=>phaseAnnouncements>0 && firstProxyPid==pid && delayedReceiver!=null && delayedReplays==0))
+            throw new StartupRegistrationMissing("LATE_MISSING","Only deferred tray icon absent for 18.5s; early and new icon present");
+        if(controlled && maxEarly==0 && maxLate==0 &&
+           OnUI(()=>phaseAnnouncements>0 && firstProxyPid==pid && firstRoutedWhileExplorerPrimary &&
+                delayedReceiver!=null && delayedReplays==0))
+            throw new StartupRegistrationMissing("EARLY_REPLAY_BEFORE_RECEIVER","Both pre-registered icons absent for 18.5s; first announcement/accepted native replay occurred while Explorer was still primary, new icon present");
+        if(controlled && maxEarly==0 && maxLate==0 &&
+           OnUI(()=>rawAnnouncements==0 && phaseAnnouncements==0 && delayedReceiver==null && delayedReplays==0))
+            throw new StartupRegistrationMissing("STARTUP_ANNOUNCEMENT_MISSING","Both pre-registered icons absent for 18.5s; armed live listener received no TaskbarCreated, new icon present");
+        throw new TimeoutException("Ready/deferred tray controls did not reach exactly one; max ready="+maxEarly+", max deferred="+maxLate+", controlled samples="+controlledSamples+
+            ", startup announcements="+OnUI(()=>phaseAnnouncements)+", raw="+OnUI(()=>rawAnnouncements));
     }
     static void Phase(int pid,bool cold) {
         // The taskbar can briefly give Z order back to Explorer while the
@@ -198,23 +251,23 @@ class NativeTrayBoot {
         // synthesize a second TaskbarCreated to make this assertion pass.
         int primarySamples=0;
         Until(delegate {
-            uint primary;
-            GetWindowThreadProcessId(Tray(),out primary);
-            primarySamples=primary==pid?primarySamples+1:0;
+            primarySamples=ReceiverPid()==pid?primarySamples+1:0;
             return primarySamples>=2;
         },6500,"the launched Smooth process did not become the stable primary tray receiver");
         Console.Error.WriteLine((cold?"COLD":"WARM")+": primary notification receiver belongs to the launched Smooth");
-        Until(()=>OnUI(()=>delayedReceiver!=null),7000,"did not witness the first takeover broadcast");
-        OneQuick(pid);
-        Count(pid,Early,1,7000); // control: ordinary early registrant
         if(cold) {
-            OnUI(()=>Put(3)); // app arrives after the host was ready
-            Count(pid,After,1,5000);
+            // Positive new-registration control before opening Quick, so the
+            // panel is available even when both pre-registered icons are lost.
+            OnUI(delegate {
+                Need(armed && ReceiverPid()==pid,"not the launched primary receiver before new ADD");
+                Put(3,true);
+                Need(ReceiverPid()==pid,"primary receiver changed during new ADD");
+            });
+            Console.Error.WriteLine("COLD: ordinary new icon ADD accepted by the active receiver");
         }
-        Deferred(pid,cold); // the actual cold-start omission in v0.6.2
-        int replies=OnUI(()=>delayedReplays);
-        Need(replies > (cold ? 0 : firstPhaseReplays),"no new replay reached this component on this host");
-        if(cold) firstPhaseReplays=replies;
+        OneQuick(pid);
+        if(cold) Count(pid,After,1,5000);
+        Recovered(pid,cold);
 
         // A separate message-only owner cannot hear TaskbarCreated broadcasts
         // or be reached by enumerating top-level windows. Explorer still has
@@ -255,22 +308,29 @@ class NativeTrayBoot {
             while((line=Console.ReadLine())!=null) {
                 if(line=="STOP") break;
                 string[] parts=line.Split(' ');
+                if(parts.Length==2 && parts[0]=="ARM" && (parts[1]=="COLD" || parts[1]=="WARM")) {
+                    OnUI(()=>Arm(parts[1]=="COLD"));
+                    Console.WriteLine("ARMED "+parts[1]); Console.Out.Flush();
+                    continue;
+                }
                 int pid; Need(parts.Length==2 && (parts[0]=="COLD" || parts[0]=="WARM"),"bad phase");
                 Need(int.TryParse(parts[1],out pid) && pid>0,"bad process");
-                Phase(pid,parts[0]=="COLD");
+                try { Phase(pid,parts[0]=="COLD"); }
+                finally { dispatch.Invoke(new Action(()=>armed=false)); }
                 Console.WriteLine("PASS "+parts[0]); Console.Out.Flush();
             }
-        } catch(DeferredRegistrationMissing e) {
+        } catch(StartupRegistrationMissing e) {
             Console.Error.WriteLine("Tray startup probe: "+e.Message);
-            Console.WriteLine("FAIL COLD LATE_MISSING"); Console.Out.Flush();
+            Console.WriteLine("FAIL COLD "+e.Marker); Console.Out.Flush();
             finalCode=42;
-            // Allow the parent to restore native Explorer first, then clean
-            // our still-live tray owners through the real shell. EOF or any
-            // other command is a diagnostic failure.
             if(Console.ReadLine()!="STOP") finalCode=2;
         } catch(Exception e) {
             Console.Error.WriteLine("Tray startup probe: "+e.GetBaseException().Message);
+            Console.WriteLine("FAIL FIXTURE"); Console.Out.Flush();
             finalCode=2;
+            // Even a failed infrastructure assertion must keep its icon
+            // owners alive until native Explorer is restored by the parent.
+            Console.ReadLine();
         } finally {
             dispatch.BeginInvoke(new Action(Application.ExitThread));
         }
@@ -287,7 +347,10 @@ class NativeTrayBoot {
                 directReplays++;
                 if (alive.Contains(5)) Put(5);
             });
-            Put(1); Put(2); Put(4); Put(5); // independent icons already accepted before Smooth starts
+            Put(1,true); Put(2,true); Put(4,true); Put(5,true);
+            Need(Tray()==startingBar && OtherTrayPid()==0,"native receiver changed during initial registration");
+            initialRegistrations=true;
+            Console.Error.WriteLine("Four independent native icon ADD/SETVERSION registrations accepted by the original Explorer before Smooth launch");
             var commands=new Thread(Commands); commands.SetApartmentState(ApartmentState.MTA); commands.IsBackground=true;
             commands.Start(); Application.Run();
         } catch(Exception e) { Console.Error.WriteLine(e.GetBaseException().Message); finalCode=2; }
