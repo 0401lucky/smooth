@@ -1653,6 +1653,10 @@ impl App {
             Msg::Downloaded(d) => self.downloaded(d),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
+            Msg::Unheard(id) => {
+                self.unanswered = None;
+                self.show(&id);
+            }
             Msg::NotOpened(name) => self.say(tr("That did not work"), &name),
             Msg::Dropped(all, after) => self.pin_dropped(&all, after.as_deref()),
             Msg::Icon(k, p) => {
@@ -2908,7 +2912,7 @@ impl App {
         if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.contains(&id) {
             let app = self.st.app_name(&id);
             let body = tr("Wants your attention").into();
-            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, link: None, source: None, tray: None, asks: false });
+            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
         }
     }
     /// The screen that tells about what has just come; none if all of them do.
@@ -2940,7 +2944,7 @@ impl App {
             body: body.into(),
             at: util::now(),
             face: None,
-            link: None,
+            click: None,
             source: None,
             tray: None,
             asks: false,
@@ -3061,7 +3065,7 @@ impl App {
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, source: None, tray: icon, asks: false });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, asks: false });
                 }
             }
         }

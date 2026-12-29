@@ -1046,7 +1046,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         body: body.into(),
         at: utc - ago,
         face: None,
-        link: None,
+        click: None,
         source: None,
         asks: false,
         tray: None,
