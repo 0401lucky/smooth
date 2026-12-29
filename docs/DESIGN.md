@@ -523,6 +523,16 @@ All banners of Windows share one window. To hide them, it is moved below the scr
 place for the next one, so there is nothing to undo, however Smooth ends. A banner with something to answer keeps its place, and so does one that no
 new notification explains.
 
+## Calendars
+
+A `Date` is always a Gregorian one, in the files, in what is typed and in every sum. Another calendar is only a way to show it: the
+second one under *Settings → General*, for the small days below those of the month. Nothing of this comes from tables of our own. Windows has it all in its ICU (`platform/calendars.rs`), which is loaded when such a calendar is first needed and
+writes a day once: number, month, year, and the way a language puts them together. The lunar ones of East Asia are written as at home, also in
+other languages, as Windows does it on its taskbar. Only the Vietnamese one is not in Windows, and is worked out from the moon and the sun
+(`core/calendars.rs`).
+
+A week begins with the day the region of Windows says, unless another one is chosen.
+
 ## Timers and events
 
 A stopwatch is a timer that counts up, and a break after focus is an ordinary timer. So both are in the same place. Each change is written down at once,

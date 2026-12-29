@@ -540,6 +540,10 @@ pub fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
+/// The number of the first day of a month in a date: `1`, or `1er` in French.
+pub fn first_day() -> &'static str {
+    current().head().first_day
+}
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
     let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
@@ -730,6 +734,7 @@ mod tests {
         set_language("fr");
         assert_eq!([plural(0, "day", "days"), plural(1, "day", "days"), plural(2, "day", "days")], ["0 jour", "1 jour", "2 jours"].map(String::from));
         assert_eq!((long_date(crate::date::Date::new(2027, 1, 1)), pair("Wi-Fi", 1)), ("vendredi 1er janvier".into(), "Wi-Fi\u{a0}: 1".into()));
+        assert_eq!(crate::calendars::Day::read("1|rajab|rajab|1448|1 rajab|1/7/1448").unwrap().full, "1er rajab");
         set_language("en");
     }
     #[test]

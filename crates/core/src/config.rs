@@ -153,6 +153,10 @@ choice!(
     /// The day a week begins with. `Auto`: the one Windows has for the region.
     Week { Auto, Monday, Saturday, Sunday }
 );
+choice!(
+    /// The calendars a day can be shown in.
+    Calendar { Off, Gregorian, Persian, Islamic, Hebrew, Chinese, Vietnamese, Korean }
+);
 choice!(Units { Celsius, Fahrenheit });
 choice!(
     /// How Start shows all apps: as tiles, or as a list under letters.
@@ -414,6 +418,8 @@ pub struct General {
     pub search_key: bool,
     pub clock: Clock,
     pub week: Week,
+    /// Another one, whose days stand below those of the month.
+    pub second_calendar: Calendar,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
@@ -1087,6 +1093,7 @@ impl Default for General {
             search_key: true,
             clock: Clock::Auto,
             week: Week::Auto,
+            second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
         }

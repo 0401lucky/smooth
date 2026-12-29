@@ -715,7 +715,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(6.0);
                 return;
             }
-            let long = smooth_core::i18n::long_date(day);
+            let long = smooth_core::i18n::long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
             let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
             chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
                 let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));

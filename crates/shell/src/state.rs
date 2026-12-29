@@ -2,8 +2,9 @@
 use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
+use smooth_core::calendars::Day;
 use smooth_core::color::{Color, Contrast, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
+use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -89,6 +90,8 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// The calendars to choose the second one from.
+    SecondCalendar,
     /// The typefaces to choose from.
     Fonts,
     /// The screens to change the settings for.
@@ -1038,6 +1041,11 @@ impl State {
             self.clock(smooth_core::date::minutes(secs))
         }
     }
+    /// A day in the second calendar, if there is one.
+    pub fn second(&self, day: Date) -> Option<Rc<Day>> {
+        let of = self.cfg.general.second_calendar;
+        (of != Calendar::Gregorian).then(|| os::calendars::day(of, day))?
+    }
     /// Today as the bar would show it.
     pub fn bar_date(&self, how: DateShows) -> String {
         let (day, d) = (self.today(), smooth_core::i18n::weekday_alone(self.today().weekday()));
@@ -1594,6 +1602,12 @@ pub mod tests {
         st.day = Date::new(2026, 1, 31);
         assert_eq!(st.leaf(-1, false), Date::new(2026, 1, 24));
         assert_eq!([st.leaf(1, true), st.leaf(-2, true)], [Date::new(2026, 2, 28), Date::new(2025, 11, 30)]);
+        // What does not say more than the month itself says nothing.
+        let mut second = |of| {
+            st.cfg.general.second_calendar = of;
+            st.second(st.day).map(|d| d.full.clone())
+        };
+        assert_eq!([Calendar::Off, Calendar::Gregorian, Calendar::Vietnamese].map(&mut second), [None, None, Some("13/12".into())]);
     }
     #[test]
     fn a_stale_notification_click_cannot_open_a_different_toast() {

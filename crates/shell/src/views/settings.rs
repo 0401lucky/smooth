@@ -272,6 +272,19 @@ macro_rules! picks {
     };
 }
 
+pub fn calendar_name(of: Calendar) -> &'static str {
+    match of {
+        Calendar::Off => tr("Off"),
+        Calendar::Gregorian => tr("Gregorian calendar"),
+        Calendar::Persian => tr("Persian calendar"),
+        Calendar::Islamic => tr("Islamic calendar"),
+        Calendar::Hebrew => tr("Hebrew calendar"),
+        Calendar::Chinese => tr("Chinese lunar calendar"),
+        Calendar::Vietnamese => tr("Vietnamese lunar calendar"),
+        Calendar::Korean => tr("Korean lunar calendar"),
+    }
+}
+
 /// A way to show the date is called what it looks like today.
 pub fn date_name(st: &State, d: DateShows) -> String {
     if d == DateShows::Off {
@@ -321,9 +334,18 @@ pub fn island_name(i: Island) -> &'static str {
 /// The keys whose settings are on a page.
 fn keys_of(p: Page) -> &'static [&'static str] {
     match p {
-        Page::General => {
-            &["general.language", "general.size", "general.clock", "general.week", "general.replace_taskbar", "games.step_aside", "tools.task_manager", "tools.file_manager", "tools.settings"]
-        }
+        Page::General => &[
+            "general.language",
+            "general.size",
+            "general.clock",
+            "general.week",
+            "general.second_calendar",
+            "general.replace_taskbar",
+            "games.step_aside",
+            "tools.task_manager",
+            "tools.file_manager",
+            "tools.settings",
+        ],
         Page::Look => &[
             "look.theme",
             "look.glass",
@@ -514,6 +536,8 @@ fn general(l: &mut List) {
     l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
     let [monday, saturday, sunday] = [0, 5, 6].map(|w| capital(weekday_alone(w)));
     l.pick(tr("First day of the week"), "", picks!(cfg.general.week, general.week; tr("Automatic") => Week::Auto, &monday => Week::Monday, &saturday => Week::Saturday, &sunday => Week::Sunday));
+    let widest = Calendar::ALL.iter().map(|of| l.ui.p.measure(calendar_name(*of), 13.0, 600)).fold(0.0, f32::max);
+    l.select(tr("Second calendar"), tr("Such as lunar days, below those of the month"), calendar_name(cfg.general.second_calendar), widest, Menu::SecondCalendar);
     l.section("Windows");
     if !st.installed {
         l.button(tr("Install Smooth"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);
