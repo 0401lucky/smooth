@@ -6,6 +6,7 @@ broadcast, not at a guessed wall-clock boot time. Check the user's actual
 Quick settings panel, then restart only this test's Smooth, not Explorer/the
 machine. This widens a startup ordering, not proof of Win10 or WeChat behavior.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.request
 
 from hosted_taskbar import flags, ps, until
 from native_attention import fixture_settings, synthetic_environment
@@ -40,8 +42,35 @@ def verify_exe(exe):
     return (work / 'target' / 'x86_64-pc-windows-msvc' / 'release' / 'smooth.exe').resolve(strict=True) == exe
 
 
-def run(exe, root):
-    if not verify_exe(exe):
+FROZEN_URL = 'https://github.com/0401lucky/smooth/releases/download/v0.6.2/smooth.exe'
+FROZEN_SHA256 = '6881fc622c8f4b20fe9d2c697cfa3446d861d44466f5a3561e527625cc8a784a'
+FROZEN_SIZE = 4419584
+FROZEN_RED = 'FAIL COLD LATE_MISSING'
+
+
+def verified_frozen(path):
+    return path.is_file() and path.stat().st_size == FROZEN_SIZE and hashlib.sha256(
+        path.read_bytes()).hexdigest() == FROZEN_SHA256
+
+
+def fetch_frozen(root):
+    # No token, configurable URL, or private data. Read at most one known-size
+    # artifact plus an extra byte; the whole step also has a hard lease.
+    path = root / 'smooth.exe'
+    req = urllib.request.Request(FROZEN_URL, headers={'User-Agent':'Smooth native regression'})
+    with urllib.request.urlopen(req, timeout=20) as response:
+        path.write_bytes(response.read(FROZEN_SIZE + 1))
+    if not verified_frozen(path):
+        raise RuntimeError('Pinned old-release size/hash mismatch; no code executed')
+    print(f'Verified frozen public v0.6.2 executable SHA256={FROZEN_SHA256}', flush=True)
+    return path
+
+
+def run(exe, root, frozen_red=False):
+    if frozen_red:
+        if exe != root / 'smooth.exe' or not verified_frozen(exe):
+            raise RuntimeError('Not the exact frozen release executable')
+    elif not verify_exe(exe):
         raise RuntimeError('Not the specific release executable built by this job')
     desk = Desktop()
     profile = root / 'profile'
@@ -74,13 +103,17 @@ def run(exe, root):
             answers.put_nowait(line.strip())
         answers.put_nowait(None)
 
-    def expect(reply, seconds):
+    def receive(seconds):
         try:
             actual = answers.get(timeout=seconds)
         except queue.Empty:
-            raise RuntimeError('Timed out waiting for tray fixture: ' + reply) from None
+            raise RuntimeError('Timed out waiting for tray fixture response') from None
+        return actual
+
+    def expect(reply, seconds):
+        actual = receive(seconds)
         if actual != reply:
-            raise RuntimeError('Tray fixture ended unexpectedly before ' + reply)
+            raise RuntimeError(f'Tray fixture expected {reply}, received {actual!r}')
 
     def send(command):
         app.stdin.write(command + '\n')
@@ -89,6 +122,7 @@ def run(exe, root):
     threading.Thread(target=read_lines, daemon=True).start()
     try:
         expect('READY', 12)
+        baseline_reproduced = False
         for phase in ('COLD', 'WARM'):
             proc = subprocess.Popen([str(exe)], env=env)
             try:
@@ -103,7 +137,13 @@ def run(exe, root):
                 if int(journal.read_text(encoding='utf-8').strip()) != original:
                     raise RuntimeError('Appbar recovery journal does not match initial state')
                 send(phase + ' ' + str(proc.pid))
-                expect('PASS ' + phase, 55)
+                if frozen_red:
+                    expect(FROZEN_RED, 55)
+                    if app.wait(timeout=8) != 42:
+                        raise RuntimeError('Frozen fixture did not exit through its precise cold-start assertion')
+                    baseline_reproduced = True
+                else:
+                    expect('PASS ' + phase, 55)
             finally:
                 # On an assertion failure, still take the ordinary quit path so
                 # the hosted desktop is restored. Never terminate Explorer.
@@ -118,6 +158,11 @@ def run(exe, root):
                 until(lambda: desk.taskbar() == before and not journal.exists(), 18, 'Explorer restoration')
                 if proc.returncode != 0 or flags() != original or (profile / 'crash.txt').exists():
                     raise RuntimeError('Normal quit or Explorer recovery failed')
+            if frozen_red:
+                if not baseline_reproduced or phase != 'COLD':
+                    raise RuntimeError('Pinned baseline did not reproduce the expected omission')
+                print('FROZEN RED: only deferred tray button absent; ready/new controls and Explorer restoration verified', flush=True)
+                return
             print(phase + ': synthetic tray buttons, exact-once/absent controls and desktop restoration passed', flush=True)
         send('STOP')
         if app.wait(timeout=8) != 0:
@@ -134,15 +179,25 @@ def run(exe, root):
 
 if __name__ == '__main__':
     guard = {'CI':'true', 'GITHUB_ACTIONS':'true', 'GITHUB_SERVER_URL':'https://github.com',
-             'GITHUB_REPOSITORY':'0401lucky/smooth', 'GITHUB_EVENT_NAME':'pull_request',
+             'GITHUB_REPOSITORY':'0401lucky/smooth',
              'RUNNER_ENVIRONMENT':'github-hosted', 'RUNNER_OS':'Windows', 'RUNNER_ARCH':'X64',
              'SMOOTH_PUBLIC_TRAY_BOOT':'true'}
-    if sys.platform != 'win32' or len(sys.argv) != 1 or any(os.environ.get(k) != v for k,v in guard.items()):
-        raise SystemExit('Requires the dedicated public fork PR job on a disposable GitHub-hosted Windows Server')
+    dispatch = (sys.argv[1:] == ['--compare-frozen-v0.6.2'] and
+                os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and
+                os.environ.get('GITHUB_WORKFLOW') == 'ci' and
+                os.environ.get('GITHUB_REF') == 'refs/heads/fix/tray-registration-at-signin' and
+                os.environ.get('SMOOTH_TRAY_COMPARE') == 'true')
+    event_allowed = dispatch or (len(sys.argv) == 1 and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request')
+    if sys.platform != 'win32' or not event_allowed or any(os.environ.get(k) != v for k,v in guard.items()):
+        raise SystemExit('Requires the dedicated public fork PR job or exact diagnostic dispatch on a disposable GitHub-hosted Windows Server')
     repo = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['repository']
     if repo['private'] or repo['full_name'] != guard['GITHUB_REPOSITORY'] or sys.getwindowsversion().product_type != 3:
         raise SystemExit('Expected public fork and Windows Server; this is not a work-PC diagnostic')
     host_platform()
     exe = (Path(os.environ['GITHUB_WORKSPACE']) / 'target/x86_64-pc-windows-msvc/release/smooth.exe').resolve(strict=True)
+    if dispatch:
+        with tempfile.TemporaryDirectory(prefix='Smooth-Tray-Frozen-') as tmp:
+            root = Path(tmp).resolve()
+            run(fetch_frozen(root), root, frozen_red=True)
     with tempfile.TemporaryDirectory(prefix='Smooth-Tray-Boot-') as tmp:
         run(exe, Path(tmp).resolve())

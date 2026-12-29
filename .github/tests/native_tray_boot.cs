@@ -124,7 +124,7 @@ class NativeTrayBoot {
             if (check()) return;
             Thread.Sleep(120);
         } while (sw.ElapsedMilliseconds<ms);
-        throw new Exception(message);
+        throw new TimeoutException(message);
     }
     static List<AutomationElement> Buttons(int pid,string exact) {
         var found=new List<AutomationElement>();
@@ -167,6 +167,28 @@ class NativeTrayBoot {
         Until(()=>Buttons(pid,name).Count==want,timeout,
             "Visible synthetic tray button count did not reach "+want+" for "+name);
     }
+    // A diagnostic run against the pinned old release may accept this precise
+    // assertion (and only this assertion). A lost Quick panel, duplicate
+    // icons, process death or fixture fault are not a valid old-release red.
+    class DeferredRegistrationMissing : Exception {
+        public DeferredRegistrationMissing() : base("Visible synthetic tray button count did not reach 1 for "+Late) {}
+    }
+    static void Deferred(int pid, bool cold) {
+        int max=0;
+        try {
+            Until(delegate {
+                int n=Buttons(pid,Late).Count;
+                max=Math.Max(max,n);
+                return n==1;
+            },18500,"Visible synthetic tray button count did not reach 1 for "+Late);
+        } catch(TimeoutException) {
+            if(cold && max==0 && Buttons(pid,"Pin icons").Count==1 &&
+               Buttons(pid,Early).Count==1 && Buttons(pid,After).Count==1 &&
+               OnUI(()=>bootReplay>0 && delayedReceiver!=null && delayedReplays==0))
+                throw new DeferredRegistrationMissing();
+            throw;
+        }
+    }
     static void Phase(int pid,bool cold) {
         uint primary; GetWindowThreadProcessId(Tray(),out primary);
         Need(primary==pid,"the launched Smooth process is not the primary tray receiver");
@@ -177,7 +199,7 @@ class NativeTrayBoot {
             OnUI(()=>Put(3)); // app arrives after the host was ready
             Count(pid,After,1,5000);
         }
-        Count(pid,Late,1,18500); // the actual cold-start omission in v0.6.2
+        Deferred(pid,cold); // the actual cold-start omission in v0.6.2
         int replies=OnUI(()=>delayedReplays);
         Need(replies > (cold ? 0 : firstPhaseReplays),"no new replay reached this component on this host");
         if(cold) firstPhaseReplays=replies;
@@ -226,6 +248,10 @@ class NativeTrayBoot {
                 Phase(pid,parts[0]=="COLD");
                 Console.WriteLine("PASS "+parts[0]); Console.Out.Flush();
             }
+        } catch(DeferredRegistrationMissing e) {
+            Console.Error.WriteLine("Tray startup probe: "+e.Message);
+            Console.WriteLine("FAIL COLD LATE_MISSING"); Console.Out.Flush();
+            finalCode=42;
         } catch(Exception e) {
             Console.Error.WriteLine("Tray startup probe: "+e.GetBaseException().Message);
             finalCode=2;
