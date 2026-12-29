@@ -203,7 +203,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 ## Known limits
 
 - Virtual desktops and Win+Tab stay with Windows.
-- Night light and casting have no public interface, so those tiles open the page Windows has for them.
+- Night light has no public interface. Its tile switches it as long as Windows writes it down the way it does today, and
+  otherwise opens the page Windows has for it. Casting has none either, so that tile always opens the page.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start
   menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:

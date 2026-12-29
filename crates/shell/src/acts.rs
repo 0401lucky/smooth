@@ -340,6 +340,12 @@ impl App {
                 self.dirty |= topic::NET;
             }
             Act::RefreshWifi => self.after(Tick::Rescan, 0),
+            Act::Night(on) => {
+                self.st.night = Some(on);
+                // Windows may miss one of two changes made at the same time.
+                self.later(Tick::Night, 150);
+                self.dirty |= topic::POWER;
+            }
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 self.switch(net::Cmd::BluetoothPower(on));

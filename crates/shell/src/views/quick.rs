@@ -300,7 +300,7 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         }
         Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
         Tile::ColourPicker => (None, Act::ColorPicker),
-        Tile::NightLight => (None, page(t)),
+        Tile::NightLight => (st.night, st.night.map_or(page(t), |on| Act::Night(!on))),
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
         Tile::Accessibility => (None, page(t)),
         _ => return,

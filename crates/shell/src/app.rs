@@ -84,6 +84,8 @@ pub enum Tick {
     Files,
     Towns,
     Rescan,
+    /// Switch night light, once the clicks have stopped.
+    Night,
     Weather,
     Calendars,
     Github,
@@ -811,6 +813,13 @@ impl App {
                 };
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
+            }
+            Tick::Night => {
+                if let Some(on) = self.st.night {
+                    os::night::switch(on);
+                }
+                self.st.night = os::night::get();
+                self.dirty |= topic::POWER;
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
@@ -2046,6 +2055,10 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
+                        // Until it is written down, our own change is the newer one.
+                        if !self.waiting(Tick::Night) {
+                            self.st.night = os::night::get();
+                        }
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         // The tile names the one that is connected.
                         let _ = self.to.net.send(net::Cmd::Devices);

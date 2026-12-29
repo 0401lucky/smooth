@@ -224,6 +224,7 @@ pub enum Act {
     Wifi(bool),
     RefreshWifi,
     Bluetooth(bool),
+    Night(bool),
     /// Connect a paired device, or let it go.
     Device(windows::core::GUID, bool),
     Connect(String, bool),
@@ -414,6 +415,8 @@ pub struct State {
     pub can_hibernate: bool,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
+    /// Whether night light is on, if we can tell.
+    pub night: Option<bool>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
 
@@ -560,6 +563,7 @@ impl State {
             can_hibernate: false,
             screens: vec![],
             mode: None,
+            night: None,
             plans: vec![],
             in_use: Default::default(),
             stats: Default::default(),
