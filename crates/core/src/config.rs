@@ -28,6 +28,10 @@ choice!(
     Several { Next, Show, Apart }
 );
 choice!(
+    /// Which apps show their windows while somebody points at them.
+    Previews { Always, Several, Never }
+);
+choice!(
     /// What is under the icon of an open app. Without marks there is still one when the app wants attention.
     Marks { Dots, Lines, None }
 );
@@ -457,6 +461,7 @@ pub struct Bar {
     pub jumps: bool,
     /// The numbers and small pictures programs put on their icons, such as unread messages.
     pub badges: bool,
+    pub previews: Previews,
     /// Show a window whole while pointing at its preview.
     pub peek: bool,
     pub disk: DiskShows,
@@ -1022,6 +1027,7 @@ impl Default for Bar {
             labels: true,
             jumps: true,
             badges: true,
+            previews: Previews::Always,
             peek: false,
             disk: DiskShows::Free,
             desktops: Desks::Dots,

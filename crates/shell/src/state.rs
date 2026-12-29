@@ -1109,6 +1109,15 @@ impl State {
         smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && self.belongs(w, monitor)))
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
+    /// Whether somebody who points at this app gets to see its windows.
+    pub fn previewed(&self, id: &str, monitor: isize) -> bool {
+        let n = self.windows_on(id, monitor).len();
+        match self.cfg.bar.previews {
+            Previews::Always => n > 0,
+            Previews::Several => n > 1,
+            Previews::Never => false,
+        }
+    }
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
         let all: Vec<_> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id) && !self.away.contains(&w.hwnd)).collect();
         let own: Vec<_> = all.iter().copied().filter(|w| self.belongs(w, monitor)).collect();
@@ -1531,6 +1540,21 @@ pub mod tests {
         assert!(st.pill_away(0));
         st.volume_until = Some(Instant::now() + Duration::from_secs(60));
         assert!(!st.pill_away(0));
+    }
+    #[test]
+    fn previews_can_be_kept_for_apps_with_several_windows() {
+        let mut st = with(vec![]);
+        for (hwnd, app) in [(1, "one"), (2, "two"), (3, "two")] {
+            st.owner.insert(hwnd, app.into());
+            st.wins.push(os::wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+        }
+        let mut shown = |p| {
+            st.cfg.bar.previews = p;
+            ["none", "one", "two"].map(|id| st.previewed(id, 1))
+        };
+        assert_eq!(shown(Previews::Always), [false, true, true]);
+        assert_eq!(shown(Previews::Several), [false, false, true]);
+        assert_eq!(shown(Previews::Never), [false; 3]);
     }
     #[test]
     fn an_app_wears_the_badge_of_one_of_its_windows() {
