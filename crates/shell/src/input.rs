@@ -605,7 +605,8 @@ impl App {
             return;
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
-            if self.soft {
+            // One inside it leaves it open, or nobody could reach its buttons.
+            if self.soft && slot != Slot::Pop {
                 self.close(false);
             }
             self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
