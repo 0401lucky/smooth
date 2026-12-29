@@ -84,6 +84,8 @@ pub enum Tick {
     Paste,
     /// The picture of a screenshot reaches the pill.
     Land,
+    /// Does a banner that was put away have to come back?
+    Banner,
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
@@ -332,6 +334,7 @@ pub struct App {
     bubble: (isize, smooth_core::bubble::Bubble),
     /// Where the sound went when it was last heard of.
     output: String,
+    banner: smooth_core::banner::Banner,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -483,6 +486,7 @@ impl App {
             theirs: Default::default(),
             bubble: Default::default(),
             output: String::new(),
+            banner: Default::default(),
             sketch: None,
             taking: None,
             reveal: false,
@@ -508,6 +512,7 @@ impl App {
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
         // Everything else arrives while the bar is already there.
+        a.banners();
         wins::watch(a.link.post(Msg::Windows));
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -856,6 +861,11 @@ impl App {
             }
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
+            Tick::Banner => {
+                if self.banner.missed() {
+                    wins::let_banner();
+                }
+            }
             Tick::Level => self.level(),
             Tick::Windows => {
                 self.windows();
@@ -1495,6 +1505,13 @@ impl App {
                 }
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
+            Msg::Windows(wins::Change::Banner) => {
+                self.to.notes(notify::Cmd::Look);
+                if self.banner.shown(Instant::now()) {
+                    wins::let_banner();
+                }
+                self.later(Tick::Banner, 2500);
+            }
             Msg::Windows(wins::Change::Bubble(h)) => {
                 self.bubble.0 = h;
                 if self.bubble.1.window(Instant::now()) {
@@ -2638,6 +2655,13 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                if !new.is_empty() {
+                    self.banner.told(Instant::now());
+                }
+                // Even from an app that is muted. The banner may be a moment behind.
+                if self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) && !wins::let_banner() {
+                    self.banner.asked(Instant::now());
+                }
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
@@ -2647,7 +2671,15 @@ impl App {
                 }
             }
         }
+        self.banners();
         self.dirty |= topic::NOTES;
+    }
+    /// What we show needs no banner of Windows. While we may not read it, there is only the banner.
+    fn banners(&self) {
+        let off = self.st.cfg.hides_banners() && !self.st.notes_denied && !self.run.trial && !self.run.hands_off;
+        if wins::NO_BANNERS.swap(off, Relaxed) && !off {
+            wins::let_banner();
+        }
     }
     /// Do others see the screen? Asked when there is something to tell, so nobody has to watch for it.
     fn shared(&self) -> bool {
@@ -2715,7 +2747,19 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, source: None, tray: None };
+        let n = notify::Note {
+            id: 0,
+            app: smooth_core::APP.into(),
+            aumid: String::new(),
+            title: title.into(),
+            body: body.into(),
+            at: util::now(),
+            face: None,
+            link: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         self.st.told_on = self.teller();
         crate::uia::announce(self, &format!("{title} {body}"));
@@ -2824,7 +2868,7 @@ impl App {
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, source: None, tray: icon });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, source: None, tray: icon, asks: false });
                 }
             }
         }
@@ -3053,6 +3097,7 @@ impl App {
             self.st.notes.clear();
             self.st.notes_denied = false;
         }
+        self.banners();
         if was.status.keyboard != now.status.keyboard {
             self.look_at_keyboard();
         }
@@ -3166,6 +3211,7 @@ impl App {
     }
     fn leave(&mut self) {
         self.end_peek();
+        wins::let_banner();
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);
         self.screen_time();

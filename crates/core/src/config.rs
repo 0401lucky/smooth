@@ -742,6 +742,8 @@ pub struct Alerts {
     pub in_pill: bool,
     /// On a card there instead of in the pill.
     pub card: Corner,
+    /// Keep the banners of Windows off the screen meanwhile.
+    pub only_ours: bool,
     /// Where, while the bar is on every screen.
     pub screen: TellOn,
     pub codes: bool,
@@ -926,6 +928,7 @@ impl Default for Alerts {
             quiet_shared: true,
             in_pill: true,
             card: Corner::Off,
+            only_ours: false,
             screen: TellOn::All,
             codes: true,
             over_full: false,
@@ -1014,6 +1017,10 @@ impl Config {
         }
         c.repair();
         c
+    }
+    /// Without ours, those of Windows are all there is.
+    pub fn hides_banners(&self) -> bool {
+        self.alerts.in_pill && self.alerts.only_ours
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
