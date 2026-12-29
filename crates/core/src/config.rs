@@ -600,6 +600,9 @@ pub struct PillCfg {
     pub brightness: bool,
     /// Caps Lock, Num Lock and another sound output show for a moment.
     pub changes: bool,
+    pub music: bool,
+    /// Players whose music it leaves out, by the names Windows has for them.
+    pub quiet: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -799,7 +802,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![] }
     }
 }
 impl Default for Home {

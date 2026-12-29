@@ -302,6 +302,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("settings", "pill")) => {
                 (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, "Back at two".into());
                 st.bright = Some(70);
+                let player = |key, app: &str| os::media::Player { key, app: app.into(), playing: true, can_play_pause: true, can_prev: true, can_next: true };
+                st.players = vec![player(1, "MSEdge"), player(2, "Spotify.exe")];
+                st.cfg.pill.quiet = vec!["MSEdge".into()];
                 st.drafts.insert(Field::Words, TextBox::new("Back at two"));
                 st.drafts.insert(Field::Find, TextBox::new(tr("Pill")));
                 What::Settings(Page::Islands)

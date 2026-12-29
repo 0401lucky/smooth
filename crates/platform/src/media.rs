@@ -2,7 +2,7 @@
 use crate::image::{self, Pixels};
 use crate::Post;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Foundation::TypedEventHandler;
@@ -222,6 +222,21 @@ fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     }
 }
 
+static QUIET: Mutex<Vec<String>> = Mutex::new(vec![]);
+/// These players only come up when no other one plays. `Cmd::Sessions` makes it count at once.
+pub fn quiet(players: &[String]) {
+    *QUIET.lock().unwrap() = players.to_vec();
+}
+/// Whose music to follow. Windows says who is `current`; if that is a quiet one, whoever plays comes first, or the one `before`.
+fn follow<'a>(current: &'a str, before: &'a str, players: &'a [Player], quiet: &[String]) -> &'a str {
+    let loud = |p: &&Player| !quiet.contains(&p.app);
+    if !quiet.iter().any(|q| q == current) {
+        return current;
+    }
+    let plays = players.iter().filter(loud).find(|p| p.playing);
+    plays.or_else(|| players.iter().filter(loud).find(|p| p.app == before)).map_or(current, |p| &p.app)
+}
+
 struct Watch {
     session: Session,
     tokens: [i64; 3],
@@ -338,9 +353,22 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
                 picked = Some(name(&all[(at + 1) % all.len()]));
             }
-            if news.sessions || wish == Some(Cmd::Other) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
-                let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
+            let quiet = QUIET.lock().unwrap().clone();
+            if news.sessions || wish == Some(Cmd::Other) || watch.is_none() || news.players && !quiet.is_empty() {
+                let of = |app: &str| all.iter().find(|s| name(s) == app).cloned();
+                let before = watch.as_ref().map(|w| name(&w.session)).unwrap_or_default();
+                let chosen = picked.as_ref().and_then(|p| of(p)).or_else(|| {
+                    let current = m.GetCurrentSession().ok()?;
+                    let id = name(&current);
+                    let app = follow(&id, &before, &players, &quiet);
+                    if app == id {
+                        Some(current)
+                    } else {
+                        of(app)
+                    }
+                });
+                // Without news of sessions they are the ones they were, whatever object Windows hands out for them.
+                let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c || !news.sessions && wish.is_none() && name(c) == before);
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
                     news.song = true;
@@ -391,6 +419,19 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_quiet_player_leaves_the_place_to_another() {
+        let player = |app: &str, playing| Player { key: 0, app: app.into(), playing, can_play_pause: true, can_prev: true, can_next: true };
+        let quiet = ["video".to_string()];
+        let both = [player("video", true), player("songs", true)];
+        assert_eq!(follow("video", "", &both, &[]), "video");
+        assert_eq!(follow("video", "", &both, &quiet), "songs");
+        assert_eq!(follow("songs", "", &both, &quiet), "songs");
+        // Paused, it stays until something else plays.
+        let paused = [player("video", true), player("songs", false), player("radio", false)];
+        assert_eq!(follow("video", "songs", &paused, &quiet), "songs");
+        assert_eq!(follow("video", "", &paused, &quiet), "video");
+    }
     #[test]
     fn news_come_together_and_wishes_at_once() {
         let (tx, rx) = channel();

@@ -375,6 +375,7 @@ impl App {
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         st.installed = crate::install::installed();
+        media::quiet(&st.cfg.pill.quiet);
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -2073,7 +2074,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now) || st.hint.as_ref().is_some_and(|h| h.until > now);
-        let song = st.track.is_some() && st.song_until.is_some_and(|t| t > now);
+        let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
         let typing = st.keyboard_until.is_some_and(|t| t > now);
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
         level || !full && (shot || song || typing || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
@@ -2763,6 +2764,10 @@ impl App {
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
+        }
+        if was.pill.quiet != now.pill.quiet {
+            media::quiet(&now.pill.quiet);
+            let _ = self.to.media.send(media::Cmd::Sessions);
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;

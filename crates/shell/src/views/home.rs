@@ -192,6 +192,14 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
+/// The name of a program that plays. Some go by a file, others by a number.
+pub fn player_name(st: &State, source: &str) -> String {
+    match player_target(st, source) {
+        Some(Act::App(id) | Act::Launch(id)) => st.app_name(&id),
+        _ => st.app_name(source),
+    }
+}
+
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
