@@ -174,6 +174,7 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    Recent,
     Distance,
     Size,
 }
@@ -569,6 +570,8 @@ pub struct State {
     pub active: isize,
     pub attention: HashSet<isize>,
     /// The windows in the order they came.
+    /// Apps that were closed, the last one first.
+    pub closed: Vec<String>,
     pub opened: Vec<isize>,
     /// What programs put on their taskbar buttons, by window.
     pub badges: HashMap<isize, Rc<Bitmap>>,
@@ -777,6 +780,7 @@ impl State {
             active: 0,
             attention: Default::default(),
             opened: vec![],
+            closed: vec![],
             badges: Default::default(),
             progress: Default::default(),
             numbers: Default::default(),

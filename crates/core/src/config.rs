@@ -449,6 +449,8 @@ pub struct Bar {
     /// The numbers and small pictures programs put on their icons, such as unread messages.
     pub badges: bool,
     /// Show a window whole while pointing at its preview.
+    /// So many apps that were used lately stay at the end.
+    pub recent: u8,
     pub marks: Marks,
     pub peek: bool,
     pub disk: DiskShows,
@@ -633,6 +635,7 @@ impl Bar {
         self.screens.retain(|_, s| *s != OnScreen::default());
         let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
         self.profiles.retain(|id, _| pins.iter().flatten().chain(hidden).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id)));
+        self.recent = self.recent.min(Bar::RECENT_MAX);
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
     }
@@ -662,6 +665,7 @@ impl Bar {
     pub const DISTANCE_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const RECENT_MAX: u8 = 5;
 }
 
 /// What the island with the clock shows.
@@ -963,6 +967,7 @@ impl Default for Bar {
             always_show: vec![],
             icons: BTreeMap::new(),
             marks: Marks::Dots,
+            recent: 0,
             start_button: StartButton::Smooth,
             profiles: BTreeMap::new(),
             start_pins: None,

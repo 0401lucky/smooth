@@ -139,6 +139,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "bar-lines" => {
             st.cfg.bar.marks = smooth_core::config::Marks::Lines;
             st.tasks.iter_mut().filter(|t| t.windows.is_empty()).for_each(|t| t.pinned = true);
+            let lately: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+            st.tasks.extend(smooth_core::tasks::recent(&st.tasks, lately.iter().map(String::as_str), 2));
             return Some(vec![]);
         }
         "bar-progress" => {

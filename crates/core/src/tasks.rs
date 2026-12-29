@@ -77,6 +77,21 @@ pub fn switch_menu(open: Option<&str>, requested: Option<&str>) -> bool {
     matches!((open, requested), (Some(a), Some(b)) if a != b)
 }
 
+/// The `n` apps that were used last and are not among `tasks`, as buttons to start them again. `lately`: all that come into
+/// question, the last one first.
+pub fn recent<'a>(tasks: &[Task], lately: impl Iterator<Item = &'a str>, n: usize) -> Vec<Task> {
+    let mut out: Vec<Task> = vec![];
+    for id in lately {
+        if out.len() == n {
+            break;
+        }
+        if !tasks.iter().chain(&out).any(|t| t.id == id) {
+            out.push(Task { id: id.into(), ..Default::default() });
+        }
+    }
+    out
+}
+
 /// The window next to `now` in the list, around its ends.
 pub fn beside(windows: &[isize], now: isize, back: bool) -> Option<isize> {
     let i = windows.iter().position(|w| *w == now)?;
@@ -516,6 +531,12 @@ mod tests {
         assert_eq!([of("notes", ""), of("", r"c:\web\WEB.exe")], ["Notes", "Web"]);
         assert_eq!(of(r"C:\Tool\t.exe", r"C:\Tool\t.exe"), r"C:\Tool\t.exe", "the program stays when the shortcut is thrown away");
         assert_eq!(of("Web.Profile2", ""), r"C:\Desk\x.lnk", "with arguments only the shortcut knows them");
+    }
+    #[test]
+    fn apps_used_lately_come_once_and_not_next_to_themselves() {
+        let tasks = [Task { id: "a".into(), pinned: true, ..Default::default() }];
+        let of = |n| ids(&recent(&tasks, ["b", "a", "b", "c", "d"].into_iter(), n));
+        assert_eq!((of(0), of(2), of(9)), (String::new(), "bc".into(), "bcd".into()));
     }
     #[test]
     fn the_wheel_goes_around_the_windows() {
