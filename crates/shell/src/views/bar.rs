@@ -1521,7 +1521,7 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
             (AtRest::Weather | AtRest::Date, _) => {
                 let day = Date::of(st.now);
                 f.gap(8.0);
-                f.text(smooth_core::i18n::weekday_short(day.weekday()), 11.0, 400, c.dim);
+                f.text(smooth_core::i18n::weekday_alone(day.weekday()), 11.0, 400, c.dim);
                 f.text(&day.d.to_string(), 17.0, 600, c.text);
                 f.gap(9.0);
             }

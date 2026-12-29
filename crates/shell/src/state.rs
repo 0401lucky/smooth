@@ -598,6 +598,8 @@ pub struct State {
     pub look: os::util::SystemLook,
     /// The language is read from right to left, and so everything is laid out.
     pub rtl: bool,
+    /// The day a week begins with in the region of Windows: 0 = Monday … 6 = Sunday.
+    pub week: usize,
     /// While a contrast theme is on in Windows, its colours are the ones to use.
     pub contrast: Option<Contrast>,
     pub pal: Palette,
@@ -840,6 +842,7 @@ impl State {
             cfg,
             look,
             rtl: false,
+            week: 0,
             contrast: None,
             accent,
             now,
@@ -1010,6 +1013,16 @@ impl State {
             Clock::H12 => false,
         }
     }
+    /// The day weeks begin with: 0 = Monday … 6 = Sunday.
+    pub fn first_day(&self) -> usize {
+        use smooth_core::config::Week;
+        match self.cfg.general.week {
+            Week::Auto => self.week,
+            Week::Monday => 0,
+            Week::Saturday => 5,
+            Week::Sunday => 6,
+        }
+    }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
     }
@@ -1027,7 +1040,7 @@ impl State {
     }
     /// Today as the bar would show it.
     pub fn bar_date(&self, how: DateShows) -> String {
-        let (day, d) = (self.today(), smooth_core::i18n::weekday_short(self.today().weekday()));
+        let (day, d) = (self.today(), smooth_core::i18n::weekday_alone(self.today().weekday()));
         match how {
             DateShows::Day => format!("{d} {}", day.d),
             DateShows::Windows => os::util::short_date(day),

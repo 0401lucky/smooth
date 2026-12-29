@@ -149,6 +149,10 @@ choice!(
 );
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(
+    /// The day a week begins with. `Auto`: the one Windows has for the region.
+    Week { Auto, Monday, Saturday, Sunday }
+);
 choice!(Units { Celsius, Fahrenheit });
 choice!(
     /// How Start shows all apps: as tiles, or as a list under letters.
@@ -409,7 +413,7 @@ pub struct General {
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
     pub clock: Clock,
-    pub week_starts_monday: bool,
+    pub week: Week,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
@@ -1082,7 +1086,7 @@ impl Default for General {
             clips_key: true,
             search_key: true,
             clock: Clock::Auto,
-            week_starts_monday: true,
+            week: Week::Auto,
             welcomed: false,
             updates: true,
         }
@@ -1370,6 +1374,10 @@ impl Config {
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
         }
+        // Up to 0.6 a week began on Monday or on Sunday, whatever Windows said.
+        if let Some(monday) = t.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday")?.as_bool()) {
+            c.general.week = if monday { Week::Monday } else { Week::Sunday };
+        }
         c.repair();
         c
     }
@@ -1577,6 +1585,12 @@ mod tests {
         assert_eq!(Config::changed(&toml::to_string_pretty(&c).unwrap()), Some(c));
     }
 
+    #[test]
+    fn a_week_begins_as_before() {
+        let week = |t: &str| Config::parse(t).general.week;
+        assert_eq!([week(""), week("[general]\nweek_starts_monday = true"), week("[general]\nweek_starts_monday = false")], [Week::Auto, Week::Monday, Week::Sunday]);
+        assert_eq!(week("[general]\nweek_starts_monday = true\nweek = \"saturday\""), Week::Saturday, "what was chosen since counts");
+    }
     #[test]
     fn a_file_of_another_program_holds_no_settings() {
         for t in ["", "[package]\nname = \"smooth\"", "bar = 3", "[bar"] {

@@ -6,7 +6,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
-use smooth_core::i18n::{english, percent, plural, tr};
+use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
 use smooth_core::release::Version;
 use smooth_core::search::mentions;
 use smooth_core::stash::Stash;
@@ -321,17 +321,9 @@ pub fn island_name(i: Island) -> &'static str {
 /// The keys whose settings are on a page.
 fn keys_of(p: Page) -> &'static [&'static str] {
     match p {
-        Page::General => &[
-            "general.language",
-            "general.size",
-            "general.clock",
-            "general.week_starts_monday",
-            "general.replace_taskbar",
-            "games.step_aside",
-            "tools.task_manager",
-            "tools.file_manager",
-            "tools.settings",
-        ],
+        Page::General => {
+            &["general.language", "general.size", "general.clock", "general.week", "general.replace_taskbar", "games.step_aside", "tools.task_manager", "tools.file_manager", "tools.settings"]
+        }
         Page::Look => &[
             "look.theme",
             "look.glass",
@@ -520,7 +512,8 @@ fn general(l: &mut List) {
     let size = st.size.unwrap_or(cfg.general.size);
     l.amount(tr("Size"), &format!("{size}%"), (size - General::SIZE_MIN) / (General::SIZE_MAX - General::SIZE_MIN), Slide::Size);
     l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
-    l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
+    let [monday, saturday, sunday] = [0, 5, 6].map(|w| capital(weekday_alone(w)));
+    l.pick(tr("First day of the week"), "", picks!(cfg.general.week, general.week; tr("Automatic") => Week::Auto, &monday => Week::Monday, &saturday => Week::Saturday, &sunday => Week::Sunday));
     l.section("Windows");
     if !st.installed {
         l.button(tr("Install Smooth"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);

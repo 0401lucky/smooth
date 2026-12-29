@@ -519,6 +519,15 @@ pub fn weekday(w: usize) -> &'static str {
 pub fn weekday_short(w: usize) -> &'static str {
     name(|c| &c.days_short, w % 7)
 }
+/// The short one where it stands alone. Persian shortens to a letter, which only says something in a row of seven.
+pub fn weekday_alone(w: usize) -> &'static str {
+    let short = weekday_short(w);
+    if rtl() && short.chars().count() == 1 {
+        weekday(w)
+    } else {
+        short
+    }
+}
 pub fn month(m: u8) -> &'static str {
     name(|c| &c.months_nominative, (m.max(1) as usize - 1) % 12)
 }
@@ -630,6 +639,7 @@ mod tests {
         assert_eq!((rtl(), zero()), (true, '۰'));
         assert_eq!((f(1), f(5)), ("1 پنجره".into(), "5 پنجره".into()));
         assert_eq!((long_date(d), month_year(d)), ("پنجشنبه، 24 دسامبر".into(), "دسامبر 2026".into()));
+        assert_eq!((weekday_short(5), weekday_alone(5)), ("ش", "شنبه"));
         assert_eq!(crate::date::clock(0, false), "12:00 ق.ظ");
         assert_eq!(comma(), "، ");
         assert_eq!(together("4 × 3".into()), "\u{200e}4 × 3\u{200e}\u{200f}");
