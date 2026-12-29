@@ -43,6 +43,7 @@ Quick settings = Gyorsbeállítások
 Only addresses that start with https:// work = Csak https:// kezdetű címek működnek
 Could not connect = Nem sikerült csatlakozni
 Connecting… = Csatlakozás…
+Disconnecting… = Leválasztás…
 Disconnect = Leválasztás
 Forget = Elfelejtés
 Forget this network? = Elfelejti ezt a hálózatot?

@@ -223,6 +223,8 @@ pub enum Act {
     Wifi(bool),
     RefreshWifi,
     Bluetooth(bool),
+    /// Connect a paired device, or let it go.
+    Device(windows::core::GUID, bool),
     Connect(String, bool),
     /// Shows what can be done with the network in use, or hides it.
     Network(String),

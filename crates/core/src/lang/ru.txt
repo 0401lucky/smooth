@@ -42,6 +42,7 @@ Quick settings = Быстрые настройки
 Only addresses that start with https:// work = Поддерживаются только адреса с https://
 Could not connect = Не удалось подключиться
 Connecting… = Подключение…
+Disconnecting… = Отключение…
 Disconnect = Отключиться
 Forget = Забыть
 Forget this network? = Забыть эту сеть?

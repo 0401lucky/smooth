@@ -44,6 +44,7 @@ Quick settings = クイック設定
 Only addresses that start with https:// work = https:// で始まるアドレスだけ使えます
 Could not connect = 接続できませんでした
 Connecting… = 接続中…
+Disconnecting… = 切断中…
 Disconnect = 切断
 Forget = 削除
 Forget this network? = 削除しますか？

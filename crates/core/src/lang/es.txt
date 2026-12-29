@@ -48,6 +48,7 @@ Quick settings = Configuración rápida
 Only addresses that start with https:// work = Solo funcionan las direcciones que empiezan por https://
 Could not connect = No se pudo conectar
 Connecting… = Conectando…
+Disconnecting… = Desconectando…
 Disconnect = Desconectar
 Forget = Olvidar
 Forget this network? = ¿Olvidar esta red?

@@ -40,6 +40,7 @@ Quick settings = Szybkie ustawienia
 Only addresses that start with https:// work = Działają tylko adresy zaczynające się od https://
 Could not connect = Nie udało się połączyć
 Connecting… = Łączenie…
+Disconnecting… = Rozłączanie…
 Disconnect = Rozłącz
 Forget = Zapomnij
 Forget this network? = Zapomnieć tę sieć?

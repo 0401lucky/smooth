@@ -41,6 +41,7 @@ Quick settings = Schnelleinstellungen
 Only addresses that start with https:// work = Nur Adressen mit https:// funktionieren
 Could not connect = Verbindung fehlgeschlagen
 Connecting… = Wird verbunden …
+Disconnecting… = Wird getrennt …
 Disconnect = Trennen
 Forget = Entfernen
 Forget this network? = Netzwerk entfernen?

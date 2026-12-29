@@ -42,6 +42,7 @@ Quick settings = Paramètres rapides
 Only addresses that start with https:// work = Seules les adresses en https:// fonctionnent
 Could not connect = Connexion impossible
 Connecting… = Connexion…
+Disconnecting… = Déconnexion…
 Disconnect = Déconnecter
 Forget = Oublier
 Forget this network? = Oublier ce réseau ?

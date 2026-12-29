@@ -41,6 +41,7 @@ Quick settings = Rychlá nastavení
 Only addresses that start with https:// work = Fungují pouze adresy začínající na https://
 Could not connect = Nepodařilo se připojit
 Connecting… = Připojování…
+Disconnecting… = Odpojování…
 Disconnect = Odpojit
 Forget = Odebrat
 Forget this network? = Odebrat tuto síť?

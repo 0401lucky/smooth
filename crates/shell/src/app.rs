@@ -209,6 +209,8 @@ pub struct App {
     pub screens: Vec<Overlay>,
     pub shown: Shown,
     pub dirty: u32,
+    /// How many times something of the network was switched on or off.
+    pub switched: u32,
     timers: Vec<(Tick, Instant)>,
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
@@ -375,6 +377,7 @@ impl App {
             screens: vec![],
             shown: Shown::default(),
             dirty: topic::ALL,
+            switched: 0,
             timers: vec![],
             next_track: None,
             unsaved: Unsaved::default(),
@@ -1178,7 +1181,10 @@ impl App {
                     }
                 }
             }
-            Msg::Net(n) => {
+            Msg::Net(mut n) => {
+                if n.switched != self.switched {
+                    n.keep_switches(&st.net);
+                }
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
@@ -2041,6 +2047,8 @@ impl App {
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
+                        // The tile names the one that is connected.
+                        let _ = self.to.net.send(net::Cmd::Devices);
                     }
                     _ => {}
                 }

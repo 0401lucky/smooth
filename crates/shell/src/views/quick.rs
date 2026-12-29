@@ -4,13 +4,15 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
-use smooth_platform::net::Wifi;
+use smooth_platform::net::{Bluetooth, Wifi};
 use smooth_platform::power::Mode;
 use std::rc::Rc;
 
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+/// Where Windows has its Bluetooth devices, and pairs new ones.
+const DEVICES: &str = "ms-settings:bluetooth";
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -340,6 +342,16 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// What a click on a paired device does. Only headphones and speakers can be asked, and one that was asked is left alone
+/// until it has answered. Windows knows more about the others.
+fn device(st: &State, d: &Bluetooth) -> Option<Act> {
+    match st.net.asked(d) {
+        Some(a) if !a.failed => None,
+        _ if d.audio => Some(Act::Device(d.id, !d.connected)),
+        _ => Some(Act::Url(DEVICES.into())),
+    }
+}
+
 /// Whether there are buttons under a network: when the one in use was clicked, and when a saved one could not be joined.
 /// Its password may have changed, and Windows asks for the new one only after the old one is forgotten.
 fn opened(st: &State, w: &Wifi) -> bool {
@@ -362,7 +374,7 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let on = st.net.bluetooth.unwrap_or(false);
     head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
     let foot = a.cut_bottom(36.0);
-    ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+    ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url(DEVICES.into()));
     a.cut_bottom(10.0);
     if !on {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
@@ -496,14 +508,39 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let mut r = a.cut_top(48.0).inset(12.0, 2.0);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
-                r.cut_left(12.0);
-                if let Some(b) = d.battery {
-                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
+                let r = a.cut_top(48.0).inset(0.0, 2.0);
+                let (sub, col) = match st.net.asked(d) {
+                    Some(a) if !a.failed => (if a.connect { tr("Connecting…") } else { tr("Disconnecting…") }, c.dim),
+                    Some(a) => (if a.connect { tr("Could not connect") } else { tr("That did not work") }, c.warn),
+                    None => (if d.connected { tr("Connected") } else { tr("Paired") }, c.dim),
+                };
+                let act = device(st, d);
+                let mut q = r.inset(12.0, 0.0);
+                ui.p.icon(g::BLUETOOTH, q.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
+                q.cut_left(12.0);
+                match &act {
+                    Some(Act::Device(_, connect)) => {
+                        let label = if *connect { tr("Connect") } else { tr("Disconnect") };
+                        let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 22.0);
+                        let b = b.center(b.w, 28.0);
+                        ui.p.fill(b, 10.0, c.track);
+                        ui.center(label, b, 12.0, 600, c.text);
+                    }
+                    Some(_) => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
+                    None => {}
                 }
-                ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+                if let Some(b) = d.battery {
+                    q.cut_right(if act.is_some() { 10.0 } else { 0.0 });
+                    ui.right(&smooth_core::i18n::percent(b), q.cut_right(44.0), 12.5, 600, c.dim);
+                }
+                q.cut_right(8.0);
+                ui.text(&d.name, rect(q.x, q.y + 4.0, q.w, 20.0), 13.0, 600, c.text);
+                ui.text(sub, rect(q.x, q.y + 22.0, q.w, 16.0), 11.5, 400, col);
+                if let Some(act) = act {
+                    let s = ui.spot(r, &d.name, 12.0, act);
+                    s.detail = sub.into();
+                    s.alt = Act::Url(DEVICES.into());
+                }
             }
         }
         Quick::Sound => {
@@ -567,6 +604,21 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_paired_device_answers_a_click() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let id = windows::core::GUID::from_u128;
+        let (phones, mouse) = (Bluetooth { id: id(1), audio: true, ..Default::default() }, Bluetooth { id: id(2), ..Default::default() });
+        assert!(matches!(device(&st, &phones), Some(Act::Device(d, true)) if d == id(1)));
+        assert!(matches!(device(&st, &Bluetooth { connected: true, ..phones.clone() }), Some(Act::Device(_, false))));
+        assert!(matches!(device(&st, &mouse), Some(Act::Url(u)) if u == DEVICES));
+        let asked = |failed| vec![smooth_platform::net::Asked { device: id(1), connect: true, failed }];
+        st.net.asked = asked(false);
+        assert!(device(&st, &phones).is_none() && device(&st, &mouse).is_some());
+        st.net.asked = asked(true);
+        assert!(matches!(device(&st, &phones), Some(Act::Device(_, true))));
+    }
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
