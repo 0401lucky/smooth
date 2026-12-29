@@ -1074,9 +1074,21 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(18.0);
         }
         Pill::Volume => {
-            let v = if st.sound.muted { 0.0 } else { st.sound.volume };
             f.gap(16.0);
-            f.icon(volume_glyph(st), 16.0, c.text);
+            let v = match &st.louder {
+                Some((id, v)) => {
+                    f.add(18.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(18.0, 18.0)));
+                    *v
+                }
+                None => {
+                    f.icon(volume_glyph(st), 16.0, c.text);
+                    if st.sound.muted {
+                        0.0
+                    } else {
+                        st.sound.volume
+                    }
+                }
+            };
             f.gap(12.0);
             level(f, v, wide);
         }

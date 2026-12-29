@@ -292,6 +292,8 @@ pub struct App {
     pub turned: i32,
     /// The wheel where a whole swipe is one step.
     pub steps: smooth_core::wheel::Steps,
+    /// The window the wheel went to last, and when.
+    pub flipped: Option<(isize, Instant)>,
     pub grab: crate::input::Grab,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
@@ -477,6 +479,7 @@ impl App {
             key_used: false,
             turned: 0,
             steps: Default::default(),
+            flipped: None,
             grab: crate::input::Grab::None,
             focus_tray: false,
             focus: None,
@@ -1477,7 +1480,8 @@ impl App {
                     s.levels(&v, Duration::from_millis(60));
                 }
             }
-            Msg::Sound(s) => {
+            Msg::Sound(mut s) => {
+                let louder = s.stepped.take().and_then(|(exe, v)| Some((st.owner.get(&st.wins.iter().find(|w| w.exe == exe)?.hwnd)?.clone(), v)));
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
@@ -1494,6 +1498,10 @@ impl App {
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
                     }
+                }
+                if louder.is_some() {
+                    self.volume_shown();
+                    self.st.louder = louder;
                 }
             }
             // One connection is reported many times.

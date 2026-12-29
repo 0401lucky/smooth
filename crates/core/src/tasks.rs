@@ -77,6 +77,13 @@ pub fn switch_menu(open: Option<&str>, requested: Option<&str>) -> bool {
     matches!((open, requested), (Some(a), Some(b)) if a != b)
 }
 
+/// The window next to `now` in the list, around its ends.
+pub fn beside(windows: &[isize], now: isize, back: bool) -> Option<isize> {
+    let i = windows.iter().position(|w| *w == now)?;
+    let step = if back { windows.len() - 1 } else { 1 };
+    Some(windows[(i + step) % windows.len()])
+}
+
 /// Window `h` is in use now. `recent` are the windows by when they were used, the last one first.
 pub fn used(recent: &mut Vec<isize>, h: isize) {
     if recent.first() != Some(&h) {
@@ -509,6 +516,13 @@ mod tests {
         assert_eq!([of("notes", ""), of("", r"c:\web\WEB.exe")], ["Notes", "Web"]);
         assert_eq!(of(r"C:\Tool\t.exe", r"C:\Tool\t.exe"), r"C:\Tool\t.exe", "the program stays when the shortcut is thrown away");
         assert_eq!(of("Web.Profile2", ""), r"C:\Desk\x.lnk", "with arguments only the shortcut knows them");
+    }
+    #[test]
+    fn the_wheel_goes_around_the_windows() {
+        let w = [10, 20, 30];
+        assert_eq!((beside(&w, 20, false), beside(&w, 20, true)), (Some(30), Some(10)));
+        assert_eq!((beside(&w, 30, false), beside(&w, 10, true)), (Some(10), Some(30)));
+        assert_eq!((beside(&[7], 7, true), beside(&w, 7, false), beside(&[], 7, true)), (Some(7), None, None));
     }
     #[test]
     fn every_window_can_have_its_own_icon() {

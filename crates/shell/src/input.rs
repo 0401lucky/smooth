@@ -11,7 +11,7 @@ use crate::ui::{g, Role};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
-use smooth_core::config::{Bar, General, Island, Scrolling};
+use smooth_core::config::{Bar, General, Island, Scrolling, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::tr;
@@ -1013,6 +1013,14 @@ impl App {
                 return;
             }
         }
+        let act = place.filter(|_| matches!(slot, Slot::Bar(_))).and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act);
+        match act {
+            Some(act) if act.app().is_some() && self.st.cfg.bar.wheel != Wheel::Nothing => {
+                let (id, monitor) = (act.app().cloned().unwrap_or_default(), self.screens[n].m.id);
+                return self.wheel_over(id, monitor, turn.delta);
+            }
+            _ => {}
+        }
         let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
         let keyboard = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard))));
         if island == Some(Island::Desktops) || island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
@@ -1061,6 +1069,38 @@ impl App {
             self.point_clip();
         }
     }
+    /// The wheel over an app of the bar.
+    fn wheel_over(&mut self, id: String, monitor: isize, delta: i32) {
+        let notch = if self.st.cfg.bar.wheel == Wheel::Windows { 120 } else { 60 };
+        self.turned += delta;
+        let steps = self.turned / notch;
+        self.turned -= steps * notch;
+        let all = self.windows_of(&id, monitor);
+        if steps == 0 || all.is_empty() {
+            return;
+        }
+        if self.st.cfg.bar.wheel == Wheel::Volume {
+            if let Some(w) = self.st.wins.iter().find(|w| w.hwnd == all[0]) {
+                let _ = self.to.audio.send(audio::Cmd::SessionStep(w.exe.clone(), steps));
+            }
+            return;
+        }
+        // A window takes a moment to come forward, and a touchpad does not wait for it.
+        let last = self.flipped.map(|(h, t)| (h, t.elapsed().as_millis()));
+        if last.is_some_and(|l| l.1 < 120) {
+            return;
+        }
+        let now = last.filter(|l| l.1 < 600).map_or(self.st.active, |l| l.0);
+        let mut row = all.clone();
+        row.sort_by_key(|w| self.st.opened.iter().position(|o| o == w));
+        // An app that is not in use comes forward with the window used last.
+        let to = smooth_core::tasks::beside(&row, now, steps > 0).unwrap_or(all[0]);
+        if to != now {
+            self.close(false);
+            self.flipped = Some((to, Instant::now()));
+            wins::activate(to);
+        }
+    }
     /// Where a slider stands, if the wheel may turn it.
     fn stands(&self, s: &Slide) -> Option<f32> {
         match s {
@@ -1093,6 +1133,7 @@ impl App {
     pub fn volume_shown(&mut self) {
         self.st.hush();
         self.st.volume_until = Some(Instant::now() + LEVEL);
+        self.st.louder = None;
         self.dirty |= topic::SOUND | topic::PILL;
     }
     pub fn brightness_shown(&mut self, percent: u8) {

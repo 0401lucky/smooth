@@ -28,6 +28,10 @@ choice!(
     Several { Next, Show, Apart }
 );
 choice!(
+    /// What the wheel does over an app of the bar: nothing, go through its windows, or change how loud it is.
+    Wheel { Nothing, Windows, Volume }
+);
+choice!(
     /// Where on the bar an island is: in the row in the middle of the screen, or in one of those at its ends.
     Zone { Middle, Left, Right }
 );
@@ -432,6 +436,7 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub several: Several,
+    pub wheel: Wheel,
     /// Their titles next to the icons, when each window has its own.
     pub titles: bool,
     pub labels: bool,
@@ -939,6 +944,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             several: Several::Next,
+            wheel: Wheel::Nothing,
             titles: false,
             labels: true,
             jumps: true,
