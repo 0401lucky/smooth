@@ -1007,6 +1007,8 @@ pub struct Ai {
     pub both: bool,
     pub count: Count,
     pub detail: Detail,
+    /// In the panel one card for each service, with its accounts in short lines.
+    pub grouped: bool,
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
@@ -1231,6 +1233,7 @@ impl Default for Ai {
             both: false,
             count: Count::Left,
             detail: Detail::Rings,
+            grouped: false,
             warn: true,
             accounts: BTreeMap::new(),
         }
