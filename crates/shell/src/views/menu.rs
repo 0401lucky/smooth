@@ -84,6 +84,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::One(id, window) => {
+            let mut v = items(st, ctx, &Menu::App(id.clone()));
+            if st.windows_on(id, ctx.monitor).len() > 1 {
+                v.push(i(g::CLOSE, tr("Close window"), Act::CloseWindow(*window)));
+            }
+            v
+        }
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];

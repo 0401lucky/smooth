@@ -1242,7 +1242,7 @@ impl App {
             if h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
-                    self.poke(&id, Poke::Hop(LEAP));
+                    self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
                     self.flashes(id);
                 }
             }
@@ -2230,6 +2230,10 @@ impl App {
             self.dirty |= topic::VIEW;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        st.opened.retain(|h| owner.contains_key(h));
+        // Older windows are at the back.
+        let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
+        st.opened.extend(new);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {

@@ -3,8 +3,8 @@ use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, AtRest, Config, Corner, DateShows, Hide, Island, Tool};
-use smooth_core::date::{countdown, minutes, Date};
+use smooth_core::config::{Agents, AppsOn, AtRest, Config, Corner, DateShows, Hide, Island, Previews, Profile, Several, Tool, TrayDrop};
+use smooth_core::date::{Date, countdown, minutes};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::habits::Habits;
@@ -74,6 +74,8 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    /// An app with an icon for each window, and this one.
+    One(String, isize),
     StartApp(String),
     StartFolder(u32),
     /// The letters all apps begin with.
@@ -197,6 +199,16 @@ pub enum Claude {
     Code,
 }
 
+impl Act {
+    /// The app that an icon stands for.
+    pub fn app(&self) -> Option<&String> {
+        match self {
+            Act::App(id) | Act::One(id, _) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -209,6 +221,8 @@ pub enum Act {
     Seek(f64),
     /// The window of that app with the song that plays.
     Playing(String),
+    /// One window of an app that has an icon for each.
+    One(String, isize),
     Windows(String),
     Launch(String),
     Admin(String),
@@ -552,6 +566,8 @@ pub struct State {
     pub names: HashMap<String, String>,
     pub active: isize,
     pub attention: HashSet<isize>,
+    /// The windows in the order they came.
+    pub opened: Vec<isize>,
     /// What programs put on their taskbar buttons, by window.
     pub badges: HashMap<isize, Rc<Bitmap>>,
     /// How far programs are with something, by window.
@@ -755,6 +771,7 @@ impl State {
             names: Default::default(),
             active: 0,
             attention: Default::default(),
+            opened: vec![],
             badges: Default::default(),
             progress: Default::default(),
             numbers: Default::default(),
@@ -1005,6 +1022,28 @@ impl State {
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
+        let all = self.apps_on(monitor);
+        if self.cfg.bar.several == Several::Apart {
+            smooth_core::tasks::apart(all, &self.opened)
+        } else {
+            all
+        }
+    }
+    /// The window that a button stands for, if each has its own.
+    pub fn one(&self, t: &Task) -> Option<&os::wins::Win> {
+        let w = t.windows.first().filter(|_| self.cfg.bar.several == Several::Apart)?;
+        self.wins.iter().find(|x| x.hwnd == *w)
+    }
+    /// The picture on the bar that a window of an app has: that of the app, or one of its own.
+    pub fn icon_of(&self, id: &str, window: isize) -> String {
+        if self.cfg.bar.several == Several::Apart {
+            format!("{id}#{window}")
+        } else {
+            id.to_string()
+        }
+    }
+    /// The apps of one screen.
+    pub fn apps_on(&self, monitor: isize) -> Vec<Task> {
         if !self.own_only(monitor) {
             return self.tasks.clone();
         }
@@ -1266,6 +1305,10 @@ pub mod tests {
         // With a single bar nothing is left out.
         st.bars = vec![1];
         assert_eq!(shown(&st, 1), "pin0 a2 b1 c1");
+        st.cfg.bar.several = Several::Apart;
+        st.opened = vec![11, 10];
+        assert_eq!(shown(&st, 1), "pin0 a1 a1 b1 c1");
+        assert_eq!(st.tasks_on(1).iter().filter_map(|t| st.one(t)).map(|w| w.hwnd).collect::<Vec<_>>(), [11, 10, 12, 13]);
     }
     #[test]
     fn screens_are_told_apart() {

@@ -24,6 +24,10 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
+    /// An app with several windows: a click goes to the next one, shows all to choose from, or each has its own icon.
+    Several { Next, Show, Apart }
+);
+choice!(
     /// Where on the bar an island is: in the row in the middle of the screen, or in one of those at its ends.
     Zone { Middle, Left, Right }
 );
@@ -427,6 +431,9 @@ pub struct Bar {
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
+    pub several: Several,
+    /// Their titles next to the icons, when each window has its own.
+    pub titles: bool,
     pub labels: bool,
     /// The menu of an app has what the app offers there: recent folders, things to do.
     pub jumps: bool,
@@ -907,6 +914,8 @@ impl Default for Bar {
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
+            several: Several::Next,
+            titles: false,
             labels: true,
             jumps: true,
             badges: true,

@@ -7,7 +7,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Engine, Island, Layout, Several, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -130,6 +130,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "bar-no-start" => {
             st.cfg.bar.start_button = StartButton::Hidden;
+            return Some(vec![]);
+        }
+        "bar-apart" | "bar-titles" => {
+            (st.cfg.bar.several, st.cfg.bar.titles) = (Several::Apart, name == "bar-titles");
             return Some(vec![]);
         }
         "bar-progress" => {
@@ -893,6 +897,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     }
     st.left_out = vec![("MSEdge".into(), Aside::ClickThrough), ("Notes".into(), Aside::Asked)];
     st.active = 21;
+    st.opened = st.wins.iter().map(|w| w.hwnd).collect();
     st.attention.insert(61);
     // A red dot, the plainest badge there is.
     let round: Vec<u8> = (0..1024i32).flat_map(|i| if (i % 32 * 2 - 31).pow(2) + (i / 32 * 2 - 31).pow(2) < 900 { [60, 60, 230, 255] } else { [0; 4] }).collect();

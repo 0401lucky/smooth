@@ -148,6 +148,21 @@ pub fn only(tasks: &[Task], pins: bool, here: impl Fn(isize) -> bool) -> Vec<Tas
     own.filter(|t| !t.windows.is_empty() || pins && t.pinned).collect()
 }
 
+/// An icon for every window, where the one of its app was. `opened`: the windows as they came, so that a click does not
+/// change their places.
+pub fn apart(tasks: Vec<Task>, opened: &[isize]) -> Vec<Task> {
+    let each = |mut t: Task| {
+        t.windows.sort_by_key(|w| opened.iter().position(|o| o == w));
+        let one = |w: &isize| Task { id: t.id.clone(), windows: vec![*w], pinned: t.pinned };
+        if t.windows.is_empty() {
+            vec![t]
+        } else {
+            t.windows.iter().map(one).collect()
+        }
+    };
+    tasks.into_iter().flat_map(each).collect()
+}
+
 /// Pins first and in their order, then the rest as it was. For when the pins become known after the open windows.
 pub fn pins_first(order: &mut [String], pins: &[String]) {
     order.sort_by_key(|id| pins.iter().position(|p| p == id).unwrap_or(pins.len()));
@@ -481,6 +496,12 @@ mod tests {
         assert_eq!([of("notes", ""), of("", r"c:\web\WEB.exe")], ["Notes", "Web"]);
         assert_eq!(of(r"C:\Tool\t.exe", r"C:\Tool\t.exe"), r"C:\Tool\t.exe", "the program stays when the shortcut is thrown away");
         assert_eq!(of("Web.Profile2", ""), r"C:\Desk\x.lnk", "with arguments only the shortcut knows them");
+    }
+    #[test]
+    fn every_window_can_have_its_own_icon() {
+        let t = |id: &str, windows: &[isize]| Task { id: id.into(), windows: windows.to_vec(), pinned: id == "b" };
+        let all = apart(vec![t("a", &[7, 5]), t("b", &[]), t("c", &[6])], &[5, 6, 7]);
+        assert_eq!(all, [t("a", &[5]), t("a", &[7]), t("b", &[]), t("c", &[6])], "in the order they were opened");
     }
     #[test]
     fn apps_that_were_opened() {

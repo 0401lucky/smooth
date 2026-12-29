@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, Island, Percentage, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, Island, Percentage, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -647,17 +647,49 @@ fn places(r: Rect, icon: f32, edge: Edge) -> (Rect, f32) {
     (rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - up, icon, icon), dot)
 }
 
+/// What the icon of a task is about: its app, or one window when each has its own.
+pub struct AppButton {
+    pub name: String,
+    pub act: Act,
+    pub menu: Act,
+    key: String,
+}
+pub fn button(st: &State, t: &smooth_core::tasks::Task) -> AppButton {
+    let id = t.id.clone();
+    match st.one(t) {
+        Some(w) => AppButton { name: w.title.clone(), act: Act::One(id.clone(), w.hwnd), key: st.icon_of(&id, w.hwnd), menu: Act::Open(What::Menu(Menu::One(id, w.hwnd))) },
+        None => AppButton { name: st.app_name(&id), act: Act::App(id.clone()), key: id.clone(), menu: Act::Open(What::Menu(Menu::App(id))) },
+    }
+}
+
+/// How wide the title next to an icon is, and all of them together. They share what the icons leave of a good part of the
+/// screen, and go when that is too little to read.
+pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
+    if !st.cfg.bar.titles || st.cfg.bar.several != Several::Apart {
+        return (0.0, 0.0);
+    }
+    let all = st.tasks_on(ctx.monitor);
+    let n = all.iter().filter(|t| !t.windows.is_empty()).count() as f32;
+    let each = ((ctx.w * 0.42 - all.len() as f32 * SLOT) / n.max(1.0)).min(130.0).floor();
+    if each < 44.0 {
+        (0.0, 0.0)
+    } else {
+        (each, each * n)
+    }
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
+    let title = titles(st, ctx).0;
     f.gap(5.0);
     let tasks = st.tasks_on(ctx.monitor);
     // Without the button there has to be another way to Start, and something else on the island.
-    let button = st.cfg.bar.start_button;
-    if button != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
+    let start = st.cfg.bar.start_button;
+    if start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
         f.add(SLOT, |ui, r| {
             let a = r.center(36.0, 32.0);
-            let draw = match button {
+            let draw = match start {
                 StartButton::Squares => Drawn::Squares,
                 StartButton::Picture => st.cfg.bar.icons.get(START).and_then(|p| st.icon(p)).map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0)),
                 _ => Drawn::Mark,
@@ -670,17 +702,22 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     }
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
-            let name = st.app_name(&t.id);
+        let title = if t.windows.is_empty() { 0.0 } else { title };
+        f.add(SLOT + title, |ui, all| {
+            let r = rect(all.x, all.y, SLOT, all.h);
+            let AppButton { name, act, menu, key } = button(st, t);
             let on = t.windows.contains(&st.active);
+            if title > 0.0 {
+                ui.text(&name, rect(r.right() - 2.0, r.y, title - 6.0, r.h), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+            }
             let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
-            s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+            let open = if t.windows.is_empty() || key != t.id { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
+            let s = ui.spot(all.center(all.w - 4.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            s.alt = menu;
             let progress = st.progress(t);
             let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
             s.tip = st.cfg.bar.labels.then(|| far.as_ref().map_or(name.clone(), |p| format!("{name} · {p}")));
-            s.drag = Some(t.id.clone());
+            s.drag = Some(key.clone());
             s.pic = s.drag.clone();
             let badge = st.badge(t);
             s.detail = match (far, &badge) {
@@ -693,7 +730,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, badge, magnify: true });
+            ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
             if alert {
                 ui.p.fill(r.center(36.0, 34.0), 11.0, c.warn.alpha(0.22));
             }
@@ -705,8 +742,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                     Pace::Failed => c.bad,
                 };
                 let mut line = |key: String, w, col| ui.out.sprites.push(Sprite { key, r: rect(icon.x, dot, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false });
-                line(format!("dot:{}", t.id), (icon.w * p.percent as f32 / 100.0).max(4.0), col);
-                line(format!("line:{}", t.id), icon.w, c.faint.alpha(c.faint.a * 0.6));
+                line(format!("dot:{key}"), (icon.w * p.percent as f32 / 100.0).max(4.0), col);
+                line(format!("line:{key}"), icon.w, c.faint.alpha(c.faint.a * 0.6));
             } else if !t.windows.is_empty() {
                 let w = if on || alert {
                     16.0
@@ -722,7 +759,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, dot, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{key}"), r: rect(r.cx() - w / 2.0, dot, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false });
             }
         });
     }
