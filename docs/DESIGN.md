@@ -406,6 +406,9 @@ line, the history the Claude app keeps of its percentages (without when they sta
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. When its `desktop-settings.json` says that it
 works in WSL, `wsl.exe` reads the same files there, every five minutes at most and only while that distribution runs: looking must not start it. Numbers, bars and rings say what is left, unless the settings ask for what is used.
 
+Who has several accounts of Claude gives each a folder with `CLAUDE_CONFIG_DIR`, and the status line of each writes a file of its own, named after that
+folder. A session that waits keeps repeating the limits it heard last, so a reading only counts if it is not what the same session said before.
+
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not
@@ -509,7 +512,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
-| `claude.json` | the last plan limits Claude Code reported |
+| `claude.json`, `claude-….json` | the last plan limits Claude Code reported, one file for each account |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.

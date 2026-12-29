@@ -494,9 +494,9 @@ pub fn github(link: &Link, user: &str) {
     });
 }
 
-/// Where the status line command leaves what Claude Code told it.
-pub fn claude_file() -> PathBuf {
-    data_dir().join("claude.json")
+/// Where the status line command leaves what Claude Code told it about an account; the usual one has no name.
+pub fn claude_file(account: &str) -> PathBuf {
+    data_dir().join(if account.is_empty() { "claude.json".into() } else { format!("claude-{account}.json") })
 }
 fn age(p: &Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
@@ -525,12 +525,14 @@ pub fn agents(link: &Link) {
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let f = claude_file();
         let app = claude_app_file();
         let claude = app.is_some();
         let mut all = vec![];
         if cfg.claude {
-            all.extend(os::util::read(&f).and_then(|t| usage::claude(&t, age(&f)?)));
+            // An account nobody has used for a month is probably gone.
+            let recent = os::util::now() - 30 * 86400;
+            let told = smooth_core::store::claude_files(&data_dir()).into_iter().filter_map(|(account, f)| usage::claude_of(&account, &os::util::read(&f)?, age(&f)?));
+            all.extend(told.filter(|p| p.id == "claude" || p.seen > recent));
             all.extend(app.and_then(claude_app));
         }
         let home = cfg.codex.then(codex_home).flatten();
@@ -555,14 +557,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             found.own.push(own.len());
             all.extend(own);
         }
-        all = usage::merge(all);
-        // Claude and Codex first, accounts of one service together.
-        let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
-        all.sort_by_key(|p| match p.id.as_str() {
-            "claude" => 0,
-            "codex" => 1,
-            _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
-        });
+        all = usage::in_order(usage::merge(all));
         // A slow custom source may have kept this worker alive across an account switch.
         if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
             link.send(Msg::Limits(all, found));
