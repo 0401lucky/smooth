@@ -767,7 +767,12 @@ impl App {
     fn app(&mut self, id: &str, monitor: isize) {
         let w = self.windows_of(id, monitor);
         if w.is_empty() {
-            return self.launch(id.to_string(), false);
+            let own = self.st.cfg.bar.by_tray.iter().any(|x| x == id);
+            let icon = self.st.blinking.get(id).cloned().or_else(|| own.then(|| self.icon_behind(id)).flatten());
+            return match icon {
+                Some(i) if self.windows_behind(id).is_empty() => self.call_back(id, &i),
+                _ => self.launch(id.to_string(), false),
+            };
         }
         self.turn_to(id, &w);
     }
@@ -814,10 +819,29 @@ impl App {
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     pub fn show(&mut self, id: &str) {
+        match self.st.blinking.get(id).cloned() {
+            Some(i) if self.windows_behind(id).is_empty() => self.call_back(id, &i),
+            _ => self.bring_any(id),
+        }
+    }
+    /// The window of it that comes first, or a new one.
+    pub fn bring_any(&mut self, id: &str) {
         self.bring(id, smooth_core::tasks::to_show(&self.windows_behind(id), self.st.active));
     }
+    /// Bring back a program that runs without a window: a click on its icon in the notification area. If nothing comes of
+    /// it, it is started like any other.
+    fn call_back(&mut self, id: &str, i: &tray::Icon) {
+        let front = wins::foreground();
+        self.expect();
+        self.close(false);
+        self.starts(id);
+        let (x, y) = self.pointer();
+        tray::click(i, tray::Click::Left, x, y, windows::Win32::Foundation::RECT { left: x, top: y, right: x + 1, bottom: y + 1 });
+        self.unanswered = Some((id.into(), front));
+        self.later(Tick::Answer, 1000);
+    }
     /// The windows of whoever said something, on whatever screen they are.
-    fn windows_behind(&self, id: &str) -> Vec<isize> {
+    pub fn windows_behind(&self, id: &str) -> Vec<isize> {
         // A program that is not in the app list goes by its path, but its messages have the name it gives itself.
         let of = |mine: &dyn Fn(&str) -> bool| self.st.wins.iter().filter(|w| mine(&w.aumid) || self.st.owner.get(&w.hwnd).is_some_and(|o| mine(o))).map(|w| w.hwnd).collect::<Vec<_>>();
         let all = of(&|o| o == id);

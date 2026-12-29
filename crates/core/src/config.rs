@@ -533,6 +533,9 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// The others the way somebody has put them. New ones come last.
     pub tray_order: Vec<String>,
+    /// Apps that are brought back by their icon in the notification area while they have no window. Starting them again would
+    /// give a second one.
+    pub by_tray: Vec<String>,
     /// Those that nobody wants to see.
     pub tray_hidden: Vec<String>,
     /// An arrow next to the pinned ones opens the others, instead of the quick settings.
@@ -1155,6 +1158,7 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             tray_order: vec![],
+            by_tray: vec![],
             tray_hidden: vec![],
             tray_arrow: false,
         }

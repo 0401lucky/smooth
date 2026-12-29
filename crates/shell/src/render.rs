@@ -452,6 +452,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.jumps = vec![smooth_core::jumps::Group { title: tr("Recent").into(), jumps: smooth_core::jumps::documents(files) }];
             What::Menu(Menu::App("Notes".into()))
         }
+        "menu-tray" => {
+            (st.in_tray, st.cfg.bar.by_tray) = (true, vec!["Notes".into()]);
+            What::Menu(Menu::App("Notes".into()))
+        }
         "menu-limits" => What::Menu(Menu::Limits),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {

@@ -136,7 +136,8 @@ there, and so are overlays that let clicks through. Switch one on to see its win
 To keep a notification-area icon on the bar, open quick settings and drag it there, or choose *Pin icons* beside *In the background*.
 You can also use *Settings → Islands → Tray icons*, where icons you never need can be hidden. Pinned icons appear together while their
 apps are running. Drag them to change their order or to take one off the bar, and the rim of the group to move it. When space runs out,
-select the count to see the rest in quick settings. Switch on *An arrow for the other tray icons* there to open all that are not pinned
+select the count to see the rest in quick settings. If a click on an app that only runs in the notification area starts a second one, choose
+*Open by its tray icon* in its menu on the bar. Switch on *An arrow for the other tray icons* there to open all that are not pinned
 in a small panel at the bar instead.
 
 If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,

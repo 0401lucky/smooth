@@ -614,6 +614,8 @@ pub struct State {
     pub profiles: HashMap<String, Profile>,
     pub active: isize,
     pub attention: HashSet<isize>,
+    /// Apps whose icon in the notification area blinks, with that icon.
+    pub blinking: HashMap<String, os::tray::Icon>,
     /// Apps that were closed, the last one first.
     pub closed: Vec<String>,
     /// The windows in the order they came.
@@ -627,6 +629,8 @@ pub struct State {
     pub tasks: Vec<Task>,
     /// What the app whose menu is open offers in it.
     pub jumps: Vec<Group>,
+    /// It runs without a window, but with an icon in the notification area.
+    pub in_tray: bool,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
@@ -840,6 +844,7 @@ impl State {
             profiles: Default::default(),
             active: 0,
             attention: Default::default(),
+            blinking: Default::default(),
             closed: vec![],
             opened: vec![],
             badges: Default::default(),
@@ -848,6 +853,7 @@ impl State {
             agents: None,
             tasks: vec![],
             jumps: vec![],
+            in_tray: false,
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
@@ -1379,7 +1385,11 @@ impl State {
             [] => !t.windows.is_empty() && self.app_by(a.by).is_some_and(|p| p.id == t.id),
             _ => self.window(a).is_some_and(|w| t.windows.contains(&w.hwnd)),
         };
-        t.windows.iter().any(|w| self.attention.contains(w)) || self.agents.iter().flatten().any(|a| a.phase.waits() && here(a))
+        self.blinking.contains_key(&t.id) || t.windows.iter().any(|w| self.attention.contains(w)) || self.agents.iter().flatten().any(|a| a.phase.waits() && here(a))
+    }
+    /// Does any of those on the bar there, or one that only has an icon in the notification area?
+    pub fn alerts(&self, monitor: isize) -> bool {
+        !self.blinking.is_empty() || self.tasks_on(monitor).iter().any(|t| self.alert(t))
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {

@@ -561,8 +561,7 @@ impl Overlay {
             return self.line.as_ref().map_or(Ok(()), |l| l.0.hide(time));
         }
         // The island that would turn amber is away, so the line does.
-        let alert = st.tasks_on(self.m.id).iter().any(|t| st.alert(t));
-        let color = if alert { st.pal.warn } else { st.pal.accent.alpha(0.8) };
+        let color = if st.alerts(self.m.id) { st.pal.warn } else { st.pal.accent.alpha(0.8) };
         if self.line.is_none() {
             let f = Frame::new(&self.gfx, (self.m.w as f32, self.m.h as f32), 0.0, color)?;
             self.bars.Children()?.InsertAtBottom(&f.visual)?;

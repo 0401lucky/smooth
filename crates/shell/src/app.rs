@@ -12,6 +12,7 @@ use crate::views::{self, bar, topic};
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Maker, Phase};
+use smooth_core::blink::{Blinks, REST};
 use smooth_core::color::Color;
 use smooth_core::config::{
     Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
@@ -94,6 +95,8 @@ pub enum Tick {
     Banner,
     /// What is being dragged hangs straight again.
     Level,
+    /// Icons that blinked may have stopped.
+    Blinks,
     /// What was plugged in has had time to get its letter.
     Drives,
     Reveal,
@@ -285,6 +288,7 @@ pub struct App {
     agents: [AgentsOf; Maker::ALL.len()],
     /// The app whose message was clicked, and the window that was in front then.
     pub unanswered: Option<(String, isize)>,
+    blinks: Blinks<(isize, u32)>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Another program's file or text hangs on it, over our windows.
@@ -492,6 +496,7 @@ impl App {
             sources: vec![],
             agents: Default::default(),
             unanswered: None,
+            blinks: Default::default(),
             hover: None,
             edge: None,
             dropping: false,
@@ -1156,8 +1161,16 @@ impl App {
             Tick::Start => self.replace_start(),
             Tick::Answer => {
                 if let Some((id, _)) = self.unanswered.take().filter(|u| u.1 == wins::foreground()) {
-                    self.show(&id);
+                    self.bring_any(&id);
                 }
+            }
+            Tick::Blinks => {
+                if self.blinks.rest(Instant::now()) {
+                    self.after(Tick::Blinks, REST.as_millis() as u64);
+                }
+                let blinks = &self.blinks;
+                self.st.blinking.retain(|_, i| blinks.on(&(i.hwnd, i.uid)));
+                self.dirty |= topic::APPS;
             }
         }
     }
@@ -1329,7 +1342,7 @@ impl App {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
                     self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
-                    self.flashes(id);
+                    self.flashes(&id);
                 }
             }
             return;
@@ -1510,6 +1523,9 @@ impl App {
             self.screen_time();
             self.st.active = h;
             self.st.attention.remove(&h);
+            if let Some(id) = self.st.owner.get(&h) {
+                self.st.blinking.remove(id);
+            }
             self.dirty |= topic::APPS;
         }
         // The time goes to the browser, not to a profile that may be gone tomorrow.
@@ -2904,6 +2920,9 @@ impl App {
                 jobs::documents(&self.link, id.clone());
             }
         }
+        if let What::Menu(Menu::App(id) | Menu::One(id, _)) = &what {
+            self.st.in_tray = self.windows_behind(id).is_empty() && self.icon_behind(id).is_some();
+        }
         if what == What::Menu(Menu::Fonts) {
             self.st.fonts = self.gfx.shared.families();
         }
@@ -3021,13 +3040,36 @@ impl App {
         }
     }
     /// Whoever only flashes says nothing, but can be named.
-    fn flashes(&mut self, id: String) {
+    fn flashes(&mut self, id: &str) {
         let told = self.st.toast.as_ref().is_some_and(|t| self.st.sender(&t.note) == id);
-        if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.contains(&id) {
-            let app = self.st.app_name(&id);
+        if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.iter().any(|m| m == id) {
+            let app = self.st.app_name(id);
             let body = tr("Wants your attention").into();
-            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
+            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
         }
+    }
+    /// An icon in the notification area went blank. Some messengers let it blink when somebody writes.
+    fn blank(&mut self, i: tray::Icon) {
+        self.after(Tick::Blinks, REST.as_millis() as u64);
+        if !self.blinks.blank((i.hwnd, i.uid), Instant::now()) {
+            return;
+        }
+        let id = self.app_behind(&i);
+        if id.is_empty() || self.st.owner.get(&self.st.active) == Some(&id) {
+            return;
+        }
+        self.poke(&id, Poke::Hop(LEAP));
+        self.flashes(&id);
+        self.st.blinking.insert(id, i);
+        self.dirty |= topic::APPS;
+    }
+    fn app_behind(&self, i: &tray::Icon) -> String {
+        self.st.app_of(util::process_path(tray::owner_pid(i)).unwrap_or_default())
+    }
+    /// The icon an app has in the notification area, unless it has several.
+    pub fn icon_behind(&self, id: &str) -> Option<tray::Icon> {
+        let mut all = self.st.tray.iter().filter(|i| i.available() && self.app_behind(i) == id);
+        all.next().filter(|_| all.next().is_none()).cloned()
     }
     /// The screen that tells about what has just come; none if all of them do.
     fn teller(&self) -> Option<isize> {
@@ -3159,10 +3201,13 @@ impl App {
             tray::Event::Icons(mut v) => {
                 // Without words of its own, an icon goes by the name of its program.
                 for i in v.iter_mut().filter(|i| i.available() && i.tip.trim().is_empty()) {
-                    let id = self.st.app_of(util::process_path(tray::owner_pid(i)).unwrap_or_default());
-                    i.tip = self.st.app_name(&id);
+                    i.tip = self.st.app_name(&self.app_behind(i));
                 }
+                let blank = |i: &tray::Icon| i.image.as_ref().is_some_and(|p| p.bgra.iter().all(|b| *b == 0));
+                let seen = |i: &tray::Icon| self.st.tray.iter().any(|o| (o.hwnd, o.uid) == (i.hwnd, i.uid) && !blank(o));
+                let gone: Vec<_> = v.iter().filter(|i| i.available() && blank(i) && seen(i)).cloned().collect();
                 self.st.tray = v;
+                gone.into_iter().for_each(|i| self.blank(i));
                 self.tray_pictures();
                 self.dirty |= topic::TRAY;
             }
