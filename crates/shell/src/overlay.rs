@@ -409,7 +409,7 @@ impl Overlay {
         self.edge.turn(self.desktop_point(sx, sy)).0
     }
     /// How many pixels a place on the desktop is away from the edge of the bar.
-    pub fn from_edge(&self, (sx, sy): (i32, i32)) -> i32 {
+    pub fn off_edge(&self, (sx, sy): (i32, i32)) -> i32 {
         self.edge.seat(self.whole_screen(), rect((sx - self.m.x) as f32, (sy - self.m.y) as f32, 0.0, 0.0)).off as i32
     }
     /// The other way round: a point, and the rectangle it is in.

@@ -689,7 +689,7 @@ impl App {
 
     /// The pill of an upright bar says in full what has just begun, before it goes on in short.
     fn tell(&mut self) {
-        let news = Some(self.st.pill_news()).filter(|_| self.st.cfg.bar.edge.upright()).flatten();
+        let news = self.st.cfg.bar.edge.upright().then(|| self.st.pill_news()).flatten();
         if news != self.told {
             self.st.told_until = news.is_some().then(|| Instant::now() + TOLD);
             self.told = news;
@@ -2514,7 +2514,7 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then(|| s.from_edge((x, y)))
+        (util::monitor_at(x, y) == s.m.id).then(|| s.off_edge((x, y)))
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
