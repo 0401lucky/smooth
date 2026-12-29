@@ -796,7 +796,20 @@ impl App {
     fn wheel(&mut self, h: isize, turn: win::Wheel, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        // Not those in a list, which has to scroll on when one of them comes along.
+        let over = place.filter(|p| matches!(p, Place::Chrome(_))).and_then(|p| Some(self.screens[n].spot(slot, p)?.0.act.clone()));
+        if let Some(Act::Slide(s)) = over {
+            if let Some(v) = self.stands(&s) {
+                self.turned += turn.delta;
+                let steps = self.turned / 60;
+                if steps != 0 {
+                    self.turned -= steps * 60;
+                    self.slide_to(&s, (v + steps as f32 / 100.0).clamp(0.0, 1.0));
+                }
+                return;
+            }
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
@@ -825,6 +838,14 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Where a slider stands, if the wheel may turn it.
+    fn stands(&self, s: &Slide) -> Option<f32> {
+        match s {
+            Slide::Volume => Some(self.st.sound.volume),
+            Slide::Brightness(m) => self.st.screens.iter().find(|x| x.monitor == *m).map(|x| x.level),
+            _ => None,
+        }
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
