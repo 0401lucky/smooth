@@ -198,6 +198,13 @@ without one the names decide. It is read when the quick settings open. While the
 goes, and the levels are read then and every ten minutes. Without the rings nothing listens. What makers send in their own way, mostly
 to a receiver in a USB port, is not known to Windows and not shown.
 
+## Sticks and disks
+
+`platform/drives.rs` lists what can be pulled out: what Windows calls removable and has a medium in it, and fixed disks on USB or FireWire, but never the
+one Windows runs from. It is read when a letter comes or goes and when the quick settings open; no rights are needed. Ejecting asks the device
+manager of Windows for the whole device with all its letters. A card in a reader is locked and dismounted instead, or the reader would be gone with it.
+Windows refuses while a file is open, and the pill passes that on.
+
 ## Music in the pill
 
 Pointing at the music brings its keys, 140 ms later, so that a pointer passing by changes nothing. The pill keeps the width it had (`state::Keys`)

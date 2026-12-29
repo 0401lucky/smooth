@@ -94,6 +94,8 @@ pub enum Tick {
     Banner,
     /// What is being dragged hangs straight again.
     Level,
+    /// What was plugged in has had time to get its letter.
+    Drives,
     Reveal,
     /// A finger has rested long enough to mean the right button.
     Hold,
@@ -592,6 +594,7 @@ impl App {
             a.at(t, now);
         }
         a.look_at_keyboard();
+        a.look_for_drives();
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -1134,6 +1137,7 @@ impl App {
             // Not while Explorer still has a screen to go.
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
+            Tick::Drives => self.look_for_drives(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -1220,6 +1224,7 @@ impl App {
                 self.after(Tick::Display, 400);
             }
             Ev::Display => self.after(Tick::Display, 400),
+            Ev::Plugged => self.after(Tick::Drives, 500),
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
@@ -1371,6 +1376,12 @@ impl App {
             self.at(Tick::Devices, self.devices.next);
         } else {
             self.cancel(Tick::Devices);
+        }
+    }
+    /// See what is plugged in, if anybody wants to know.
+    fn look_for_drives(&self) {
+        if self.st.cfg.quick.drives {
+            jobs::drives(&self.link);
         }
     }
     /// See what the window in front is typed into with, if anybody can see the answer.
@@ -1915,6 +1926,23 @@ impl App {
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
+            Msg::Drives(d) => {
+                if self.st.drives != d {
+                    self.st.drives = d;
+                    self.dirty |= topic::POWER;
+                }
+            }
+            Msg::Ejected(d, done) => {
+                self.st.ejecting.retain(|n| *n != d.number);
+                self.dirty |= topic::POWER;
+                if done {
+                    self.st.drives.retain(|x| x.number != d.number);
+                    self.say(tr("Safe to remove"), &d.name());
+                } else {
+                    self.say(tr("Could not be ejected"), &tr("Something on {} may still be open").replace("{}", &d.name()));
+                }
+                self.after(Tick::Drives, 500);
+            }
             Msg::Recycled(what) => self.say(tr("Moved to the Recycle Bin"), &what),
         }
     }
@@ -2745,6 +2773,7 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
+                        self.look_for_drives();
                         self.st.all_dark = util::all_dark();
                         // Until it is written down, our own change is the newer one.
                         if !self.waiting(Tick::Night) {
