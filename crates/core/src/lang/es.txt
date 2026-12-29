@@ -75,6 +75,7 @@ Language settings = Configuración de idioma
 Show seconds = Mostrar segundos
 Date = Fecha
 Date below the time = Fecha debajo de la hora
+A click on the clock opens = Al hacer clic en el reloj se abre
 Battery = Batería
 Battery percentage = Porcentaje de batería
 Low is {} or less = Baja significa {} o menos

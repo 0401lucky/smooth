@@ -172,7 +172,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 17] = [
+    let commands: [(&'static str, char, Act); 18] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -189,6 +189,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Task Manager", g::SPEED, Act::Url(smooth_platform::util::system("taskmgr.exe"))),
         ("Run", g::WINDOW, Act::RunDialog),
         ("Show desktop", g::HIDE, Act::ShowDesktop),
+        ("Calendar", g::CALENDAR, Act::Open(What::Calendar)),
         ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {

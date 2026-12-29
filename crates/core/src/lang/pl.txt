@@ -67,6 +67,7 @@ Language settings = Ustawienia języka
 Show seconds = Pokazuj sekundy
 Date = Data
 Date below the time = Data pod godziną
+A click on the clock opens = Kliknięcie zegara otwiera
 Battery = Bateria
 Battery percentage = Procent naładowania baterii
 Low is {} or less = Słaba, gdy ma {} lub mniej

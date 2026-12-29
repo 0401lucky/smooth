@@ -205,8 +205,26 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if st.cfg.home.calendar {
-        calendar(ui, a, parts.events);
+        calendar(ui, a, parts.events, None);
     }
+}
+
+/// How many weeks the calendar of the clock shows: always as many as the longest month has, so that it stays as it is while
+/// one turns its leaves.
+const WEEKS: usize = 6;
+fn month_events(st: &State, ctx: Ctx) -> (usize, f32) {
+    let rest = PAD + 34.0 + 22.0 + WEEKS as f32 * 40.0 + 8.0 + 8.0 + 40.0 + PAD - 4.0;
+    let most = ((crate::layout::room(st, ctx) - rest) / EVENT).max(1.0) as usize;
+    let n = st.agenda(st.day).len().clamp(1, EVENTS).min(most);
+    (n, rest + n as f32 * EVENT)
+}
+pub fn month_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    (384.0, month_events(st, ctx).1)
+}
+/// The month on its own, for the clock.
+pub fn month(ui: &mut Ui) {
+    let a = ui.p.area().inset(PAD, PAD);
+    calendar(ui, a, month_events(ui.st, ui.ctx).0, Some(WEEKS));
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -547,13 +565,15 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
+/// `fixed`: so many weeks of the whole month, whatever is chosen for the panel of the pill.
+fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
     let (st, c) = (ui.st, ui.c);
+    let (whole, weeks) = (fixed.is_some() || st.month, fixed.unwrap_or_else(|| weeks(st)));
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
-    ui.out.leaves = Some(rect(a.x, a.y, a.w, 34.0 + 22.0 + weeks(st) as f32 * 40.0));
+    ui.out.leaves = Some(rect(a.x, a.y, a.w, 34.0 + 22.0 + weeks as f32 * 40.0));
     let mut head = a.cut_top(34.0);
-    let step = |n: i64| Act::Day(st.leaf(n));
+    let step = |n: i64| Act::Day(st.leaf(n, whole));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
     if st.day != today {
@@ -562,16 +582,18 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
     let title = smooth_core::i18n::month_year(st.day);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
     let mut t = head.cut_left(w);
-    ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
-    ui.p.icon(if st.month { g::UP } else { g::DOWN }, t.cut_right(20.0), 10.0, c.dim);
+    if fixed.is_none() {
+        ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
+        ui.p.icon(if st.month { g::UP } else { g::DOWN }, t.cut_right(20.0), 10.0, c.dim);
+    }
     ui.text(&title, t, 14.0, 600, c.text);
 
-    let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
+    let first = if whole { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
-    for week in 0..weeks(st) {
+    for week in 0..weeks {
         for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
@@ -583,7 +605,7 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize) {
             }
             let col = if on {
                 c.on_accent
-            } else if st.month && d.m != st.day.m {
+            } else if whole && d.m != st.day.m {
                 c.faint
             } else {
                 c.text
@@ -714,6 +736,25 @@ mod tests {
         assert_eq!((list.h, total), (4.0 * EVENT, 7.0 * EVENT));
         let rows = easel.draw(&st, ctx, (list.w, total), day).spots;
         assert_eq!(rows.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 7);
+    }
+    #[test]
+    fn the_month_of_the_clock_keeps_its_height() {
+        let easel = Easel::new();
+        let mut st = state();
+        for h in [1080.0, 617.0, 540.0] {
+            let ctx = screen(h);
+            // Four, five and six weeks.
+            let tall: Vec<f32> = [(2027, 2), (2026, 9), (2026, 8)]
+                .map(|(y, m)| {
+                    st.day = smooth_core::date::Date::new(y, m, 1);
+                    month_size(&st, ctx).1
+                })
+                .into();
+            assert!(tall.iter().all(|t| *t == tall[0] && *t <= crate::layout::room(&st, ctx)), "{tall:?} on {h}");
+            let out = easel.draw(&st, ctx, month_size(&st, ctx), month);
+            assert_eq!(out.spots.iter().filter(|s| matches!(s.role, Role::Radio(_))).count(), 42);
+            assert!(out.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda)) && s.r.bottom() <= tall[0]));
+        }
     }
     #[test]
     fn a_new_event_can_be_typed_on_a_low_screen() {

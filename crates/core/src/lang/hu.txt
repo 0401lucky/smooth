@@ -70,6 +70,7 @@ Language settings = Nyelvi beállítások
 Show seconds = Másodpercek megjelenítése
 Date = Dátum
 Date below the time = Dátum az idő alatt
+A click on the clock opens = Az órára kattintva megnyílik
 Battery = Akkumulátor
 Battery percentage = Akkumulátor százalékban
 Low is {} or less = Alacsony: {} vagy kevesebb

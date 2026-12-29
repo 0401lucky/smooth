@@ -73,6 +73,7 @@ Language settings = Cài đặt ngôn ngữ
 Show seconds = Hiện giây
 Date = Ngày
 Date below the time = Ngày ở dưới giờ
+A click on the clock opens = Nhấp vào đồng hồ sẽ mở
 Battery = Pin
 Battery percentage = Phần trăm pin
 Low is {} or less = Yếu là {} trở xuống

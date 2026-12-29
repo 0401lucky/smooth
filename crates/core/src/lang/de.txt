@@ -68,6 +68,7 @@ Language settings = Spracheinstellungen
 Show seconds = Sekunden anzeigen
 Date = Datum
 Date below the time = Datum unter der Uhrzeit
+A click on the clock opens = Ein Klick auf die Uhr öffnet
 Battery = Akku
 Battery percentage = Akkustand in Prozent
 Low is {} or less = Niedrig heißt {} oder weniger

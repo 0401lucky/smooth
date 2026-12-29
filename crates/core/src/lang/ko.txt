@@ -70,6 +70,7 @@ Language settings = 언어 설정
 Show seconds = 초 표시
 Date = 날짜
 Date below the time = 날짜를 시간 아래에 표시
+A click on the clock opens = 시계를 클릭하면 열리는 항목
 Battery = 배터리
 Battery percentage = 배터리 잔량(%)
 Low is {} or less = {} 이하이면 부족으로 봅니다

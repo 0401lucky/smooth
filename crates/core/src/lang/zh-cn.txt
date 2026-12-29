@@ -71,6 +71,7 @@ Language settings = 语言设置
 Show seconds = 显示秒
 Date = 日期
 Date below the time = 日期显示在时间下方
+A click on the clock opens = 单击时钟时打开
 Battery = 电池
 Battery percentage = 电池百分比
 Low is {} or less = {} 或更低为电量低
