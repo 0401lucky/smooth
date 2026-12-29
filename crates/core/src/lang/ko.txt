@@ -463,6 +463,7 @@ Magnify icons = 아이콘 확대
 Let icons hop = 아이콘 튀어 오르기
 On a click, while an app starts and when it wants attention = 클릭할 때, 앱이 시작될 때, 앱이 주의를 요청할 때
 Marks under open apps = 열린 앱 아래 표시
+Round off square icons = 네모난 아이콘 모서리 둥글게
 Dots = 점
 Lines = 선
 Middle-click to close an app = 가운데 버튼으로 클릭해 앱 닫기

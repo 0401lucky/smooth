@@ -442,6 +442,8 @@ pub struct Bar {
     pub hop: bool,
     pub middle_click_closes: bool,
     pub several: Several,
+    /// Icons that are full squares, such as those of many games, get round corners.
+    pub round_icons: bool,
     pub wheel: Wheel,
     /// Their titles next to the icons, when each window has its own.
     pub titles: bool,
@@ -966,6 +968,7 @@ impl Default for Bar {
             scrolling: Scrolling::Volume,
             pins: None,
             hidden_apps: vec![],
+            round_icons: false,
             always_show: vec![],
             icons: BTreeMap::new(),
             marks: Marks::Dots,

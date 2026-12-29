@@ -466,6 +466,7 @@ Magnify icons = Simgeleri büyüt
 Let icons hop = Simgeler zıplasın
 On a click, while an app starts and when it wants attention = Tıklayınca, uygulama açılırken ve dikkat çekmek istediğinde
 Marks under open apps = Açık uygulamaların altındaki işaretler
+Round off square icons = Kare simgelerin köşelerini yuvarla
 Dots = Noktalar
 Lines = Çizgiler
 Middle-click to close an app = Orta tıkla uygulamayı kapat
