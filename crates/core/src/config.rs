@@ -708,6 +708,8 @@ pub struct SearchCfg {
     pub start_size: StartSize,
     pub pinned: bool,
     pub recent: bool,
+    /// Buttons for the user's own folders at the bottom of Start.
+    pub places: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
     pub apps_as: AppsAs,
@@ -877,6 +879,7 @@ impl Default for SearchCfg {
             start_size: StartSize::Normal,
             pinned: true,
             recent: true,
+            places: false,
             all_apps: true,
             apps_as: AppsAs::Grid,
             folders: false,

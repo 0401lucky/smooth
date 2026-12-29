@@ -147,7 +147,17 @@ pub fn draw(ui: &mut Ui) {
     a.cut_bottom(10.0);
     ui.out.body = Some((a, list_height(st)));
 
-    let me = foot.cut_left(260.0);
+    // From the right. The first one behind a menu, so that no single click turns the computer off.
+    let mut buttons =
+        vec![(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))), (g::LOCK, tr("Lock"), Act::Session(Session::Lock)), (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into()))];
+    if st.cfg.search.places {
+        // By the names Windows has for them, wherever they are.
+        buttons.extend(
+            [(g::PICTURE, tr("Pictures"), "shell:My Pictures"), (g::DOWNLOAD, tr("Downloads"), "shell:Downloads"), (g::FILE, tr("Documents"), "shell:Personal")]
+                .map(|(gl, l, at)| (gl, l, Act::Url(at.into()))),
+        );
+    }
+    let me = foot.cut_left((foot.w - 40.0 * buttons.len() as f32).min(260.0));
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
     let name = Some(st.cfg.general.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&st.user);
     match st.user_picture.as_ref().and_then(|p| st.icon(p)) {
@@ -160,12 +170,7 @@ pub fn draw(ui: &mut Ui) {
     }
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
-    for (gl, l, act) in [
-        // Behind a menu, so that no single click turns the computer off.
-        (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
-        (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
-        (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
-    ] {
+    for (gl, l, act) in buttons {
         let b = foot.cut_right(40.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
