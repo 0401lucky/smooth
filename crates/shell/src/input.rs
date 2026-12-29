@@ -558,6 +558,17 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
+    /// What a bubble says can change while it is there, such as the speed an icon tells about. Returns whether it did.
+    pub fn renew_tip(&mut self) -> bool {
+        let Some(What::Tip(old)) = self.shown.tip.as_ref().map(|p| &p.what) else { return false };
+        let now = self.hover.and_then(|(win, slot, place)| self.screens[self.index(win)?].spot(slot, place?)).and_then(|(s, r)| Some((s.tip.clone()?, r)));
+        if now.as_ref().is_some_and(|(t, _)| t == old) {
+            return false;
+        }
+        let tip = self.shown.tip.take();
+        self.shown.tip = tip.zip(now).map(|(p, (t, from))| Panel { what: What::Tip(t), from, ..p });
+        true
+    }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
         let Some((win, slot, Some(place))) = self.hover else { return };

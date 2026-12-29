@@ -1229,7 +1229,9 @@ impl Surface {
         let key = views::key(cx.st, what, cx.ctx.monitor);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
-        if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
+        // The words of a bubble that stays where it is simply change.
+        let stays = matches!(what, What::Tip(_)) && (self.rect.cx() - r.cx()).abs() < 1.0 && self.rect.y == r.y;
+        if change == views::Change::InPlace && other && !stays && !views::flows(&self.what, what) {
             change = views::Change::Page;
         }
         self.what = what.clone();

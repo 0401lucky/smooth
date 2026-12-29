@@ -644,6 +644,9 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+            if self.renew_tip() {
+                self.refresh(topic::VIEW);
+            }
         }
         if self.peeked.is_some_and(|h| !self.looks_at(h)) {
             self.end_peek();
