@@ -7,7 +7,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, AtRest, Backing, Config, Island, Layout};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Island, Layout};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -40,6 +40,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let screen = val("screen").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1920.0, 1080.0));
         crate::icons::LIGHT.store(has("light"), std::sync::atomic::Ordering::Relaxed);
         let scroll: f32 = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
@@ -88,7 +89,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale, scroll)?;
+            let (w, h, px) = paint(&gfx, &st, &list, screen, scale, scroll)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -162,6 +163,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "start-list" => {
+            (st.cfg.search.apps_as, st.cfg.search.folders, st.cfg.search.recent) = (AppsAs::List, true, false);
+            for i in [2, 3, 4] {
+                st.apps[i].folder = "Accessories".into();
+            }
+            st.open_folders.insert("Accessories".into());
+            What::Start
+        }
         "start-folders" | "start-folder" | "start-rename" => {
             use smooth_core::start::Tile;
             let mut pins = st.start_pins();
@@ -342,6 +351,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-letters" => What::Menu(Menu::Letters),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
         "menu-screens" => What::Menu(Menu::Screens),
@@ -671,11 +681,11 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: screen.0, h: screen.1 };
     let (w, h) = match list.first() {
-        None => (1920.0, 130.0),
+        None => (screen.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)

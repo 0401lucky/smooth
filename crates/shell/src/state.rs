@@ -70,6 +70,8 @@ pub enum Menu {
     App(String),
     StartApp(String),
     StartFolder(u32),
+    /// The letters all apps begin with.
+    Letters,
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -205,6 +207,10 @@ pub enum Act {
     Ungroup(u32),
     /// Put an app into a folder, or into a new one together with another.
     Group(String, Tile),
+    /// Open or close a folder in the list of all apps.
+    AppFolder(String),
+    /// Go to a letter in all apps.
+    Letter(char),
     MoveOut(u32, String),
     Uninstall(String),
     HideApp(String),
@@ -546,6 +552,8 @@ pub struct State {
     pub field: Option<Field>,
     pub results: Vec<Hit>,
     pub start_folder: Option<u32>,
+    /// The folders that are open in the list of all apps.
+    pub open_folders: std::collections::BTreeSet<String>,
     pub pin_drag: Option<smooth_core::start::Drag>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
@@ -695,6 +703,7 @@ impl State {
             field: None,
             results: vec![],
             start_folder: None,
+            open_folders: Default::default(),
             pin_drag: None,
             clips: vec![],
             sort: Sort::All,

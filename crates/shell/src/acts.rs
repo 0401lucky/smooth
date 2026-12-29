@@ -158,6 +158,13 @@ impl App {
                 self.st.drafts.insert(Field::FolderName, name);
                 self.set_field(Some(Field::FolderName));
             }
+            Act::AppFolder(name) => {
+                if !self.st.open_folders.remove(&name) {
+                    self.st.open_folders.insert(name);
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::Letter(l) => self.go_to_letter(at.monitor, l, false),
             Act::Ungroup(id) => self.arrange(|p| p.ungroup(id)),
             Act::Group(app, with) => self.arrange(|p| {
                 p.group(&Tile::App(app), &with, tr("New folder"));

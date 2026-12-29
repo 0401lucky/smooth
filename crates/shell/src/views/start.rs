@@ -1,7 +1,9 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::applist::{self, Row};
 use smooth_core::color::{rgb, Color};
+use smooth_core::config::AppsAs;
 use smooth_core::i18n::tr;
 use smooth_core::start::Tile;
 use smooth_core::{rect, Rect};
@@ -18,6 +20,13 @@ const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
+/// What stands above the recent files and all apps.
+const HEADING: f32 = 34.0;
+const FILE: f32 = 48.0;
+/// All apps as a list: a letter, and an app or a folder.
+const LETTER: f32 = 30.0;
+const APP: f32 = 42.0;
+const AZ: &str = "A–Z";
 
 /// How many pins are next to each other, in Start itself and in a folder.
 pub fn cols(folder: bool) -> usize {
@@ -35,18 +44,60 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
+/// The same as a list.
+fn rows(st: &State) -> Vec<Row> {
+    let apps: Vec<(&str, &str)> = listed(st).iter().map(|a| (a.name.as_str(), if st.cfg.search.folders { a.folder.as_str() } else { "" })).collect();
+    applist::rows(&apps, &st.open_folders)
+}
+fn row_height(r: &Row) -> f32 {
+    if matches!(r, Row::Letter(_)) {
+        LETTER
+    } else {
+        APP
+    }
+}
+/// The letters all apps begin with, and how far down each of them is.
+pub fn letters(st: &State) -> Vec<(char, f32)> {
+    let mut y = HEADER + pin_rows(st) as f32 * TILE + files_height(st) + HEADING;
+    match st.cfg.search.apps_as {
+        AppsAs::Grid => applist::letters(listed(st).iter().map(|a| a.name.as_str())).into_iter().map(|(l, i)| (l, y + (i / COLS) as f32 * TILE)).collect(),
+        AppsAs::List => {
+            let mut out = vec![];
+            for r in rows(st) {
+                if let Row::Letter(l) = r {
+                    out.push((l, y));
+                }
+                y += row_height(&r);
+            }
+            out
+        }
+    }
+}
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
-/// At rest show up to three rows of pins and a glimpse of the list below.
-fn list_height(st: &State, visible: bool) -> f32 {
-    let count = st.cfg.bar.start_pins.as_ref().map_or_else(|| st.pins().len(), |p| p.0.len());
-    let rows = count.div_ceil(COLS).max(1);
-    let pins = if visible { rows.min(3) } else { rows } as f32 * TILE;
-    let files = if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 };
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + TILE * if visible { 2.4 } else { listed(st).len().div_ceil(COLS) as f32 } };
-    HEADER + pins + files + apps
+fn pin_rows(st: &State) -> usize {
+    st.cfg.bar.start_pins.as_ref().map_or_else(|| st.pins().len(), |p| p.0.len()).div_ceil(COLS).max(1)
+}
+fn files_height(st: &State) -> f32 {
+    match recent(st) {
+        0 => 0.0,
+        n => HEADING + n.div_ceil(2) as f32 * FILE,
+    }
+}
+fn list_height(st: &State) -> f32 {
+    let apps = match st.cfg.search.apps_as {
+        _ if listed(st).is_empty() => 0.0,
+        AppsAs::Grid => HEADING + listed(st).len().div_ceil(COLS) as f32 * TILE,
+        AppsAs::List => HEADING + rows(st).iter().map(row_height).sum::<f32>(),
+    };
+    HEADER + pin_rows(st) as f32 * TILE + files_height(st) + apps
+}
+/// Up to three rows of pins, the recent files, and enough of all apps to see that there is more below.
+fn shown_height(st: &State) -> f32 {
+    let apps = if listed(st).is_empty() { 0.0 } else { HEADING + 2.4 * TILE };
+    HEADER + pin_rows(st).min(3) as f32 * TILE + files_height(st) + apps
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -56,8 +107,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
-    let list = list_height(st, true);
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    (640.0, (PAD + 48.0 + 12.0 + shown_height(st) + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -70,7 +120,7 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
-    ui.out.body = Some((a, list_height(st, false)));
+    ui.out.body = Some((a, list_height(st)));
 
     let me = foot.cut_left(260.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
@@ -262,9 +312,9 @@ pub fn body(ui: &mut Ui) {
     ui.text(tr("Pinned"), a.cut_top(HEADER).inset(6.0, 0.0), 13.0, 600, c.dim);
     grid(ui, &mut a, None);
     if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        ui.text(tr("Recent"), a.cut_top(HEADING).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
+            for ((name, path), mut r) in row.iter().zip(a.cut_top(FILE).columns(2, 6.0)) {
                 r = r.inset(2.0, 2.0);
                 ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 r.cut_left(8.0);
@@ -275,8 +325,17 @@ pub fn body(ui: &mut Ui) {
         }
     }
     // The list takes a moment after the start.
-    if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+    if listed(st).is_empty() {
+        return;
+    }
+    let mut top = a.cut_top(HEADING).inset(6.0, 0.0);
+    let w = ui.p.measure(AZ, 12.0, 600) + 20.0;
+    let az = top.cut_right(w).center(w, 24.0);
+    ui.spot(az, tr("Go to a letter"), 9.0, Act::Open(What::Menu(Menu::Letters))).tip = Some(tr("Go to a letter").into());
+    ui.center(AZ, az, 12.0, 600, c.dim);
+    ui.text(tr("All apps"), top, 13.0, 600, c.dim);
+    if st.cfg.search.apps_as == AppsAs::List {
+        return list(ui, a);
     }
     for row in listed(st).chunks(COLS) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
@@ -284,6 +343,35 @@ pub fn body(ui: &mut Ui) {
             ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
             app_icon(ui, tile_icon(q), &app.id);
             tile_name(ui, r, &app.name);
+        }
+    }
+}
+
+fn list(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for row in rows(st) {
+        let r = a.cut_top(row_height(&row)).inset(2.0, 1.0);
+        let (pic, text) = (rect(r.x + 10.0, r.cy() - 13.0, 26.0, 26.0), rect(r.x + 48.0, r.y, r.w - 60.0, r.h));
+        match row {
+            Row::Letter(l) => {
+                ui.spot(rect(r.x + 6.0, r.y, 36.0, r.h), &l.to_string(), 9.0, Act::Open(What::Menu(Menu::Letters))).detail = tr("Go to a letter").into();
+                ui.text(&l.to_string(), r.inset(18.0, 0.0), 12.5, 600, c.dim);
+            }
+            Row::Folder { name, count, open } => {
+                ui.spot(r, &name, 12.0, Act::AppFolder(name.clone())).role = Role::Toggle(open);
+                ui.p.icon(g::FOLDER, pic, 20.0, c.accent);
+                ui.p.icon(if open { g::UP } else { g::DOWN }, rect(r.right() - 34.0, r.y, 24.0, r.h), 11.0, c.dim);
+                ui.right(&count.to_string(), rect(r.right() - 84.0, r.y, 46.0, r.h), 12.0, 400, c.faint);
+                ui.text(&name, rect(text.x, r.y, text.w - 80.0, r.h), 13.0, 400, c.text);
+            }
+            Row::App { at, inside } => {
+                let app = &listed(st)[at];
+                let by = if inside { 32.0 } else { 0.0 };
+                let r = rect(r.x + by, r.y, r.w - by, r.h);
+                ui.spot(r, &app.name, 12.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+                app_icon(ui, pic.offset(by, 0.0), &app.id);
+                ui.text(&app.name, rect(text.x + by, r.y, text.w - by, r.h), 13.0, 400, c.text);
+            }
         }
     }
 }

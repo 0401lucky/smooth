@@ -992,6 +992,17 @@ impl App {
             _ => None,
         }
     }
+    /// Scroll Start to the apps with a letter. `keys`: the keyboard goes along.
+    pub fn go_to_letter(&mut self, monitor: isize, l: char, keys: bool) {
+        let Some(y) = crate::views::start::letters(&self.st).into_iter().find(|x| x.0 == l).map(|x| x.1) else { return };
+        let Some(n) = self.screens.iter().position(|s| s.m.id == monitor) else { return };
+        let is_start = |s: &Slot| self.screens[n].surface(*s).is_some_and(|s| s.what == What::Start);
+        let Some(slot) = [Slot::Sheet, Slot::Pop, Slot::Bar(Island::Pill)].into_iter().find(is_start) else { return };
+        let first = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.jump(cx, &What::Start, y));
+        if let (Some(Ok(Some(p))), true) = (first, keys) {
+            self.focus_on(n, slot, p);
+        }
+    }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
         let _ = self.to.audio.send(audio::Cmd::Step(steps));
@@ -1131,7 +1142,13 @@ impl App {
         if self.key_used || c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
             return;
         }
-        if self.shown.menu.is_some() {
+        if let Some(m) = &self.shown.menu {
+            let (letters, monitor) = (m.what == What::Menu(Menu::Letters), m.monitor);
+            let l = c.to_uppercase().next().unwrap_or(c);
+            if letters && crate::views::start::letters(&self.st).iter().any(|x| x.0 == l) {
+                self.close_menu();
+                self.go_to_letter(monitor, l, true);
+            }
             return;
         }
         if self.st.field.is_none() {
@@ -1179,6 +1196,7 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
+        let letters = self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::Letters));
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
@@ -1209,7 +1227,8 @@ impl App {
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k == VK_RIGHT) => return,
-            VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
+            // The letters stand in rows, other menus are one column.
+            VK_UP | VK_DOWN if menu && !letters => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
@@ -1396,6 +1415,10 @@ impl App {
         let Some((s, r)) = self.screens[n].spot(slot, p).map(|(s, r)| (s.clone(), r)) else { return };
         // Shift+F10 opens the normal menu, never the Shift+right click action (End task).
         let act = if menu { s.alt } else { s.act };
+        if let Act::Letter(l) = act {
+            self.close_menu();
+            return self.go_to_letter(self.screens[n].m.id, l, true);
+        }
         let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { (r.x, r.bottom()) };
         self.act(act, At { monitor: self.screens[n].m.id, slot, from: r, x, y });
     }

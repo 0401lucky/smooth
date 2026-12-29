@@ -92,6 +92,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Letters => vec![],
         Menu::StartFolder(id) => {
             vec![i(g::FOLDER, tr("Open folder"), Act::StartTile(smooth_core::start::Tile::Folder(*id))), i(g::EDIT, tr("Rename"), Act::EditFolder(*id)), i(g::APPS, tr("Ungroup"), Act::Ungroup(*id))]
         }
@@ -207,7 +208,28 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     }
 }
 
+/// The letters stand in rows, so that they are close to each other.
+const LETTER: f32 = 38.0;
+const LETTERS: usize = 7;
+
+fn letters(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(7.0, 7.0);
+    let all = crate::views::start::letters(ui.st);
+    for row in all.chunks(LETTERS) {
+        let mut line = a.cut_top(LETTER);
+        for (l, _) in row {
+            let (r, l) = (line.cut_left(LETTER), l.to_string());
+            ui.spot(r.inset(1.0, 1.0), &l, 11.0, Act::Letter(l.chars().next().unwrap_or_default()));
+            ui.center(&l, r, 14.0, 600, ui.c.text);
+        }
+    }
+}
+
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
+    if *m == Menu::Letters {
+        let n = crate::views::start::letters(st).len().max(1);
+        return (n.min(LETTERS) as f32 * LETTER + 14.0, n.div_ceil(LETTERS) as f32 * LETTER + 14.0);
+    }
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
@@ -215,6 +237,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
+    if *m == Menu::Letters {
+        return letters(ui);
+    }
     let c = ui.c;
     let mut a = ui.p.area().inset(7.0, 7.0);
     for i in items(ui.st, ui.ctx.monitor, m) {
