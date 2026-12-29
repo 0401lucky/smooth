@@ -7,6 +7,7 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::net::{Bluetooth, Wifi};
 use smooth_platform::power::Mode;
+use smooth_platform::vpn;
 use std::rc::Rc;
 
 const W: f32 = 384.0;
@@ -88,6 +89,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Bluetooth => (g::BLUETOOTH, "Bluetooth"),
         Tile::Sound => (g::SPEAKER, tr("Sound")),
         Tile::Power => (g::SPEED, tr("Power")),
+        Tile::Vpn => (g::VPN, "VPN"),
         Tile::Quiet => (g::BELL, tr("Do not disturb")),
         Tile::Focus => (g::FOCUS, tr("Focus")),
         Tile::Theme => (g::BRUSH, tr("Theme")),
@@ -110,6 +112,7 @@ fn page(t: Tile) -> Act {
         Tile::Bluetooth => DEVICES,
         Tile::Sound | Tile::Microphones => "ms-settings:sound",
         Tile::Power => "ms-settings:powersleep",
+        Tile::Vpn => vpn::PAGE,
         Tile::NightLight => "ms-settings:nightlight",
         Tile::DarkMode => "ms-settings:personalization-colors",
         Tile::Airplane => "ms-settings:network-airplanemode",
@@ -162,6 +165,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
+        Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => {
@@ -188,6 +192,18 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
+        Quick::Vpn => {
+            let mut a = a;
+            head(ui, &mut a, "VPN", None);
+            ui.button(a.cut_bottom(36.0), Some(g::SETTINGS), tr("Windows settings"), Kind::Normal, page(Tile::Vpn));
+            a.cut_bottom(10.0);
+            let n = ui.st.net.vpns.len();
+            if n == 0 {
+                ui.empty(a, g::VPN, tr("No VPN is set up"), "");
+            } else {
+                ui.out.body = Some((a, n as f32 * 48.0));
+            }
+        }
         Quick::Sound => {
             let mut a = a;
             head(ui, &mut a, tr("Sound"), None);
@@ -295,6 +311,14 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
             let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
             let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
             wide(ui, r, t, if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, open(Quick::Power), Some(open(Quick::Power)));
+        }
+        Tile::Vpn => {
+            let on = n.vpns.iter().find(|v| v.connected);
+            let sub = match &n.dialing {
+                Some((_, connect)) => under_way(*connect),
+                None => on.map_or(tr("Not connected"), |v| &v.name),
+            };
+            wide(ui, r, t, g::VPN, "VPN", sub, on.is_some(), dial(st), Some(open(Quick::Vpn)));
         }
         _ => {}
     }
@@ -475,6 +499,18 @@ fn click(st: &State, w: &Wifi) -> Option<Act> {
     }
 }
 
+/// What a click on the tile does: with a single VPN there is nothing to choose.
+fn dial(st: &State) -> Act {
+    let all = &st.net.vpns;
+    match (all.iter().find(|v| v.connected), all.as_slice()) {
+        _ if st.net.dialing.is_some() => Act::Open(What::Quick(Quick::Vpn)),
+        (Some(v), _) => Act::Vpn(v.name.clone(), false),
+        (_, [v]) => Act::Vpn(v.name.clone(), true),
+        (_, []) => page(Tile::Vpn),
+        _ => Act::Open(What::Quick(Quick::Vpn)),
+    }
+}
+
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
@@ -616,37 +652,21 @@ pub fn body(ui: &mut Ui, q: Quick) {
             for d in &st.net.devices {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);
                 let (sub, col) = match st.net.asked(d) {
-                    Some(a) if !a.failed => (if a.connect { tr("Connecting…") } else { tr("Disconnecting…") }, c.dim),
+                    Some(a) if !a.failed => (under_way(a.connect), c.dim),
                     Some(a) => (if a.connect { tr("Could not connect") } else { tr("That did not work") }, c.warn),
                     None => (if d.connected { tr("Connected") } else { tr("Paired") }, c.dim),
                 };
-                let act = device(st, d);
-                let mut q = r.inset(12.0, 0.0);
-                ui.p.icon(g::BLUETOOTH, q.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
-                q.cut_left(12.0);
-                match &act {
-                    Some(Act::Device(_, connect)) => {
-                        let label = if *connect { tr("Connect") } else { tr("Disconnect") };
-                        let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 22.0);
-                        let b = b.center(b.w, 28.0);
-                        ui.p.fill(b, 10.0, c.track);
-                        ui.center(label, b, 12.0, 600, c.text);
-                    }
-                    Some(_) => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
-                    None => {}
-                }
-                if let Some(b) = d.battery {
-                    q.cut_right(if act.is_some() { 10.0 } else { 0.0 });
-                    ui.right(&smooth_core::i18n::percent(b), q.cut_right(44.0), 12.5, 600, c.dim);
-                }
-                q.cut_right(8.0);
-                ui.text(&d.name, rect(q.x, q.y + 4.0, q.w, 20.0), 13.0, 600, c.text);
-                ui.text(sub, rect(q.x, q.y + 22.0, q.w, 16.0), 11.5, 400, col);
-                if let Some(act) = act {
-                    let s = ui.spot(r, &d.name, 12.0, act);
-                    s.detail = sub.into();
-                    s.alt = Act::Url(DEVICES.into());
-                }
+                line(ui, r, Tile::Bluetooth, &d.name, (sub, col), d.connected, d.battery, device(st, d));
+            }
+        }
+        Quick::Vpn => {
+            for v in &st.net.vpns {
+                let r = a.cut_top(48.0).inset(0.0, 2.0);
+                let (sub, act) = match &st.net.dialing {
+                    Some((name, connect)) if *name == v.name => (under_way(*connect), None),
+                    _ => (if v.connected { tr("Connected") } else { tr("Not connected") }, Some(Act::Vpn(v.name.clone(), !v.connected))),
+                };
+                line(ui, r, Tile::Vpn, &v.name, (sub, c.dim), v.connected, None, act);
             }
         }
         Quick::Sound => {
@@ -678,6 +698,45 @@ fn part(ui: &mut Ui, r: Rect, title: &str, page: &str) {
     let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &format!("{title}: {more}"), Act::Url(page.into()));
     b.tip = Some(more.into());
     ui.text(title, r, 12.5, 600, ui.c.dim);
+}
+
+fn under_way(connect: bool) -> &'static str {
+    if connect {
+        tr("Connecting…")
+    } else {
+        tr("Disconnecting…")
+    }
+}
+/// Something that can be connected, and how things stand. Without anything to do it is left alone.
+#[allow(clippy::too_many_arguments)]
+fn line(ui: &mut Ui, r: Rect, t: Tile, name: &str, (sub, col): (&str, smooth_core::color::Color), on: bool, battery: Option<u8>, act: Option<Act>) {
+    let c = ui.c;
+    let mut q = r.inset(12.0, 0.0);
+    ui.p.icon(tile(t).0, q.cut_left(20.0), 15.0, if on { c.accent } else { c.dim });
+    q.cut_left(12.0);
+    match &act {
+        Some(Act::Device(_, connect) | Act::Vpn(_, connect)) => {
+            let label = if *connect { tr("Connect") } else { tr("Disconnect") };
+            let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 22.0);
+            let b = b.center(b.w, 28.0);
+            ui.p.fill(b, 10.0, c.track);
+            ui.center(label, b, 12.0, 600, c.text);
+        }
+        Some(_) => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
+        None => {}
+    }
+    if let Some(b) = battery {
+        q.cut_right(if act.is_some() { 10.0 } else { 0.0 });
+        ui.right(&smooth_core::i18n::percent(b), q.cut_right(44.0), 12.5, 600, c.dim);
+    }
+    q.cut_right(8.0);
+    ui.text(name, rect(q.x, q.y + 4.0, q.w, 20.0), 13.0, 600, c.text);
+    ui.text(sub, rect(q.x, q.y + 22.0, q.w, 16.0), 11.5, 400, col);
+    if let Some(act) = act {
+        let s = ui.spot(r, name, 12.0, act);
+        s.detail = sub.into();
+        s.alt = page(t);
+    }
 }
 
 fn session_height(st: &State) -> f32 {
@@ -764,7 +823,8 @@ mod tests {
             let slider = out.spots.iter().find(|s| matches!(s.act, Act::Slide(Slide::Volume))).unwrap().r;
             let above = out.spots.iter().filter(|s| s.r.bottom() <= slider.y && s.r.w > 100.0).count();
             let below = out.spots.iter().filter(|s| s.r.y >= slider.bottom() && s.r.h == SMALL.1).count();
-            assert_eq!((above, below), (n.min(4), n.saturating_sub(4)));
+            let wide = Tile::ALL[..n].iter().filter(|t| t.wide()).count();
+            assert_eq!((above, below), (wide, n - wide));
         }
         // On a low screen they are in a list, and the row below stays in reach.
         let ctx = screen(420.0);

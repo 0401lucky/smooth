@@ -55,6 +55,7 @@ pub enum Quick {
     Tray,
     Wifi,
     Bluetooth,
+    Vpn,
     Sound,
     Power,
 }
@@ -226,6 +227,8 @@ pub enum Act {
     Bluetooth(bool),
     Airplane(bool),
     Hotspot(bool),
+    /// Connect a VPN, or let it go.
+    Vpn(String, bool),
     Night(bool),
     /// Windows and the apps, not our own theme.
     AllDark(bool),

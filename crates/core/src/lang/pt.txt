@@ -185,6 +185,7 @@ Looking for networks… = Procurando redes…
 Devices = Dispositivos
 Bluetooth is off = O Bluetooth está desligado
 No paired devices = Nenhum dispositivo emparelhado
+No VPN is set up = Nenhuma VPN configurada
 Charging = Carregando
 Plugged in = Na tomada
 On battery = Na bateria

@@ -355,6 +355,9 @@ impl App {
                 self.switch(net::Cmd::Hotspot(on));
                 self.dirty |= topic::NET;
             }
+            Act::Vpn(name, on) => {
+                let _ = self.to.net.send(net::Cmd::Vpn(name, on));
+            }
             Act::Night(on) => {
                 self.st.night = Some(on);
                 // Windows may miss one of two changes made at the same time.

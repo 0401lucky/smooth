@@ -181,6 +181,7 @@ Looking for networks… = Hledání sítí…
 Devices = Zařízení
 Bluetooth is off = Bluetooth je vypnutý
 No paired devices = Žádná spárovaná zařízení
+No VPN is set up = Není nastavena žádná VPN
 Charging = Nabíjení
 Plugged in = Připojeno k napájení
 On battery = Na baterii

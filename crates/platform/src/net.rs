@@ -1,4 +1,5 @@
 //! Connection, Wi-Fi networks, Bluetooth.
+use crate::vpn::{self, Vpn};
 use crate::{headset, hotspot, Post};
 use smooth_core::hush::{out, Hush};
 use std::collections::HashMap;
@@ -57,6 +58,10 @@ pub struct Net {
     pub airplane: Option<bool>,
     /// Whether the connection is shared, as far as that is watched.
     pub hotspot: Option<bool>,
+    /// Also only those that are watched.
+    pub vpns: Vec<Vpn>,
+    /// The one that is being connected, or let go.
+    pub dialing: Option<(String, bool)>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
     /// Windows wants the location permission before it lists networks.
@@ -139,6 +144,7 @@ impl Seen {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Watch {
     pub hotspot: bool,
+    pub vpn: bool,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -153,6 +159,10 @@ pub enum Cmd {
     /// Switch off everything that sends, or bring back what was on.
     Airplane(bool),
     Hotspot(bool),
+    /// Connect a VPN, or let it go.
+    Vpn(String, bool),
+    /// Whether that worked.
+    Dialed(String, bool),
     Watch(Watch),
     /// Connect a paired device, or let it go.
     Ask(GUID, bool),
@@ -536,6 +546,21 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         crate::util::open(hotspot::PAGE);
                     }
                 }
+                Cmd::Vpn(name, on) => {
+                    net.dialing = Some((name.clone(), on));
+                    let own = own.clone();
+                    crate::util::thread("vpn", move || {
+                        let done = vpn::switch(&name, on);
+                        let _ = own.send(Cmd::Dialed(name, done));
+                    });
+                }
+                Cmd::Dialed(name, done) => {
+                    net.dialing.take_if(|d| d.0 == name);
+                    if !done {
+                        // There Windows asks for the password, or says what is wrong.
+                        crate::util::open(vpn::PAGE);
+                    }
+                }
                 Cmd::Watch(w) => watch = w,
                 Cmd::Airplane(on) => {
                     let list = hush.set(&resting(&radios()), on);
@@ -620,6 +645,9 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             (net.wifi, net.bluetooth, net.airplane) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth), out(&resting(&all)));
             if watch.hotspot {
                 net.hotspot = hotspot::get();
+            }
+            if watch.vpn {
+                net.vpns = vpn::list();
             }
             if net.wifi != Some(true) {
                 pending = None;

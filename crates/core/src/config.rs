@@ -138,6 +138,7 @@ pub enum Tile {
     Bluetooth,
     Sound,
     Power,
+    Vpn,
     Quiet,
     Focus,
     Theme,
@@ -159,6 +160,7 @@ impl Tile {
         Tile::Bluetooth,
         Tile::Sound,
         Tile::Power,
+        Tile::Vpn,
         Tile::Quiet,
         Tile::Focus,
         Tile::Theme,
@@ -175,7 +177,7 @@ impl Tile {
     ];
     /// The wide ones come first, and also say how things stand.
     pub fn wide(self) -> bool {
-        matches!(self, Tile::Network | Tile::Bluetooth | Tile::Sound | Tile::Power)
+        matches!(self, Tile::Network | Tile::Bluetooth | Tile::Sound | Tile::Power | Tile::Vpn)
     }
 }
 

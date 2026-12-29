@@ -186,6 +186,7 @@ Looking for networks… = Ağlar aranıyor…
 Devices = Cihazlar
 Bluetooth is off = Bluetooth kapalı
 No paired devices = Eşleştirilmiş cihaz yok
+No VPN is set up = Ayarlanmış VPN yok
 Charging = Şarj oluyor
 Plugged in = Prize takılı
 On battery = Pilde

@@ -182,6 +182,7 @@ Looking for networks… = Поиск сетей…
 Devices = Устройства
 Bluetooth is off = Bluetooth выключен
 No paired devices = Нет сопряжённых устройств
+No VPN is set up = VPN не настроен
 Charging = Зарядка
 Plugged in = Подключено к сети
 On battery = От батареи

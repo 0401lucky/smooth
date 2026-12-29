@@ -176,6 +176,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        "quick-all" => {
+            st.cfg.quick.tiles = smooth_core::config::Tile::ALL.to_vec();
+            What::Quick(Quick::Main)
+        }
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
@@ -239,6 +243,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.sound.sessions.clear();
             }
             What::Quick(Quick::Main)
+        }
+        "vpn" | "vpn-asked" => {
+            st.net.dialing = (name == "vpn-asked").then(|| ("Home".into(), true));
+            What::Quick(Quick::Vpn)
+        }
+        "vpn-none" => {
+            st.net.vpns.clear();
+            What::Quick(Quick::Vpn)
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
@@ -661,6 +673,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
     let bt = |n: u128, name: &str, connected, battery| os::net::Bluetooth { name: name.into(), connected, battery, id: windows::core::GUID::from_u128(n), audio: n < 4 };
+    let vpn = |name: &str, connected| os::vpn::Vpn { name: name.into(), connected };
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),
@@ -671,6 +684,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         bluetooth: Some(true),
         airplane: Some(false),
         hotspot: Some(false),
+        vpns: vec![vpn("Office", true), vpn("Home", false), vpn("University", false)],
         networks: vec![wifi("Lighthouse", 90, true, true, true), wifi("Harbour Guest", 70, false, false, false), wifi("Library", 40, true, false, false)],
         blocked: false,
         joining: None,
