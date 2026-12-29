@@ -643,7 +643,7 @@ fn bar(l: &mut List) {
         return;
     }
     l.section(tr("Position"));
-    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
     l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
     if cfg.bar.all_screens {
@@ -655,7 +655,8 @@ fn bar(l: &mut List) {
     }
     hiding(l, cfg.bar.hide, |h| Rc::new(move |c: &mut Config| c.bar.hide = h));
     if cfg.bar.hide == Hide::Never {
-        l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
+        let ends = if cfg.bar.edge.upright() { tr("Maximised windows end beside it") } else { tr("Maximised windows end above it") };
+        l.toggle(tr("Keep space for the bar"), ends, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
     }
     hiding_note(l, cfg.bar.hide);
     if cfg.bar.hide != Hide::Never || st.choice().iter().any(|d| cfg.bar.hide_on(&d.key) != Hide::Never) {
@@ -673,7 +674,9 @@ fn bar(l: &mut List) {
     );
     l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
-    l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+    if !cfg.bar.edge.upright() {
+        l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+    }
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
 }
 
@@ -703,9 +706,10 @@ fn islands(l: &mut List) {
     if !cfg.bar.locked {
         l.note(tr("Drag islands along the bar to arrange them."));
     }
+    let ends = if cfg.bar.edge.upright() { [tr("Top"), tr("Bottom")] } else { [tr("Left"), tr("Right")] };
     for i in Island::ALL.iter().copied() {
         let now = cfg.bar.zone(i);
-        let places = [(tr("Off"), None), (tr("Left"), Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (tr("Right"), Some(Zone::Right))];
+        let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
         // The tray is there as soon as something is pinned to it.
         let places = places.iter().filter(|p| p.1.is_some() || !i.fixed() && i != Island::Tray);
         let places: Vec<_> = places
@@ -763,7 +767,8 @@ fn islands(l: &mut List) {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));
         }
     }
-    if Island::ALL.iter().any(|i| i.meter() && cfg.bar.zone(*i).is_some()) {
+    // On an upright bar there is only room for the compact form.
+    if Island::ALL.iter().any(|i| i.meter() && cfg.bar.zone(*i).is_some()) && !cfg.bar.edge.upright() {
         l.pick(
             tr("Meters"),
             tr("Memory, processor and the like"),
@@ -869,7 +874,7 @@ fn apps(l: &mut List) {
     l.section(tr("On the bar"));
     l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
     l.pick(tr("Several windows of an app"), "", picks!(cfg.bar.several, bar.several; tr("Next one") => Several::Next, tr("Show all") => Several::Show, tr("An icon each") => Several::Apart));
-    if cfg.bar.several == Several::Apart {
+    if cfg.bar.several == Several::Apart && !cfg.bar.edge.upright() {
         l.toggle(tr("Titles next to the icons"), tr("While there is room for them"), cfg.bar.titles, |c| c.bar.titles ^= true);
     }
     l.pick(tr("Scrolling over an app"), "", picks!(cfg.bar.wheel, bar.wheel; tr("Off") => Wheel::Nothing, tr("Its windows") => Wheel::Windows, tr("Volume") => Wheel::Volume));
@@ -1016,7 +1021,7 @@ fn search(l: &mut List) {
     l.toggle(tr("Use the Start menu of Windows"), if cfg.general.search_key { tr("Win+S still opens this one") } else { "" }, cfg.search.windows_start, |c| c.search.windows_start ^= true);
     // Floating panels are at their buttons, and so is Start then.
     let places = [(tr("At the pill"), StartAt::Pill), (tr("In the middle"), StartAt::Middle), (tr("At its button"), StartAt::Button)];
-    let places = &places[cfg.bar.floating_panels as usize..];
+    let places = &places[cfg.bar.floats() as usize..];
     let now = places.iter().map(|p| p.1).find(|p| *p == cfg.search.start_at).unwrap_or(StartAt::Button);
     let put = |to: StartAt| -> Change { Rc::new(move |c: &mut Config| c.search.start_at = to) };
     l.pick(tr("Where Start opens"), "", &places.iter().map(|(name, to)| (*name, now == *to, put(*to))).collect::<Vec<_>>());
