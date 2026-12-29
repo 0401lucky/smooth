@@ -937,6 +937,11 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     ui.icon_button(r.center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
                 });
             }
+            if matches!(to, To::Timer(_)) {
+                let (label, w) = super::note::snooze(f.sh);
+                f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, Act::Snooze).label = tr("Five more minutes").into());
+                f.gap(6.0);
+            }
             f.add(30.0, |ui, r| {
                 ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
             });

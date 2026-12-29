@@ -3021,11 +3021,17 @@ impl App {
 
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
-        unsafe {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+        if self.st.cfg.home.ring {
+            audio::ring(true);
+        } else {
+            let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
         }
         let len = smooth_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
+        if let Some(toast) = &mut self.st.toast {
+            // Long enough to come back to the desk.
+            (toast.to, toast.until) = (To::Timer(t.focus), toast.until.max(Instant::now() + Duration::from_secs(20)));
+        }
         self.dirty |= topic::TIMER;
     }
 

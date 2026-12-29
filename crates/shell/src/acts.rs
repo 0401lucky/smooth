@@ -278,6 +278,12 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Snooze => {
+                if let Some(Toast { to: To::Timer(focus), .. }) = self.st.toast {
+                    self.dismiss(0);
+                    self.timer(5 * 60, focus);
+                }
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;
@@ -737,8 +743,8 @@ impl App {
             self.to.notes(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
         }
-        if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
-            self.st.toast = None;
+        if let Some(Toast { to: To::Timer(_), .. }) = self.st.toast.take_if(|t| t.note.id == id) {
+            audio::ring(false);
         }
         self.dirty |= topic::NOTES;
     }

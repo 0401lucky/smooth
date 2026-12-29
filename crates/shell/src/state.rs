@@ -240,6 +240,8 @@ pub enum Act {
     Focus,
     TimerPause,
     TimerStop,
+    /// Go on for five more minutes with what is over.
+    Snooze,
     Tab(Tab),
     /// Change the settings for this screen, or for all.
     Only(Option<String>),
@@ -383,6 +385,8 @@ pub enum To {
     /// A file that was downloaded.
     File(String),
     Update,
+    /// A timer that is over; whether it was one to focus.
+    Timer(bool),
 }
 
 /// What is known about new versions.

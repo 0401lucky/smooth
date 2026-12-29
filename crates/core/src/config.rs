@@ -697,6 +697,8 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// Ring when a timer ends, instead of a short sound.
+    pub ring: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -895,7 +897,7 @@ impl Default for PillCfg {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, new_songs: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, new_songs: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, ring: false }
     }
 }
 impl Default for WeatherCfg {

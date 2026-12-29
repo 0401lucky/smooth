@@ -113,6 +113,12 @@ fn sing(st: &mut State) {
         t.position = 89.0;
     }
 }
+/// What a timer says at its end.
+fn over(st: &State) -> Toast {
+    let note = os::notify::Note { app: smooth_core::APP.into(), aumid: String::new(), title: tr("Time is up").into(), body: smooth_core::i18n::exact(600), source: None, ..st.notes[0].clone() };
+    Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Timer(false) }
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -403,6 +409,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
+        "note-over" => {
+            st.toast = Some(over(st));
+            What::Note
+        }
         "note" => {
             st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
             What::Note
@@ -436,6 +446,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
+                    "over" => st.toast = Some(over(st)),
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
                     "download" => {
                         let note = os::notify::Note { title: "win.ini".into(), body: format!("{} · 2.4 MB", tr("Downloaded")), aumid: String::new(), face: None, source: None, ..st.notes[0].clone() };
