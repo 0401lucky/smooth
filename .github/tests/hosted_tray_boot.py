@@ -139,8 +139,6 @@ def run(exe, root, frozen_red=False):
                 send(phase + ' ' + str(proc.pid))
                 if frozen_red:
                     expect(FROZEN_RED, 55)
-                    if app.wait(timeout=8) != 42:
-                        raise RuntimeError('Frozen fixture did not exit through its precise cold-start assertion')
                     baseline_reproduced = True
                 else:
                     expect('PASS ' + phase, 55)
@@ -161,7 +159,12 @@ def run(exe, root, frozen_red=False):
             if frozen_red:
                 if not baseline_reproduced or phase != 'COLD':
                     raise RuntimeError('Pinned baseline did not reproduce the expected omission')
-                print('FROZEN RED: only deferred tray button absent; ready/new controls and Explorer restoration verified', flush=True)
+                # Native Explorer is back; the fixture can now remove every
+                # owned icon through the real API and confirm its final code.
+                send('STOP')
+                if app.wait(timeout=8) != 42:
+                    raise RuntimeError('Frozen fixture did not exit through its precise assertion and clean native tray teardown')
+                print('FROZEN RED: only deferred tray button absent; ready/new controls, Explorer restoration and fixture cleanup verified', flush=True)
                 return
             print(phase + ': synthetic tray buttons, exact-once/absent controls and desktop restoration passed', flush=True)
         send('STOP')

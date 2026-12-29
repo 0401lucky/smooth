@@ -174,20 +174,21 @@ class NativeTrayBoot {
         public DeferredRegistrationMissing() : base("Visible synthetic tray button count did not reach 1 for "+Late) {}
     }
     static void Deferred(int pid, bool cold) {
+        Stopwatch sw=Stopwatch.StartNew();
         int max=0;
-        try {
-            Until(delegate {
-                int n=Buttons(pid,Late).Count;
-                max=Math.Max(max,n);
-                return n==1;
-            },18500,"Visible synthetic tray button count did not reach 1 for "+Late);
-        } catch(TimeoutException) {
-            if(cold && max==0 && Buttons(pid,"Pin icons").Count==1 &&
-               Buttons(pid,Early).Count==1 && Buttons(pid,After).Count==1 &&
-               OnUI(()=>bootReplay>0 && delayedReceiver!=null && delayedReplays==0))
-                throw new DeferredRegistrationMissing();
-            throw;
-        }
+        do {
+            int n=Buttons(pid,Late).Count;
+            if(n==1) return;
+            max=Math.Max(max,n);
+            Thread.Sleep(120);
+        } while(sw.ElapsedMilliseconds<18500);
+        // A UIA/COM query exception must propagate as an infrastructure
+        // failure, never be mistaken for the elapsed 18.5-second assertion.
+        if(cold && max==0 && Buttons(pid,"Pin icons").Count==1 &&
+           Buttons(pid,Early).Count==1 && Buttons(pid,After).Count==1 &&
+           OnUI(()=>bootReplay>0 && delayedReceiver!=null && delayedReplays==0))
+            throw new DeferredRegistrationMissing();
+        throw new TimeoutException("Visible synthetic tray button count did not reach 1 for "+Late);
     }
     static void Phase(int pid,bool cold) {
         uint primary; GetWindowThreadProcessId(Tray(),out primary);
@@ -252,6 +253,10 @@ class NativeTrayBoot {
             Console.Error.WriteLine("Tray startup probe: "+e.Message);
             Console.WriteLine("FAIL COLD LATE_MISSING"); Console.Out.Flush();
             finalCode=42;
+            // Allow the parent to restore native Explorer first, then clean
+            // our still-live tray owners through the real shell. EOF or any
+            // other command is a diagnostic failure.
+            if(Console.ReadLine()!="STOP") finalCode=2;
         } catch(Exception e) {
             Console.Error.WriteLine("Tray startup probe: "+e.GetBaseException().Message);
             finalCode=2;
@@ -279,7 +284,13 @@ class NativeTrayBoot {
             if(armDelayed!=null) armDelayed.Dispose();
             if(delayedReceiver!=null) delayedReceiver.Dispose();
             if(readyReceiver!=null) readyReceiver.Dispose();
-            foreach(uint id in new List<uint>(alive)) { var d=Packet(id,0); Notify(Delete,ref d); }
+            foreach(uint id in new List<uint>(alive)) {
+                var d=Packet(id,0);
+                if(!Notify(Delete,ref d)) {
+                    Console.Error.WriteLine("Native shell refused fixture cleanup for "+labels[id]);
+                    finalCode=2;
+                }
+            }
             if(targetedReceiver!=null) targetedReceiver.Dispose();
             if(owner!=null) owner.Dispose();
             if(dispatch!=null) dispatch.Dispose();
