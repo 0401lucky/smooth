@@ -414,7 +414,6 @@ Clearer = はっきり
 Save power = 電力を節約
 Calmer, with the wallpaper as glass = 動きを控えめにし、壁紙をガラスに使う
 Typeface = フォント
-Name of an installed font; empty for the system one = インストール済みのフォント名。空欄ならシステムのフォント
 Motion = 動き
 Animations = アニメーション
 Character = 動き方

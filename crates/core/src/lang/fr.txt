@@ -412,7 +412,6 @@ Clearer = Plus visible
 Save power = Économiser l'énergie
 Calmer, with the wallpaper as glass = Plus calme, verre tiré du fond d'écran
 Typeface = Police
-Name of an installed font; empty for the system one = Nom d'une police installée ; vide pour la police système
 Motion = Animations
 Animations = Effets d'animation
 Character = Style

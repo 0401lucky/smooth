@@ -412,7 +412,6 @@ Clearer = Заметнее
 Save power = Экономия энергии
 Calmer, with the wallpaper as glass = Спокойнее, стекло из обоев
 Typeface = Шрифт
-Name of an installed font; empty for the system one = Название установленного шрифта, пустое поле для системного
 Motion = Анимация
 Animations = Эффекты анимации
 Character = Характер

@@ -418,7 +418,6 @@ Clearer = Más marcado
 Save power = Ahorrar energía
 Calmer, with the wallpaper as glass = Más calma, con el fondo como cristal
 Typeface = Tipografía
-Name of an installed font; empty for the system one = Nombre de una fuente instalada; vacío para la del sistema
 Motion = Movimiento
 Animations = Animaciones
 Character = Carácter

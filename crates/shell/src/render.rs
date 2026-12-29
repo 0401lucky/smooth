@@ -63,7 +63,11 @@ pub fn run(args: &[String]) -> Result<()> {
         if !st.cfg.status.names_keyboard(&[1, 2]) {
             st.keyboard = Default::default();
         }
+        gfx.shared.set_family(&st.cfg.look.font);
         let name = args.first().map_or("bar", |s| s.as_str());
+        if name == "menu-fonts" {
+            st.fonts = gfx.shared.families();
+        }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
             let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
@@ -438,6 +442,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-letters" => What::Menu(Menu::Letters),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
+        "menu-fonts" => What::Menu(Menu::Fonts),
         "menu-screens" => What::Menu(Menu::Screens),
         "menu-power" => What::Menu(Menu::Power),
         "menu-bar" => What::Menu(Menu::Bar),

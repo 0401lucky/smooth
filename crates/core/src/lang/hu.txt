@@ -413,7 +413,6 @@ Clearer = Erősebb
 Save power = Energiatakarékosság
 Calmer, with the wallpaper as glass = Nyugodtabb, háttérképből készült üveg
 Typeface = Betűtípus
-Name of an installed font; empty for the system one = Egy telepített betűtípus neve; üresen hagyva a rendszeré
 Motion = Mozgás
 Animations = Animációk
 Character = Jelleg

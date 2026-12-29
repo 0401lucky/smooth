@@ -89,6 +89,8 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// The typefaces to choose from.
+    Fonts,
     /// The screens to change the settings for.
     Screens,
     /// The ways to show the date.
@@ -156,7 +158,6 @@ pub enum Field {
     Name,
     /// What the pill says at rest.
     Words,
-    Font,
     /// The address of a search engine of one's own.
     Engine,
     Filter,
@@ -574,6 +575,8 @@ pub struct State {
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
+    /// The typefaces there are, as of when the list was opened.
+    pub fonts: Vec<String>,
     /// The file of the picture of the account.
     pub user_picture: Option<String>,
 
@@ -794,6 +797,7 @@ impl State {
             accent,
             now,
             user: String::new(),
+            fonts: vec![],
             user_picture: None,
             apps: vec![],
             wins: vec![],
