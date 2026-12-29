@@ -54,7 +54,16 @@ pub fn draw(ui: &mut Ui) {
     let n = plural(st.clips.len() as u64, "item", "items");
     let w = ui.p.measure(&n, 11.5, 400) + 4.0;
     ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
-    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Keep")), ("Del", tr("Delete")), ("Esc", tr("Close"))] {
+    // With something typed, the space belongs to the search.
+    let space = (!st.peek && st.draft(Field::Clips).is_empty()).then(|| (tr("Space"), tr("Enlarge")));
+    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy"))].into_iter().chain(space).chain([
+        ("Ctrl + P", tr("Keep")),
+        ("Del", tr("Delete")),
+        ("Esc", if st.peek { tr("Back") } else { tr("Close") }),
+    ]) {
+        if foot.w < ui.p.measure(key, 11.0, 600) + ui.p.measure(what, 11.5, 400) + 19.0 {
+            break;
+        }
         let k = foot.cut_left(ui.p.measure(key, 11.0, 600) + 12.0);
         ui.p.fill(k, 6.0, c.track);
         ui.center(key, k, 11.0, 600, c.dim);
@@ -74,6 +83,10 @@ pub fn draw(ui: &mut Ui) {
         }
         return ui.empty(a, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you"));
     }
+    let chosen = st.clips.get(st.selected).and_then(|id| st.stash.get(*id));
+    if let Some(i) = chosen.filter(|_| st.peek) {
+        return closer(ui, i, a);
+    }
     if grid(st) {
         ui.out.body = Some((a, st.clips.len().div_ceil(COLS) as f32 * CELL));
         return;
@@ -82,7 +95,7 @@ pub fn draw(ui: &mut Ui) {
     a.cut_right(14.0);
     let pins = pins(st);
     ui.out.body = Some((a, st.clips.len() as f32 * ROW + if pins > 0 { HEAD * if pins < st.clips.len() { 2.0 } else { 1.0 } } else { 0.0 }));
-    if let Some(i) = st.clips.get(st.selected).and_then(|id| st.stash.get(*id)) {
+    if let Some(i) = chosen {
         closer(ui, i, side);
     }
 }
@@ -300,6 +313,11 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     }
     a.cut_bottom(8.0);
 
+    let s = ui.spot(a, if st.peek { tr("Back") } else { tr("Enlarge") }, 12.0, Act::Peek);
+    s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
+    s.take = Some(i.id);
+    // Light over it would only dull the picture.
+    s.glow = None;
     if let Some(p) = i.face() {
         // The small one stands in until the large one is there.
         let large = st.icon(&format!("{BIG}{p}"));
@@ -331,13 +349,13 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
             }
             // A few words get the whole place.
             None if t.trim().chars().count() <= 90 && t.trim().lines().count() <= 3 => {
-                let (t, w) = (t.trim(), a.w - 24.0);
-                let h = ui.p.height(t, 19.0, 400, w).min(a.h);
-                ui.p.text(t, a.center(w, h + 2.0), TextStyle { size: 19.0, weight: 400, align: Align::Center, color: c.text, wrap: true });
+                let (t, w, size) = (t.trim(), a.w - 24.0, if st.peek { 26.0 } else { 19.0 });
+                let h = ui.p.height(t, size, 400, w).min(a.h);
+                ui.p.text(t, a.center(w, h + 2.0), TextStyle { size, weight: 400, align: Align::Center, color: c.text, wrap: true });
             }
             None => {
                 let a = a.inset(3.0, 2.0);
-                let t: String = t.trim_matches(['\r', '\n']).replace('\t', "    ").chars().take(1600).collect();
+                let t: String = t.trim_matches(['\r', '\n']).replace('\t', "    ").chars().take(if st.peek { 5000 } else { 1600 }).collect();
                 ui.p.clip(a);
                 ui.p.text(&t, a, TextStyle { size: 13.0, weight: 400, align: Align::Left, color: c.text, wrap: true });
                 ui.p.unclip();

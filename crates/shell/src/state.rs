@@ -247,6 +247,8 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    /// Look at what is selected in the list with all the room there is, or go back to the list.
+    Peek,
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),
@@ -578,6 +580,8 @@ pub struct State {
     pub sort: Sort,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
+    /// What is selected in that list has all the room.
+    pub peek: bool,
     pub screen_day: i64,
     /// The network whose password is asked for.
     pub wifi_ask: Option<String>,
@@ -728,6 +732,7 @@ impl State {
             clips: vec![],
             sort: Sort::All,
             selected: 0,
+            peek: false,
             screen_day: 0,
             wifi_ask: None,
             wifi_show: false,

@@ -197,8 +197,15 @@ impl App {
         self.st.sort = s;
         self.first_clip();
     }
+    pub fn peek(&mut self) {
+        self.st.peek = !self.st.peek && !self.st.clips.is_empty();
+        // The list comes back where it was left.
+        self.reveal = true;
+        self.dirty |= topic::VIEW;
+    }
     /// Another list: begin at its top.
     pub fn first_clip(&mut self) {
+        self.st.peek = false;
         self.st.clips.clear();
         self.list_clips();
         self.st.selected = self.st.newest();
@@ -250,11 +257,14 @@ impl App {
                     VK_RETURN if ctrl => Act::StashCopy(id),
                     VK_RETURN => Act::Paste(id),
                     VK_P if ctrl => Act::StashPin(id),
+                    VK_SPACE if !ctrl && self.st.draft(Field::Clips).is_empty() => Act::Peek,
                     // These belong to the text of the search as long as they can do something there.
                     VK_C if ctrl && text.is_none_or(|t| t.selected().is_empty()) => Act::StashCopy(id),
                     VK_DELETE if text.is_none_or(|t| t.selected().is_empty() && t.caret == t.len()) => Act::StashDelete(id),
                     _ => return false,
                 };
+                // Not also a character for the search.
+                self.key_used = k == VK_SPACE;
                 self.act(act, self.keyboard());
                 return true;
             }
