@@ -112,6 +112,8 @@ win_key = false
 alt_tab = false
 media_keys = false
 clips_key = false
+search_key = false
+week_starts_monday = false
 [bar]
 reserve_space = false
 [home]
@@ -128,13 +130,19 @@ codex = false
 claude = false
 claude_code = false
 '@)
-    [IO.File]::WriteAllText($todo, '[{"text":"Upgrade fixture only","done":false,"day":{"y":2026,"m":1,"d":1}}]')
+    # Both records remain relevant on the current runner date, including if this workflow is run months later.
+    $fixtureDay = (Get-Date).Date.AddDays(7)
+    $fixtureEvent = ([DateTimeOffset]($fixtureDay.AddHours(12))).ToUnixTimeSeconds()
+    $todoSeed = ConvertTo-Json -Compress -Depth 4 -InputObject @(
+        @{text='Upgrade fixture only';done=$false;day=@{y=$fixtureDay.Year;m=$fixtureDay.Month;d=$fixtureDay.Day}})
+    [IO.File]::WriteAllText($todo, $todoSeed)
     # These v0.6.4 stores can survive the swap without being rewritten.
     # Include only synthetic data; search text is not part of the ranking format.
     $keep=@{}
     if ([version]$fixture.old -ge [version]'0.6.4') {
+        $eventSeed = ConvertTo-Json -Compress -InputObject @(@{title='Upgrade fixture event';start=$fixtureEvent})
         $files=@{'app-picks-v1.json'='{"picks":{"42":{"times":3,"last":1767225600}}}';
-                 'events.json'='[{"title":"Upgrade fixture event","start":1767225600}]'}
+                 'events.json'=$eventSeed}
         foreach ($name in $files.Keys) {
             $path=Join-Path $env:SMOOTH_HOME $name
             [IO.File]::WriteAllText($path,$files[$name])
@@ -193,16 +201,21 @@ claude_code = false
         }
         $saved=@(Get-Content $todo -Raw | ConvertFrom-Json)
         if ($saved.Count -ne 1 -or $saved[0].text -ne 'Upgrade fixture only' -or $saved[0].done -or
-            $saved[0].day.y -ne 2026 -or $saved[0].day.m -ne 1 -or $saved[0].day.d -ne 1 -or
+            $saved[0].day.y -ne $fixtureDay.Year -or $saved[0].day.m -ne $fixtureDay.Month -or $saved[0].day.d -ne $fixtureDay.Day -or
             (Get-FileHash $cfg).Hash -ne $stateHash -or !( [SmoothWindows]::ExplorerVisible() )) {
             throw 'Synthetic settings/list or Explorer taskbar did not survive the update'
         }
         foreach ($path in $keep.Keys) {
             if ((Get-FileHash -LiteralPath $path).Hash -ne $keep[$path]) { throw 'An existing synthetic event or app-ranking store changed during upgrade' }
         }
-        if ($Installed -and ((Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne $fixture.new -or
-            (Get-FileHash $portable).Hash -ne $fixture.old_sha)) {
-            throw 'Installed app registry did not advance or the original download was overwritten'
+        if ($Installed) {
+            $updatedRegistration = Get-ItemProperty -LiteralPath $reg
+            $updatedLink = (New-Object -ComObject WScript.Shell).CreateShortcut("$programs\Smooth.lnk")
+            if ($updatedRegistration.DisplayVersion -ne $fixture.new -or $updatedRegistration.DisplayIcon -ne $exe -or
+                $updatedRegistration.UninstallString -ne ('"{0}" --uninstall' -f $exe) -or $updatedLink.TargetPath -ne $exe -or
+                (Get-FileHash $portable).Hash -ne $fixture.old_sha) {
+                throw 'Installed app registration, Start shortcut or original download did not survive the upgrade'
+            }
         }
         Write-Host "$mode $($fixture.old) -> $($fixture.new): actual $($labels.about)/$($labels.install), public bytes, fresh process at original path, synthetic settings retained"
     } finally {
