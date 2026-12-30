@@ -8,7 +8,7 @@ those who use Smooth: what they will notice, in plain words.
 ### 简体中文
 
 - 悬浮栏也可以放在屏幕左侧或右侧。原有黄点和红色窗口提醒会跟随新的方向。
-- 通知胶囊不再要等下一条消息才出现。点击受支持的 Electron 通知会打开对应会话；这是 Windows 通知，并不会读取微信聊天。
+- 在 Windows 已允许读取系统通知的设备上，通知胶囊不再等下一条才出现；点击受支持的 Electron 通知可打开对应会话。没有权限时不读取通知，也不会读取微信聊天。
 - 打开快捷设置或后台运行面板时会有限次数重试找回托盘图标。同一程序同时有两个不同编号的图标时，固定或隐藏其中一个不会误改另一个。
 - 可选中国农历等副历法；快捷设置可以安全弹出支持的移动磁盘。
 - 默认存储目录里的剪贴板索引和新图片采用 Windows 账户保护；旧数据可继续读取。自定义 `SMOOTH_HOME` 仍是便携存储。降级前请保留数据备份，旧版不会展示新版受保护的历史。
@@ -17,7 +17,7 @@ those who use Smooth: what they will notice, in plain words.
 ### English
 
 - Put the bar on either side of the screen as well as at the top or bottom. A window that requests attention keeps its yellow dot and red button highlight.
-- Native notifications appear without waiting for another notification. Clicking a supported Electron notification opens its conversation rather than just the app.
+- When Windows allows Smooth to read system notifications, the next notification no longer has to arrive before the pill appears. Clicking a supported Electron notification opens its conversation rather than just the app. Smooth does not read notifications without permission or access chat history.
 - Opening Quick settings or Background apps can recover missed tray icons. Pinning or hiding one of two numbered icons belonging to the same app preserves its sibling.
 - Choose a secondary calendar such as the Chinese lunar calendar; eject supported removable drives in Quick settings.
 - With the default storage directory Windows protects the clipboard index and new images for your account. Existing data still loads. Custom `SMOOTH_HOME` stays portable. Back up before downgrading: older versions cannot display a protected history.

@@ -2,8 +2,9 @@
 
     python .github/tests/native_trial.py path/to/smooth.exe --disposable-desktop [--expect win10-22h2-x64]
 
-Uses --try only. Never installs, hides Explorer, sends keys, or calls a global
-restore. Killing our own trial process tests recovery from a lost trial, *not*
+The trial check uses --try only and never installs, hides Explorer, sends keys, or
+calls a global restore. The same-repository PR job separately runs isolated,
+normal-mode probes for local clipboard storage and notification access. Killing our own trial process tests recovery from a lost trial, *not*
 the replacement-mode watchdog. SMOOTH_TEST suppresses focus/welcome; profile
 settings turn off replacement and shortcuts as an extra guard. This probe checks
 the primary work area and all taskbar windows, not their painted contents.
@@ -12,6 +13,7 @@ No desktop window titles, filenames or pixels are logged.
 import argparse
 import ctypes as C
 from ctypes import wintypes as W
+import json
 import os
 from pathlib import Path
 from typing import NamedTuple
@@ -187,6 +189,31 @@ def check_trial(exe, home):
         print(f'--try/{end}: own bar visible for 1.5s, Explorer visibility/primary work area unchanged, no leftover windows', flush=True)
 
 
+def hosted_fork_pr():
+    repo = '0401lucky/smooth'
+    if not (os.getenv('GITHUB_ACTIONS') == 'true' and os.getenv('GITHUB_EVENT_NAME') == 'pull_request'
+            and os.getenv('GITHUB_REPOSITORY') == repo and os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted'
+            and os.getenv('GITHUB_SERVER_URL') == 'https://github.com' and os.getenv('RUNNER_ARCH') == 'X64'
+            and os.getenv('RUNNER_OS') == 'Windows'):
+        return False
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+    pr = event['pull_request']
+    return all(pr[ref]['repo']['full_name'] == repo for ref in ('head', 'base'))
+
+
+def check_owned_activation():
+    # This is the platform test executable Cargo identified and copied earlier in
+    # this very job; no separate download and no need to recompile.
+    harness = (Path(os.environ['RUNNER_TEMP']) / 'smooth-package-probe' / 'registered-package-probe.exe').resolve(strict=True)
+    case = 'notify::tests::owned_registered_electron_routes'
+    names = subprocess.check_output([str(harness), '--list', '--ignored'], text=True, timeout=10)
+    if case + ': test' not in names.splitlines():
+        raise RuntimeError('Missing native owned-sender notification routing test')
+    print('Native synthetic COM activation: two registered senders, distinct tags, no read permission', flush=True)
+    env = dict(os.environ, SMOOTH_OWNED_COM_FIXTURE='1')
+    subprocess.run([str(harness), case, '--ignored', '--exact', '--nocapture'], env=env, check=True, timeout=25)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('exe', type=Path)
@@ -203,14 +230,13 @@ if __name__ == '__main__':
         check_trial(args.exe.resolve(strict=True), Path(folder).resolve())
     # Exercise the real shell notification surface only on a fresh, disposable fork PR desktop.
     # This exercises the x64 Server build, not a user's desktop or a real messenger.
-    if (not args.expect and os.getenv("GITHUB_EVENT_NAME") == "pull_request"
-            and os.getenv("GITHUB_REPOSITORY") == "0401lucky/smooth"
-            and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"):
+    if not args.expect and hosted_fork_pr():
+        check_owned_activation()
         print("Native default clipboard history: synthetic text and bitmap across restart", flush=True)
         subprocess.run(["powershell.exe", "-NoProfile", "-Sta", "-File",
                         str(Path(__file__).resolve().with_name("native-stash.ps1")),
                         "-Exe", str(args.exe.resolve(strict=True))], check=True, timeout=110)
-        print("Native notification pill: fresh Windows test sender and exact activation tags", flush=True)
+        print("Native notification pill: verify the candidate's actual Windows permission and the corresponding desktop behavior", flush=True)
         subprocess.run(["powershell.exe", "-NoProfile", "-Sta", "-File",
                         str(Path(__file__).resolve().with_name("native-pill.ps1")),
                         "-Exe", str(args.exe.resolve(strict=True))], check=True, timeout=115)

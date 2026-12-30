@@ -62,6 +62,8 @@ namespace SmoothIndependent {
   [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
   [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
   [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll",SetLastError=true)]static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+  static bool Responsive(IntPtr h){UIntPtr ignored; return SendMessageTimeout(h,0,UIntPtr.Zero,IntPtr.Zero,2,400,out ignored)!=IntPtr.Zero;} // WM_NULL, owned shell only
   [StructLayout(LayoutKind.Sequential)] private struct WorkArea { public int Left,Top,Right,Bottom; }
   [DllImport("user32.dll",SetLastError=true)]static extern bool SystemParametersInfo(uint action,uint u,ref WorkArea box,uint f);
   // Only the documented primary Windows taskbar class and screen work area; no third-party windows/titles.
@@ -75,6 +77,60 @@ namespace SmoothIndependent {
   }
   public static bool Surface(int expectedPid){
    IntPtr h=IntPtr.Zero;while((h=FindWindowEx(IntPtr.Zero,h,"SmoothShell",null))!=IntPtr.Zero){uint pid;GetWindowThreadProcessId(h,out pid);if(pid==expectedPid&&IsWindowVisible(h))return true;}return false;
+  }
+  // Unlike a negative Find(), a good sample requires the candidate's actual, visible idle pill
+  // and a responsive shell window. Scan all owned accessibility names (including hidden spots)
+  // for each independent title/body/tag/sender marker. Never log observed names.
+  public static bool DeniedSample(int expectedPid,string idle,string[] forbidden){
+   bool alive=false,complete=true;
+   IntPtr h=IntPtr.Zero;while((h=FindWindowEx(IntPtr.Zero,h,"SmoothShell",null))!=IntPtr.Zero){
+    uint pid;GetWindowThreadProcessId(h,out pid);if(pid!=expectedPid||!IsWindowVisible(h))continue;
+    try{
+     var root=AutomationElement.FromHandle(h);
+     var group=root.FindFirst(TreeScope.Children,new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Group),new PropertyCondition(AutomationElement.NameProperty,"Pill")));
+     if(group!=null && !group.Current.IsOffscreen){
+      foreach(AutomationElement e in group.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button))){
+       var state=e.Current;
+       if(!state.IsOffscreen && state.Name=="Home, "+idle && !state.BoundingRectangle.IsEmpty && state.BoundingRectangle.Width>0 && state.BoundingRectangle.Height>0 && Responsive(h))alive=true;
+      }
+     }
+     foreach(AutomationElement e in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+      string name=e.Current.Name??String.Empty;
+      foreach(string token in forbidden)if(!String.IsNullOrEmpty(token)&&name.IndexOf(token,StringComparison.OrdinalIgnoreCase)>=0)
+       throw new InvalidOperationException("FAIL: an owned synthetic sender/title/body/tag marker appeared in candidate accessibility output while access was not granted.");
+     }
+    }catch(ElementNotAvailableException){complete=false;}
+   }
+   return alive&&complete;
+  }
+  static AutomationElement Setting(int expectedPid,string label,bool exact){
+   IntPtr h=IntPtr.Zero;while((h=FindWindowEx(IntPtr.Zero,h,"SmoothShell",null))!=IntPtr.Zero){
+    uint pid;GetWindowThreadProcessId(h,out pid);if(pid!=expectedPid||!IsWindowVisible(h))continue;
+    try{
+     var root=AutomationElement.FromHandle(h);
+     var group=root.FindFirst(TreeScope.Children,new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Group),new PropertyCondition(AutomationElement.NameProperty,"Settings")));
+     if(group==null)continue;
+     foreach(AutomationElement e in group.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+      if(e.Current.IsOffscreen)continue;
+      var name=e.Current.Name??String.Empty;
+      if(name==label||(!exact&&name.StartsWith(label+", ",StringComparison.Ordinal)))return e;
+     }
+    }catch(ElementNotAvailableException){}
+   }return null;
+  }
+  // Read-only application-side preflight: use the real Settings search field, not an access prompt.
+  public static bool SearchSettings(int expectedPid,string text){
+   try{var e=Setting(expectedPid,"Find a setting",false);object p;if(e==null||!e.TryGetCurrentPattern(ValuePattern.Pattern,out p))return false;
+    ((ValuePattern)p).SetValue(text);return true;}catch(ElementNotAvailableException){return false;}
+  }
+  public static bool PillSelected(int expectedPid){
+   try{var e=Setting(expectedPid,"Pill, Show new ones",true);object p;if(e==null||!e.TryGetCurrentPattern(SelectionItemPattern.Pattern,out p))return false;
+    return ((SelectionItemPattern)p).Current.IsSelected;}catch(ElementNotAvailableException){return false;}
+  }
+  public static bool ReportsDenied(int expectedPid){
+   try{var e=Setting(expectedPid,"Open settings, Windows is not sharing notifications, Allow access in Windows settings",true);
+    // Deliberately do NOT invoke this button or open Windows permission settings.
+    return e!=null&&e.Current.IsEnabled&&e.Current.ControlType==ControlType.Button;}catch(ElementNotAvailableException){return false;}
   }
   public static bool Find(int expectedPid,string title,string contents,bool invoke){
    IntPtr h=IntPtr.Zero;while((h=FindWindowEx(IntPtr.Zero,h,"SmoothShell",null))!=IntPtr.Zero){

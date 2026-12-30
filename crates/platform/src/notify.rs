@@ -414,6 +414,158 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "type=click&tag=fixture-42".to_string()));
         assert!(rx.try_recv().is_err());
     }
+    /// Never register even a synthetic sender on a developer's or user's normal test run.
+    #[test]
+    #[ignore = "explicit disposable GitHub-hosted Windows x64 fixture only"]
+    fn owned_registered_electron_routes() {
+        use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+        use windows::Win32::System::Registry::*;
+        let is = |key: &str, expected: &str| std::env::var(key).as_deref() == Ok(expected);
+        assert!(
+            is("SMOOTH_OWNED_COM_FIXTURE", "1")
+                && is("GITHUB_ACTIONS", "true")
+                && is("RUNNER_ENVIRONMENT", "github-hosted")
+                && is("GITHUB_SERVER_URL", "https://github.com")
+                && is("GITHUB_REPOSITORY", "0401lucky/smooth")
+                && is("RUNNER_OS", "Windows")
+                && is("RUNNER_ARCH", "X64")
+                && std::env::var_os("RUNNER_TEMP").is_some()
+                && std::env::var_os("GH_TOKEN").is_none_or(|v| v.is_empty())
+                && std::env::var_os("GITHUB_TOKEN").is_none_or(|v| v.is_empty()),
+            "BLOCKED: this test must not register senders on an ordinary user's machine"
+        );
+        assert!(std::env::var("GITHUB_EVENT_NAME").is_ok_and(|s| matches!(s.as_str(), "pull_request" | "push" | "workflow_dispatch")));
+
+        struct Apartment;
+        impl Drop for Apartment {
+            fn drop(&mut self) {
+                unsafe { CoUninitialize() }
+            }
+        }
+        struct Key {
+            parent: HKEY,
+            key: HKEY,
+            leaf: HSTRING,
+        }
+        impl Key {
+            fn new(branch: &str, leaf: &str) -> Self {
+                let leaf = HSTRING::from(leaf);
+                let branch = HSTRING::from(branch);
+                // A generated ID must have no entry in either root. Never change one that exists.
+                let mut machine = HKEY::default();
+                let path = HSTRING::from(format!(r"{branch}\{leaf}"));
+                let status = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, &path, None, KEY_READ, &mut machine) };
+                if status.is_ok() {
+                    let _ = unsafe { RegCloseKey(machine) };
+                }
+                assert_eq!(status, ERROR_FILE_NOT_FOUND, "unique machine registration not available");
+                let mut parent = HKEY::default();
+                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &branch, None, KEY_READ | KEY_WRITE, &mut parent) }.ok().expect("existing registry parent");
+                let (mut key, mut disposition) = (HKEY::default(), REG_CREATE_KEY_DISPOSITION::default());
+                let created = unsafe { RegCreateKeyExW(parent, &leaf, None, PCWSTR::null(), REG_OPTION_VOLATILE, KEY_READ | KEY_SET_VALUE, None, &mut key, Some(&mut disposition)) };
+                if !created.is_ok() || disposition != REG_CREATED_NEW_KEY {
+                    if created.is_ok() {
+                        let _ = unsafe { RegCloseKey(key) };
+                    }
+                    let _ = unsafe { RegCloseKey(parent) };
+                    panic!("could not create a unique temporary fixture registration");
+                }
+                Self { parent, key, leaf }
+            }
+            fn text(&self, name: &str, value: &str) {
+                let value: Vec<u8> = value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                unsafe { RegSetValueExW(self.key, &HSTRING::from(name), None, REG_SZ, Some(&value)) }.ok().unwrap();
+            }
+        }
+        impl Drop for Key {
+            fn drop(&mut self) {
+                let closed = unsafe { RegCloseKey(self.key) };
+                let gone = unsafe { RegDeleteKeyW(self.parent, &self.leaf) };
+                let mut check = HKEY::default();
+                let absent = unsafe { RegOpenKeyExW(self.parent, &self.leaf, None, KEY_READ, &mut check) };
+                if absent.is_ok() {
+                    let _ = unsafe { RegCloseKey(check) };
+                }
+                let done = unsafe { RegCloseKey(self.parent) };
+                if !std::thread::panicking() {
+                    assert!(closed.is_ok() && gone.is_ok() && absent == ERROR_FILE_NOT_FOUND && done.is_ok(), "owned registration cleanup failed");
+                }
+            }
+        }
+        struct Factory(u32);
+        impl Drop for Factory {
+            fn drop(&mut self) {
+                let result = unsafe { CoRevokeClassObject(self.0) };
+                if !std::thread::panicking() {
+                    result.unwrap();
+                }
+            }
+        }
+        struct SenderFixture {
+            id: String,
+            class: GUID,
+            registration: Option<Factory>,
+            received: std::sync::mpsc::Receiver<(String, String)>,
+            _class_key: Key,
+            _app_key: Key,
+        }
+        impl SenderFixture {
+            fn new(electron: bool, registered: bool) -> Self {
+                let class = unsafe { CoCreateGuid() }.unwrap();
+                let id = format!("SmoothFixture.{:032x}", unsafe { CoCreateGuid() }.unwrap().to_u128());
+                let clsid = format!("{{{class:?}}}");
+                let class_key = Key::new(r"Software\Classes\CLSID", &clsid);
+                class_key.text("", if electron { "Electron Notification Activator" } else { "Synthetic Other Activator" });
+                let app_key = Key::new(r"Software\Classes\AppUserModelId", &id);
+                app_key.text("CustomActivator", &clsid);
+                let (tx, received) = channel();
+                let registration = registered.then(|| {
+                    let door: IClassFactory = Door(Ear(tx).into()).into();
+                    Factory(unsafe { CoRegisterClassObject(&class, &door, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE) }.unwrap())
+                });
+                Self { id, class, registration, received, _class_key: class_key, _app_key: app_key }
+            }
+            fn expect(&self, words: &str) {
+                assert_eq!(self.received.recv_timeout(Duration::from_secs(2)).unwrap(), (self.id.clone(), words.into()));
+            }
+            fn none(&self) {
+                assert!(self.received.try_recv().is_err(), "a sender received a duplicate or another sender's callback");
+            }
+        }
+
+        // COM and two entirely synthetic registered senders. No toast, DB, listener, user data, or permission APIs.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
+        let _apartment = Apartment;
+        let left = SenderFixture::new(true, true);
+        let right = SenderFixture::new(true, true);
+        let other = SenderFixture::new(false, true);
+        // Unknown activation target: the fixture owns its registry entries but has no registered COM class.
+        // We deliberately avoid an unknown real app / global shortcut scan.
+        let unknown = SenderFixture::new(true, false);
+        assert!(unknown.registration.is_none());
+        for sender in [&left, &right, &other, &unknown] {
+            assert_eq!(crate::apps::listener(&sender.id), Some(sender.class));
+        }
+        let named = |tag| click_named("<toast><visual/></toast>", tag).unwrap();
+        for (sender, tag) in [(&left, "shared"), (&left, "second"), (&right, "shared"), (&right, "distinct")] {
+            assert!(clicked(&sender.id, &named(tag)), "production routing failed");
+            sender.expect(&format!("type=click&tag={tag}"));
+            for room in [&left, &right, &other, &unknown] {
+                room.none();
+            }
+        }
+        assert!(!clicked(&other.id, &named("shared")), "an ordinary activator does not use the Electron tag protocol");
+        assert!(!clicked(&unknown.id, &named("shared")), "a missing activator cannot receive a click");
+        assert!(!clicked(&left.id, &Click::Named("invalid&tag".into())), "malformed tags cannot be sent to the activator");
+        // Explicit (non-Electron) application-supplied arguments still work.
+        assert!(clicked(&other.id, &Click::Tell("action=open&chat=fixture".into())));
+        other.expect("action=open&chat=fixture");
+        for room in [&left, &right, &other, &unknown] {
+            room.none();
+        }
+        println!("PASS: production registered AUMID/CLSID lookup, Electron identification, four targeted synthetic callbacks for two senders (including same tag), missing/non-Electron rejection, explicit arguments. No notifications were read.");
+    }
+
     #[test]
     fn only_current_toasts_are_read() {
         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
