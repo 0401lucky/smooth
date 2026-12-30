@@ -201,3 +201,16 @@ if __name__ == '__main__':
         parser.error(f'expected {args.expect}, actual host is {host}')
     with tempfile.TemporaryDirectory(prefix='Smooth-Trial-') as folder:
         check_trial(args.exe.resolve(strict=True), Path(folder).resolve())
+    # Exercise the real shell notification surface only on a fresh, disposable fork PR desktop.
+    # This exercises the x64 Server build, not a user's desktop or a real messenger.
+    if (not args.expect and os.getenv("GITHUB_EVENT_NAME") == "pull_request"
+            and os.getenv("GITHUB_REPOSITORY") == "0401lucky/smooth"
+            and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"):
+        print("Native default clipboard history: synthetic text and bitmap across restart", flush=True)
+        subprocess.run(["powershell.exe", "-NoProfile", "-Sta", "-File",
+                        str(Path(__file__).resolve().with_name("native-stash.ps1")),
+                        "-Exe", str(args.exe.resolve(strict=True))], check=True, timeout=110)
+        print("Native notification pill: fresh Windows test sender and exact activation tags", flush=True)
+        subprocess.run(["powershell.exe", "-NoProfile", "-Sta", "-File",
+                        str(Path(__file__).resolve().with_name("native-pill.ps1")),
+                        "-Exe", str(args.exe.resolve(strict=True))], check=True, timeout=115)

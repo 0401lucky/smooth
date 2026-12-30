@@ -1,8 +1,8 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
-use smooth_core::looks::{Asks, Looks};
-use smooth_core::toast::{asks, click, face, lines, session, source, Click, Face};
+use smooth_core::looks::{Asks, Granted, Looks, Observation};
+use smooth_core::toast::{asks, click_named, face, lines, session, source, tag_words, Click, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -10,10 +10,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::*;
-use windows::Win32::Foundation::WAIT_OBJECT_0;
-use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
@@ -54,15 +52,13 @@ pub enum Cmd {
     Look,
     Remove(u32),
     Clear,
-    /// Something may have been written.
-    Changed,
     /// The end of it. Without this it goes on, even when nobody can ask for anything any more.
     Stop,
 }
 
-/// How long to wait before looking again when there is something to wait for, and when there is not.
+/// How long to wait before looking again. Windows could tell when something is written to that folder, but does so many
+/// seconds late or not at all while it keeps the list open, so somebody has to go and see.
 pub(crate) const TURN: Duration = Duration::from_millis(1500);
-const IDLE: Duration = Duration::from_secs(60);
 
 /// Windows counts tenths of a microsecond since 1601.
 pub(crate) const SECOND: i64 = 10_000_000;
@@ -94,12 +90,12 @@ fn read(known: &[Note]) -> Option<Vec<Note>> {
 }
 fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
     // One that has run out stays there for a while. Some are only good until Windows starts anew.
-    const ALL: &CStr = c"SELECT n.Id, n.Payload, h.PrimaryId, n.ArrivalTime, CASE WHEN n.ExpiresOnReboot IN (1, 'TRUE') THEN n.BootId END, n.\"Group\" FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'toast' AND (coalesce(n.ExpiryTime, 0) = 0 OR n.ExpiryTime > ?1)";
+    const ALL: &CStr = c"SELECT n.Id, n.Payload, h.PrimaryId, n.ArrivalTime, CASE WHEN n.ExpiresOnReboot IN (1, 'TRUE') THEN n.BootId END, n.\"Group\", n.Tag FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'toast' AND (coalesce(n.ExpiryTime, 0) = 0 OR n.ExpiryTime > ?1)";
     // What the sender gave apart from the text, which then only says `{name}` in that place.
     const VALUES: &CStr = c"SELECT Key, Value FROM NotificationData WHERE NotificationId = ?1";
     let mut out = vec![];
     for row in db.rows(ALL, (now + EPOCH) * SECOND)? {
-        let [id, xml, sender, at, boot, group] = <[String; 6]>::try_from(row).ok()?;
+        let [id, xml, sender, at, boot, group, tag] = <[String; 7]>::try_from(row).ok()?;
         // The clock may have been set a little since then.
         if boot.parse::<i64>().is_ok_and(|b| b != 0 && b.saturating_add(300 * SECOND) < booted) {
             continue;
@@ -113,7 +109,7 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
         out.push(Note {
             id,
             app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
-            click: session(&sender, &group).map(Click::Open).or_else(|| click(&xml)),
+            click: session(&sender, &group).map(Click::Open).or_else(|| click_named(&xml, &tag)),
             aumid: sender,
             title,
             body: lines.join("\n"),
@@ -157,9 +153,21 @@ fn ask(n: &UserNotification) -> Result<Note> {
 }
 
 /// Tell a program which of its notifications was clicked, so that it can go to the right place, as the banners of Windows
-/// do. It is started if it does not run. `false` when it named nobody to tell.
-pub fn clicked(aumid: &str, words: &str) -> bool {
-    crate::apps::listener(aumid).is_some_and(|class| tell(&class, aumid, words).is_ok())
+/// do. It is started if it does not run. `false` when it named nobody to tell, or would not know what is meant.
+pub fn clicked(aumid: &str, click: &Click) -> bool {
+    let Some(class) = crate::apps::listener(aumid) else { return false };
+    activation_words(click, || by_name(&class)).is_some_and(|words| tell(&class, aumid, &words).is_ok())
+}
+fn activation_words(click: &Click, electron: impl FnOnce() -> bool) -> Option<String> {
+    match click {
+        Click::Tell(words) if !words.is_empty() => Some(words.clone()),
+        Click::Named(tag) if electron() => tag_words(tag),
+        _ => None,
+    }
+}
+/// Whether this class goes by the names of notifications. Electron writes this about each that it registers.
+fn by_name(class: &GUID) -> bool {
+    crate::util::reg_text(HKEY_CURRENT_USER, &format!(r"Software\Classes\CLSID\{{{class:?}}}"), "").is_some_and(|name| name == "Electron Notification Activator")
 }
 fn tell(class: &GUID, aumid: &str, words: &str) -> Result<()> {
     unsafe {
@@ -178,131 +186,155 @@ fn still_gone(gone: &mut HashSet<u32>, present: &[u32]) {
     gone.retain(|id| present.contains(id));
 }
 
-/// Windows tells when something is written to the folder of the list, so nobody has to go and see. If it does not, this
-/// is a clock.
-pub(crate) fn watch(tx: Sender<Cmd>) {
-    crate::util::thread("notifications-watch", move || unsafe {
-        let what = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME;
-        let mut h = database().and_then(|p| FindFirstChangeNotificationW(&HSTRING::from(p.parent()?.as_os_str()), false, what).ok());
-        loop {
-            let told = h.is_some_and(|h| WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 && FindNextChangeNotification(h).is_ok());
-            if tx.send(Cmd::Changed).is_err() {
-                break;
+/// A check, never a prompt. Missing, denied and unavailable are all a closed source.
+pub fn permitted() -> bool {
+    UserNotificationListener::Current().and_then(|l| l.GetAccessStatus()).is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed)
+}
+
+#[derive(Default)]
+struct Session {
+    last: Vec<Note>,
+    late: Option<Instant>,
+    asks: Asks<(Stamp, Option<Stamp>)>,
+    seen: Option<HashSet<u32>>,
+    gone: HashSet<u32>,
+    looks: Looks<(Stamp, Option<Stamp>)>,
+}
+
+impl Session {
+    fn poll(&mut self, l: &UserNotificationListener, cmd: Option<Cmd>) -> Option<Event> {
+        let Self { last, late, asks, seen, gone, looks } = self;
+        match cmd {
+            Some(Cmd::Remove(id)) => {
+                let _ = l.RemoveNotification(id);
+                gone.insert(id);
+                looks.again();
             }
-            if !told {
-                if let Some(h) = h.take() {
-                    let _ = FindCloseChangeNotification(h);
+            Some(Cmd::Clear) => {
+                for n in last.iter() {
+                    let _ = l.RemoveNotification(n.id);
+                    gone.insert(n.id);
+                }
+                looks.again();
+            }
+            Some(Cmd::Look) => looks.again(),
+            None => {}
+            Some(Cmd::Stop) => return None,
+        }
+        if !looks.due(stamp()) {
+            return None;
+        }
+        let (ids, now): (Vec<u32>, Vec<Note>) = match read(last) {
+            Some(v) => {
+                *late = None;
+                (v.iter().map(|n| n.id).collect(), v)
+            }
+            // Windows may be busy with it.
+            None if late.get_or_insert_with(Instant::now).elapsed() < 5 * TURN => {
+                looks.again();
+                return None;
+            }
+            None => {
+                let mark = stamp();
+                if asks.due(mark, Instant::now()) {
+                    let list = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join());
+                    asks.asked(Instant::now(), list.is_ok());
+                    // To see how it was left.
+                    looks.again();
+                    let Ok(list) = list else { return None };
+                    ((&list).into_iter().filter_map(|n| n.Id().ok()).collect(), list.into_iter().filter_map(|n| ask(&n).ok()).collect())
+                } else if seen.is_some() {
+                    if !asks.knows(&mark) {
+                        looks.again();
+                    }
+                    // Still the same, except for what the user got rid of.
+                    (last.iter().map(|n| n.id).chain(gone.iter().copied()).collect(), last.clone())
+                } else {
+                    looks.again();
+                    return None;
                 }
             }
-            // One notification is dozens of writes within a second.
-            std::thread::sleep(if told { Duration::from_millis(250) } else { TURN });
+        };
+        self.reconcile(&ids, now)
+    }
+
+    fn reconcile(&mut self, present: &[u32], mut now: Vec<Note>) -> Option<Event> {
+        let Self { last, seen, gone, .. } = self;
+        still_gone(gone, present);
+        now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
+        // Leave out the ones the user got rid of, so a closed panel stays cleared.
+        now.retain(|n| !gone.contains(&n.id));
+        now.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
+        let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
+        // What was there before we started is not news.
+        let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
+        let first = seen.is_none();
+        *seen = Some(ids);
+        if first || now != *last {
+            last.clone_from(&now);
+            Some(Event::All(now, new))
+        } else {
+            None
         }
-        if let Some(h) = h {
-            let _ = FindCloseChangeNotification(h);
-        }
-    });
+    }
 }
 
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
+    start_while(post, || true)
+}
+
+/// Owned by the UI. Simply starting/restarting a worker never prompts. Disabling the source cancels a pending request.
+#[derive(Default)]
+pub struct PermissionPrompt(Option<windows_future::IAsyncOperation<UserNotificationListenerAccessStatus>>);
+impl PermissionPrompt {
+    /// Only call as the result of the person turning on a notification feature. Must run on the UI thread.
+    pub fn ask(&mut self) {
+        if self.0.as_ref().is_some_and(|p| p.Status().ok() == Some(windows_future::AsyncStatus::Started)) {
+            return;
+        }
+        self.0 = (|| {
+            let l = UserNotificationListener::Current().ok()?;
+            if l.GetAccessStatus().ok()? != UserNotificationListenerAccessStatus::Unspecified {
+                return None;
+            }
+            l.RequestAccessAsync().ok()
+        })();
+    }
+    pub fn cancel(&mut self) {
+        if let Some(p) = self.0.take().filter(|p| p.Status().ok() == Some(windows_future::AsyncStatus::Started)) {
+            let _ = p.Cancel();
+        }
+    }
+}
+impl Drop for PermissionPrompt {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+pub fn start_while(post: Post<Event>, wanted: impl Fn() -> bool + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let _ = tx.send(Cmd::Look);
-    watch(tx.clone());
     crate::util::thread("notifications", move || {
-        let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
-        let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-        let mut denied = !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join()));
-        if denied {
-            post(Event::Denied);
+        if !wanted() {
+            return;
         }
-        let mut last: Vec<Note> = vec![];
-        // Since when it cannot be read, and when to ask Windows instead.
-        let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
-        let mut seen: Option<HashSet<u32>> = None;
-        // The ones the user removed or cleared, kept out until Windows stops listing them.
-        let mut gone: HashSet<u32> = HashSet::new();
-        let (mut looks, mut before) = (Looks::default(), Instant::now());
+        let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
+        let mut source = Granted::<Session>::default();
         loop {
-            // The change event only works for packaged apps, so see whether something was written. Now and then look
-            // anyway: some run out.
-            match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
-                Ok(Cmd::Remove(id)) => {
-                    let _ = l.RemoveNotification(id);
-                    gone.insert(id);
-                    looks.again();
-                }
-                Ok(Cmd::Clear) => {
-                    // `ClearNotifications` finds nothing unless the program was installed as a package.
-                    for n in &last {
-                        let _ = l.RemoveNotification(n.id);
-                        gone.insert(n.id);
-                    }
-                    looks.again();
-                }
-                Ok(Cmd::Look) => looks.again(),
-                Ok(Cmd::Changed) | Err(RecvTimeoutError::Timeout) => {}
-                Ok(Cmd::Stop) | Err(_) => break,
-            }
-            if before.elapsed() >= IDLE {
-                looks.again();
-            }
-            // Before the look: what is written during it counts for the next one.
-            if !looks.due(stamp()) {
-                continue;
-            }
-            before = Instant::now();
-            let access = l.GetAccessStatus();
-            if !allowed(access.clone()) {
-                // It can be taken back at any time. No answer is not a no.
-                if access.is_ok() && !std::mem::replace(&mut denied, true) {
-                    post(Event::Denied);
-                }
-                looks.again();
-                continue;
-            }
-            let (ids, mut now): (Vec<u32>, Vec<Note>) = match read(&last) {
-                Some(v) => {
-                    late = None;
-                    (v.iter().map(|n| n.id).collect(), v)
-                }
-                // Windows may be busy with it.
-                None if late.get_or_insert_with(Instant::now).elapsed() < 5 * TURN => {
-                    looks.again();
-                    continue;
-                }
-                None => {
-                    let mark = stamp();
-                    if asks.due(mark, Instant::now()) {
-                        let list = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join());
-                        asks.asked(Instant::now(), list.is_ok());
-                        // To see how it was left.
-                        looks.again();
-                        let Ok(list) = list else { continue };
-                        ((&list).into_iter().filter_map(|n| n.Id().ok()).collect(), list.into_iter().filter_map(|n| ask(&n).ok()).collect())
-                    } else if seen.is_some() {
-                        if !asks.knows(&mark) {
-                            looks.again();
-                        }
-                        // Still the same, except for what the user got rid of.
-                        (last.iter().map(|n| n.id).chain(gone.iter().copied()).collect(), last.clone())
-                    } else {
-                        looks.again();
-                        continue;
-                    }
-                }
+            let cmd = match rx.recv_timeout(TURN) {
+                Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => None,
+                Ok(c) => Some(c),
             };
-            still_gone(&mut gone, &ids);
-            now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
-            // Leave out the ones the user got rid of, so a closed panel stays cleared.
-            now.retain(|n| !gone.contains(&n.id));
-            now.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
-            let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
-            // What was there before we started is not news.
-            let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
-            seen = Some(ids);
-            // Even if there is nothing, now that it may be read.
-            if std::mem::take(&mut denied) || now != last {
-                last = now.clone();
-                post(Event::All(now, new));
+            if !wanted() {
+                break;
+            }
+            let allowed = || wanted() && l.GetAccessStatus().is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
+            match source.observe(allowed, |state| state.poll(&l, cmd)) {
+                Observation::New(event) => post(event),
+                Observation::Denied => post(Event::Denied),
+                Observation::Same => {}
             }
         }
     });
@@ -335,6 +367,33 @@ mod tests {
         }
     }
     #[test]
+    fn native_snapshot_is_fresh_after_regrant_without_announcing_old_messages() {
+        let note = |id: u32| Note {
+            id,
+            aumid: "Fixture.App".into(),
+            title: format!("synthetic {id}"),
+            app: "Fixture".into(),
+            body: String::new(),
+            at: 5,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
+        let mut source = Granted::<Session>::default();
+        let poll = |s: &mut Session, ids: &[u32]| s.reconcile(ids, ids.iter().copied().map(note).collect());
+        let Observation::New(Event::All(_, news)) = source.observe(|| true, |s| poll(s, &[1])) else { panic!("first snapshot") };
+        assert!(news.is_empty());
+        let Observation::New(Event::All(_, news)) = source.observe(|| true, |s| poll(s, &[1, 2])) else { panic!("second snapshot") };
+        assert_eq!(news, [2]);
+        assert_eq!(source.observe(|| false, |_| -> Option<Event> { panic!("never inspect a denied source") }), Observation::Denied);
+        let Observation::New(Event::All(now, news)) = source.observe(|| true, |s| poll(s, &[3, 4])) else { panic!("regranted snapshot") };
+        assert_eq!(now.iter().map(|n| n.id).collect::<Vec<_>>(), [4, 3]);
+        assert!(news.is_empty(), "notifications that arrived while switched off are not new");
+    }
+
+    #[test]
     fn the_program_hears_of_a_click() {
         let class = GUID::from_u128(0x3f0c1a52_7d6e_4b1c_9a57_52c1d90e6b11 ^ std::process::id() as u128);
         let (tx, rx) = channel();
@@ -344,9 +403,16 @@ mod tests {
             let door: IClassFactory = Door(Ear(tx).into()).into();
             let open = CoRegisterClassObject(&class, &door, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE).unwrap();
             tell(&class, "Some.App", "action=open&chat=7").unwrap();
+            // The same tagged toast goes only to an activator that identifies itself as Electron.
+            let click = click_named("<toast><visual/></toast>", "fixture-42").unwrap();
+            assert!(activation_words(&click, || false).is_none());
+            let words = activation_words(&click, || true).unwrap();
+            tell(&class, "Some.App", &words).unwrap();
             CoRevokeClassObject(open).unwrap();
         }
         assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
+        assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "type=click&tag=fixture-42".to_string()));
+        assert!(rx.try_recv().is_err());
     }
     #[test]
     fn only_current_toasts_are_read() {
@@ -354,9 +420,9 @@ mod tests {
         assert!(notes(&db, 0, 0, &[]).is_none(), "a list that looks different is not an empty one");
         for sql in [
             c"CREATE TEMP TABLE NotificationHandler (RecordId, PrimaryId)",
-            c"CREATE TEMP TABLE Notification (Id, HandlerId, Type, Payload, ExpiryTime, ArrivalTime, ExpiresOnReboot, BootId, \"Group\")",
+            c"CREATE TEMP TABLE Notification (Id, HandlerId, Type, Payload, ExpiryTime, ArrivalTime, ExpiresOnReboot, BootId, \"Group\", Tag)",
             c"INSERT INTO NotificationHandler VALUES (1, 'Some.App')",
-            c"INSERT INTO Notification SELECT column1, 1, column2, '<toast><visual><binding><text>Hi</text><text>there</text></binding></visual></toast>', (column3 + 11644473600) * 10000000, (900 + 11644473600) * 10000000, column4, column5 * 10000000, NULL
+            c"INSERT INTO Notification SELECT column1, 1, column2, '<toast><visual><binding><text>Hi</text><text>there</text></binding></visual></toast>', (column3 + 11644473600) * 10000000, (900 + 11644473600) * 10000000, column4, column5 * 10000000, NULL, NULL
               FROM (VALUES (1, 'toast', 1001, 0, 100), (2, 'toast', 1000, 0, 500), (3, 'toast', -11644473600, 1, 500), (4, 'toast', NULL, 'TRUE', 0), (5, 'badge', 1001, 0, 500),
                             (6, 'toast', NULL, 1, 100), (7, 'toast', NULL, 'TRUE', 100), (8, 'toast', NULL, 1, 450))",
         ] {

@@ -5,7 +5,7 @@ use std::fmt;
 
 /// Where releases come from.
 pub const REPO: &str = "0401lucky/smooth";
-/// The path accepted by GitHub's REST API (and `gh api`, when signed in).
+/// Where this fork anonymously checks for its newest public release.
 pub fn latest_path() -> String {
     format!("repos/{REPO}/releases/latest")
 }
@@ -49,9 +49,8 @@ pub enum Note {
 pub struct Release {
     pub version: Version,
     pub notes: Vec<Note>,
-    /// Where the program can be fetched, and the same for somebody who has signed in.
+    /// Where the program can be fetched.
     pub url: String,
-    pub api: String,
     pub size: u64,
     /// SHA-256 in small hexadecimal letters.
     pub sum: String,
@@ -62,7 +61,7 @@ pub struct Release {
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
+    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool) != Some(false)) {
         return None;
     }
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
@@ -77,14 +76,13 @@ pub fn read(json: &str) -> Option<Release> {
         version,
         notes: notes(&text(&v, "body")),
         url: text(file, "browser_download_url"),
-        api: text(file, "url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    // Only the binary and release page for this tag, and a single GitHub asset ID in this fork.
+    // Check GitHub's asset identity as metadata only; update downloads never use a signed-in account.
     let root = format!("https://github.com/{REPO}/releases");
-    let id = r.api.strip_prefix(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))?;
+    let id = file.get("url")?.as_str()?.strip_prefix(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))?;
     let ours = r.url == format!("{root}/download/{tag}/{FILE}") && r.page == format!("{root}/tag/{tag}") && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
@@ -273,6 +271,20 @@ mod tests {
         assert_eq!(answer(|v| v["tag_name"] = "v0.3.1".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["url"] = format!("https://api.github.com/repos/{REPO}/releases/assets/").into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("https://github.com/{REPO}/releases/download/v0.3.0/checksum.txt").into()), None);
+    }
+    #[test]
+    fn only_explicit_public_stable_status_and_an_exact_asset_id_are_accepted() {
+        for flag in ["draft", "prerelease"] {
+            assert!(answer(|v| {
+                v.as_object_mut().unwrap().remove(flag);
+            })
+            .is_none());
+            assert!(answer(|v| v[flag] = "false".into()).is_none());
+        }
+        let prefix = format!("https://api.github.com/repos/{REPO}/releases/assets/");
+        for not_an_id in ["", "1/2", "1?format=json", "file"] {
+            assert!(answer(|v| v["assets"][0]["url"] = format!("{prefix}{not_an_id}").into()).is_none());
+        }
     }
     #[test]
     fn told_once() {

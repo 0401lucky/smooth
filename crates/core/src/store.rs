@@ -63,11 +63,18 @@ fn keep_before_save(path: &Path) {
     }
 }
 
+/// Converts a file to its on-disk representation and back. Failure to seal never writes plain data.
+pub type Open = fn(Vec<u8>) -> std::io::Result<Vec<u8>>;
+pub type Seal = fn(Vec<u8>) -> std::io::Result<Vec<u8>>;
+
 /// The text of a file, or `None` if there is no such file. Recovery for stored data, not for live settings.
 pub fn read(path: &Path) -> Option<String> {
+    read_with(path, Ok)
+}
+fn read_with(path: &Path, open: Open) -> Option<String> {
     for wait in [0, 50, 150, 400, 900] {
         std::thread::sleep(Duration::from_millis(wait));
-        match std::fs::read(path) {
+        match std::fs::read(path).and_then(open) {
             Ok(b) => {
                 if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
                     // What Notepad calls Unicode. Keep the original before any lossy recovery, as for UTF-8.
@@ -99,6 +106,25 @@ pub fn read(path: &Path) -> Option<String> {
 /// Puts a file aside as `.bad`, with the time of now: it would keep its old one, and how long ago this happened matters.
 fn keep_bad(path: &Path, copy: bool) -> std::io::Result<()> {
     let bad = path.with_extension("bad");
+    if bad.exists() {
+        // A second unreadable file must not destroy the first backup, particularly if the
+        // encrypted clipboard was opened under a different Windows account. Preserve the
+        // current one under a unique name instead.
+        static BACKUP: AtomicU64 = AtomicU64::new(0);
+        for _ in 0..1024 {
+            let backup = path.with_extension(format!("bad.{}.{}", std::process::id(), BACKUP.fetch_add(1, Relaxed)));
+            if !backup.exists() {
+                if copy {
+                    std::fs::copy(path, &backup)?;
+                } else {
+                    std::fs::rename(path, &backup)?;
+                }
+                let _ = std::fs::File::options().write(true).open(&backup).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+                return Ok(());
+            }
+        }
+        return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Could not preserve unreadable file"));
+    }
     if copy {
         std::fs::copy(path, &bad)?;
     } else {
@@ -111,7 +137,10 @@ fn keep_bad(path: &Path, copy: bool) -> std::io::Result<()> {
 /// Reads a file, or gives the default. A file that makes no sense is kept as `.bad`, also when most of it does:
 /// of a list only the entries are left out that nobody can read.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
-    let Some(text) = read(path) else { return T::default() };
+    load_with(path, Ok)
+}
+pub fn load_with<T: DeserializeOwned + Default>(path: &Path, open: Open) -> T {
+    let Some(text) = read_with(path, open) else { return T::default() };
     if let Ok(all) = serde_json::from_str(&text) {
         return all;
     }
@@ -205,7 +234,7 @@ struct Mailbox {
 }
 #[derive(Default)]
 struct Saves {
-    todo: VecDeque<(PathBuf, Box<[u8]>)>,
+    todo: VecDeque<(PathBuf, Box<[u8]>, Seal)>,
     /// Queued plus in flight; excludes the producer's still-owned incoming value.
     bytes: usize,
     active: bool,
@@ -222,7 +251,7 @@ impl Writer {
             .spawn(move || {
                 let mut state = bg.state.lock().unwrap();
                 loop {
-                    let Some((path, bytes)) = state.todo.pop_front() else {
+                    let Some((path, bytes, seal)) = state.todo.pop_front() else {
                         if state.stop {
                             break;
                         }
@@ -232,11 +261,10 @@ impl Writer {
                     state.active = true;
                     drop(state);
                     let len = bytes.len();
-                    if write_atomic(&path, &bytes).is_err() {
+                    if seal(bytes.into_vec()).and_then(|sealed| write_atomic(&path, &sealed)).is_err() {
                         // A failing notification mustn't strand the remaining files or a flush waiter.
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| failed(&path)));
                     }
-                    drop(bytes);
                     state = bg.state.lock().unwrap();
                     state.active = false;
                     state.bytes -= len;
@@ -247,14 +275,14 @@ impl Writer {
         *WRITER.lock().unwrap() = Arc::downgrade(&queue);
         Writer { queue, worker }
     }
-    pub fn write(&self, path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
+    pub fn write(&self, path: PathBuf, bytes: Vec<u8>, seal: Seal) -> std::io::Result<()> {
         let mut state = self.queue.state.lock().unwrap();
         if self.worker.is_none() {
-            return write_atomic(&path, &bytes); // no background thread available
+            return seal(bytes).and_then(|sealed| write_atomic(&path, &sealed)); // no background thread available
         }
         let bytes = bytes.into_boxed_slice();
         loop {
-            let old = state.todo.iter().position(|(p, _)| *p == path);
+            let old = state.todo.iter().position(|(p, _, _)| *p == path);
             let retained = state.bytes - old.map_or(0, |i| state.todo[i].1.len());
             // Never discard a user's large but valid file: one oversize snapshot can run alone.
             let alone = !state.active && state.todo.len() == usize::from(old.is_some());
@@ -264,7 +292,7 @@ impl Writer {
                     state.todo.remove(i);
                 }
                 state.bytes = retained + bytes.len();
-                state.todo.push_back((path, bytes));
+                state.todo.push_back((path, bytes, seal));
                 self.queue.changed.notify_all();
                 return Ok(());
             }
@@ -273,7 +301,7 @@ impl Writer {
         }
     }
     pub fn save<T: Serialize>(&self, path: PathBuf, value: &T) -> std::io::Result<()> {
-        self.write(path, serde_json::to_vec_pretty(value)?)
+        self.write(path, serde_json::to_vec_pretty(value)?, Ok)
     }
     /// Flush before exit, a live external edit or replacement of the executable. Later producers
     /// cannot supersede the snapshots protected by this barrier until all of them reach the disk.
@@ -408,10 +436,10 @@ mod tests {
         for n in 0..20 {
             w.save(dir.join("a.json"), &n).unwrap();
         }
-        w.write(dir.join("b.txt"), b"b".to_vec()).unwrap();
+        w.write(dir.join("b.txt"), b"b".to_vec(), |b| Ok([&b[..], b"!"].concat())).unwrap();
         w.finish();
         assert_eq!(load::<i32>(&dir.join("a.json")), 19);
-        assert_eq!(read(&dir.join("b.txt")).as_deref(), Some("b"));
+        assert_eq!(read(&dir.join("b.txt")).as_deref(), Some("b!"));
         assert!(failed.try_recv().is_err());
         // A file cannot be the folder of another.
         let bad = dir.join("b.txt").join("c.json");
@@ -436,16 +464,16 @@ mod tests {
             stalled.send(()).unwrap();
             paused.recv_timeout(std::time::Duration::from_secs(15)).unwrap();
         });
-        w.write(file.join("child"), vec![42]).unwrap();
+        w.write(file.join("child"), vec![42], Ok).unwrap();
         seen.recv_timeout(std::time::Duration::from_secs(5)).unwrap(); // a real write has failed, the worker is busy
         let data = dir.join("value");
         for n in 0..10000_u32 {
-            w.write(data.clone(), n.to_le_bytes().to_vec()).unwrap();
+            w.write(data.clone(), n.to_le_bytes().to_vec(), Ok).unwrap();
         }
         let mut files = vec![data.clone()];
         for i in 1..SAVE_SLOTS {
             let path = dir.join(i.to_string());
-            w.write(path.clone(), vec![i as u8]).unwrap();
+            w.write(path.clone(), vec![i as u8], Ok).unwrap();
             files.push(path);
         }
         {
@@ -460,7 +488,7 @@ mod tests {
             let (w, overflow) = (&w, &overflow);
             scope.spawn(move || {
                 attempt.send(()).unwrap();
-                w.write(overflow.clone(), b"still saved".to_vec()).unwrap();
+                w.write(overflow.clone(), b"still saved".to_vec(), Ok).unwrap();
                 sent.send(()).unwrap();
             });
             trying.recv().unwrap();
@@ -473,7 +501,7 @@ mod tests {
         assert_eq!(std::fs::read(&overflow).unwrap(), b"still saved");
         // The byte budget isn't a cap on a user's file or the total number of saves.
         let big = dir.join("large");
-        w.write(big.clone(), vec![7; SAVE_BYTES + 1]).unwrap();
+        w.write(big.clone(), vec![7; SAVE_BYTES + 1], Ok).unwrap();
         drop(w);
         assert_eq!(std::fs::metadata(big).unwrap().len(), (SAVE_BYTES + 1) as u64);
         assert!(files.iter().all(|p| p.is_file()));
@@ -499,7 +527,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("smooth-panic-barrier-{}", std::process::id()));
         let target = dir.join("settings");
         let w = Writer::new(|_| {});
-        w.write(target.clone(), b"synthetic last snapshot".to_vec()).unwrap();
+        w.write(target.clone(), b"synthetic last snapshot".to_vec(), Ok).unwrap();
         // If the worker happens to be taking the lock on this tick, retry like a later normal flush.
         for _ in 0..100 {
             finish_within(&w.queue, Duration::from_millis(200));
@@ -512,6 +540,47 @@ mod tests {
         drop(w);
         std::fs::remove_file(target).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn a_failed_seal_preserves_the_previous_snapshot() {
+        let dir = std::env::temp_dir().join(format!("smooth-failed-seal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("stash");
+        let (failed, seen) = channel();
+        let w = Writer::new(move |path| failed.send(path.to_path_buf()).unwrap());
+        w.write(file.clone(), b"synthetic old".to_vec(), |bytes| Ok([b"sealed:", &bytes[..]].concat())).unwrap();
+        w.finish();
+        assert_eq!(std::fs::read(&file).unwrap(), b"sealed:synthetic old");
+        w.write(file.clone(), b"synthetic new".to_vec(), |_| Err(std::io::Error::other("synthetic seal failure"))).unwrap();
+        w.finish();
+        assert_eq!(seen.recv_timeout(Duration::from_secs(5)).unwrap(), file);
+        assert_eq!(std::fs::read(&file).unwrap(), b"sealed:synthetic old");
+        drop(w);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn what_nobody_can_open_is_put_aside() {
+        let file = std::env::temp_dir().join(format!("smooth-sealed-{}.json", std::process::id()));
+        std::fs::write(&file, "[1]").unwrap();
+        assert_eq!(load_with::<Vec<i32>>(&file, |b| Ok([&b[..], b" "].concat())), [1]);
+        assert_eq!(load_with::<Vec<i32>>(&file, |_| Err(std::io::ErrorKind::InvalidData.into())), Vec::<i32>::new());
+        let bad = file.with_extension("bad");
+        assert_eq!((std::fs::read(&bad).unwrap(), file.exists()), (b"[1]".to_vec(), false));
+        let _ = std::fs::remove_file(bad);
+    }
+    #[test]
+    fn repeated_unreadable_snapshots_preserve_previous_recovery_files() {
+        let dir = std::env::temp_dir().join(format!("smooth-seal-backup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stash.json");
+        for data in [b"synthetic first".as_slice(), b"synthetic second".as_slice()] {
+            std::fs::write(&path, data).unwrap();
+            assert!(load_with::<Vec<i32>>(&path, |_| Err(std::io::ErrorKind::InvalidData.into())).is_empty());
+        }
+        let mut recovered: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| std::fs::read(e.unwrap().path()).unwrap()).collect();
+        recovered.sort();
+        assert_eq!(recovered, [b"synthetic first".to_vec(), b"synthetic second".to_vec()]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn a_timer_goes_on() {

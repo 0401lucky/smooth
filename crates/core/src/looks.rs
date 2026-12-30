@@ -1,6 +1,39 @@
 //! When to look at something that cannot say that it has changed, but leaves a mark somewhere when it does.
 use std::time::{Duration, Instant};
 
+/// A reader with revocable permission. Even a metadata-only look belongs inside `inspect`.
+/// Discard the result and the whole previous session when a grant changes during a read.
+#[derive(Default)]
+pub struct Granted<S> {
+    state: Option<S>,
+    denied: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Observation<T> {
+    Denied,
+    Same,
+    New(T),
+}
+
+impl<S: Default> Granted<S> {
+    pub fn observe<T>(&mut self, mut allowed: impl FnMut() -> bool, inspect: impl FnOnce(&mut S) -> Option<T>) -> Observation<T> {
+        if allowed() {
+            let result = inspect(self.state.get_or_insert_with(S::default));
+            if allowed() {
+                self.denied = false;
+                return result.map_or(Observation::Same, Observation::New);
+            }
+        }
+        self.state = None;
+        if std::mem::replace(&mut self.denied, true) {
+            Observation::Same
+        } else {
+            Observation::Denied
+        }
+    }
+}
+
 /// So many looks follow a change: the mark may be there a moment before the thing itself.
 const AFTER: u32 = 2;
 /// And after so many turns without one there is a look anyway, in case the mark is wrong.
@@ -31,10 +64,6 @@ impl<M: PartialEq> Looks<M> {
         }
         self.skipped = 0;
         true
-    }
-    /// Nothing is left to be looked at until something changes.
-    pub fn quiet(&self) -> bool {
-        self.more == 0
     }
     /// The last look was not the whole truth, or something is about to change.
     pub fn again(&mut self) {
@@ -82,6 +111,41 @@ impl<M: PartialEq> Asks<M> {
 mod tests {
     use super::*;
     #[test]
+    fn no_grant_means_no_probe_and_cached_or_in_flight_results_are_forgotten() {
+        use Observation::*;
+        let mut reader = Granted::<String>::default();
+        for (denied, expected) in [(false, Denied), (false, Same)] {
+            assert_eq!(reader.observe(|| denied, |_| -> Option<String> { panic!("even file metadata is private") }), expected);
+        }
+        let mut permits = [true, false].into_iter();
+        assert_eq!(
+            reader.observe(
+                || permits.next().unwrap(),
+                |s| {
+                    *s = "synthetic notification".into();
+                    Some(s.clone())
+                }
+            ),
+            Same
+        );
+        assert!(reader.state.is_none(), "revoked during the read: discard sample and previous state");
+        assert_eq!(
+            reader.observe(
+                || true,
+                |s| {
+                    assert!(s.is_empty());
+                    *s = "synthetic badge".into();
+                    Some(s.clone())
+                }
+            ),
+            New("synthetic badge".into())
+        );
+        assert_eq!(reader.observe(|| false, |_| -> Option<String> { panic!("revoked before probe") }), Denied);
+        assert!(reader.state.is_none());
+        assert_eq!(reader.observe(|| true, |s| Some(s.len())), New(0));
+    }
+
+    #[test]
     fn asking_is_no_reason_to_ask_again() {
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
@@ -108,9 +172,7 @@ mod tests {
     fn nothing_new_is_not_looked_at() {
         let mut l = Looks::default();
         assert!(l.due(Some(1)), "the first time there is always something to see");
-        assert!(!l.quiet());
         assert_eq!(turns(&mut l, Some(1), 40), AFTER as usize);
-        assert!(l.quiet());
         assert!(l.due(Some(2)), "a change is seen in the same turn");
     }
     #[test]
