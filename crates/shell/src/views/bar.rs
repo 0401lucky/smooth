@@ -1044,6 +1044,22 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
     }
 }
 
+/// Native taskbar attention already has a dedicated announcement. Keep progress or an
+/// actual numeric badge, but do not add the fallback alert a second time to the same button.
+fn app_detail(far: Option<String>, badge: Option<&Badge>, native: bool, alert: bool) -> String {
+    let mut detail = match (far, badge) {
+        (Some(p), _) => p,
+        (_, Some(Badge::Number(n))) => n.clone(),
+        _ if alert && !native => tr("Wants your attention").into(),
+        _ => String::new(),
+    };
+    if native {
+        let native = tr("Requests your attention");
+        detail = if detail.is_empty() { native.into() } else { format!("{native}, {detail}") };
+    }
+    detail
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, edge(st));
     // The yellow running dot / More glyph stays distinct from the red plate.
@@ -1095,15 +1111,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(key.clone());
             s.pic = s.drag.clone();
             let badge = st.badge(t);
-            s.detail = match (far, &badge) {
-                (Some(p), _) => p,
-                (_, Some(Badge::Number(n))) => n.clone(),
-                _ if alert => tr("Wants your attention").into(),
-                _ => String::new(),
-            };
+            s.detail = app_detail(far, badge.as_ref(), plate.is_some(), alert);
             if let Some(plate) = plate {
-                let detail = tr("Requests your attention");
-                s.detail = if s.detail.is_empty() { detail.into() } else { format!("{detail}, {}", s.detail) };
                 ui.out.sprites.push(plate.sprite(format!("attention:{key}"), cell(all, edge, SLOT + title - 4.0, 34.0)));
             }
             let icon = place(r, icon, edge);
@@ -1748,6 +1757,23 @@ mod tests {
     fn plain() -> smooth_platform::util::SystemLook {
         smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None }
     }
+    #[test]
+    fn native_attention_is_announced_exactly_once_alongside_independent_details() {
+        use super::*;
+        let native = tr("Requests your attention");
+        let other = tr("Wants your attention");
+        let badge = Badge::Number("7".into());
+        let dot = Badge::Number(String::new());
+        assert_eq!(app_detail(None, None, true, true), native);
+        assert_eq!(app_detail(None, Some(&dot), true, true), native);
+        assert_eq!(app_detail(Some("50%".into()), Some(&badge), true, true), format!("{native}, 50%"));
+        assert_eq!(app_detail(None, Some(&badge), true, true), format!("{native}, 7"));
+        assert_eq!(app_detail(None, None, false, true), other);
+        assert_eq!(app_detail(Some("50%".into()), Some(&badge), false, true), "50%");
+        assert_eq!(app_detail(None, Some(&badge), false, true), "7");
+        assert_eq!(app_detail(None, None, false, false), "");
+    }
+
     #[test]
     fn progress_does_not_cover_the_attention_mark_on_any_edge() {
         use super::*;
