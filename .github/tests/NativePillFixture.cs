@@ -1,6 +1,9 @@
 // Only for an ephemeral Windows hosted worker. Never registers a startup command or another app's ID.
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -57,6 +60,64 @@ namespace SmoothIndependent {
   public int Count{get{return cb.observed.Count;}}
   public string[] Received(){return cb.observed.ToArray();}
   public void Dispose(){stop.Set();if(!th.Join(5000))throw new TimeoutException("COM fixture teardown");}
+ }
+ // These leaves belong only to the current fixture. Parents are owned/verified by the
+ // dedicated hosted wrapper. Do not create parents, reuse any existing leaf, or recursively delete.
+ public sealed class OwnedRegistryLeaf : IDisposable {
+  [DllImport("advapi32.dll",CharSet=CharSet.Unicode)]
+  static extern int RegCreateKeyEx(SafeRegistryHandle parent,string leaf,uint reserved,string cls,uint options,uint access,IntPtr security,out SafeRegistryHandle key,out uint disposition);
+  readonly RegistryKey parent;
+  RegistryKey key;
+  readonly string leaf;
+  readonly Dictionary<string,string> expected=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+  bool disposed;
+  public OwnedRegistryLeaf(string branch,string leaf){
+   if(branch!=@"Software\Classes\CLSID"&&branch!=@"Software\Classes\AppUserModelId")throw new ArgumentException("Unknown fixture branch");
+   Guid parsed;
+   if(branch.EndsWith("CLSID",StringComparison.Ordinal)){
+    if(!Guid.TryParseExact(leaf,"B",out parsed))throw new ArgumentException("Fixture CLSID");
+   }else if(!leaf.StartsWith("SmoothFixture.",StringComparison.Ordinal)||!Guid.TryParseExact(leaf.Substring("SmoothFixture.".Length),"N",out parsed))throw new ArgumentException("Fixture AUMID");
+   this.leaf=leaf;
+   using(var machine=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64))
+   using(var exists=machine.OpenSubKey(branch+@"\"+leaf)){
+    if(exists!=null)throw new InvalidOperationException("BLOCKED: machine fixture leaf already exists");
+   }
+   using(var user=RegistryKey.OpenBaseKey(RegistryHive.CurrentUser,RegistryView.Registry64)){
+    parent=user.OpenSubKey(branch,true);
+   }
+   if(parent==null)throw new InvalidOperationException("BLOCKED: standard fixture parent unavailable; wrapper must own it if needed");
+   SafeRegistryHandle created=null;
+   try{
+    uint disposition;
+    int code=RegCreateKeyEx(parent.Handle,leaf,0,null,1,0x2001f,IntPtr.Zero,out created,out disposition); // REG_OPTION_VOLATILE, KEY_READ | KEY_WRITE
+    if(code!=0||disposition!=1)throw new InvalidOperationException("BLOCKED: could not atomically create a new fixture-only registry leaf (error/disposition "+code+"/"+disposition+")");
+    key=RegistryKey.FromHandle(created,RegistryView.Registry64);
+    created=null; // RegistryKey owns SafeRegistryHandle now.
+   }catch{if(created!=null)created.Dispose();parent.Dispose();throw;}
+  }
+  public void Write(string name,string value){
+   if(disposed||expected.ContainsKey(name))throw new InvalidOperationException("Duplicate/closed fixture write");
+   if(name!=""&&name!="CustomActivator"&&name!="DisplayName")throw new ArgumentException("Unexpected fixture value");
+   key.SetValue(name,value,RegistryValueKind.String);expected.Add(name,value);
+  }
+  public void Dispose(){
+   if(disposed)return;disposed=true;
+   try{
+    // Inspect only the exact atomically-created random key; any foreign additions are a hard failure.
+    if(key.SubKeyCount!=0||key.ValueCount!=expected.Count)throw new InvalidOperationException("FAIL: unexpected registry contents in the owned fixture leaf; left untouched");
+    foreach(string name in key.GetValueNames()){
+     string value;
+     if(!expected.TryGetValue(name,out value)||key.GetValueKind(name)!=RegistryValueKind.String||
+      !String.Equals(key.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string,value,StringComparison.Ordinal))
+       throw new InvalidOperationException("FAIL: unexpected or changed registry value in the owned fixture leaf; left untouched");
+    }
+    foreach(string name in expected.Keys)key.DeleteValue(name,true);
+    if(key.SubKeyCount!=0||key.ValueCount!=0)throw new InvalidOperationException("FAIL: owned fixture leaf no longer empty; left in place");
+    key.Dispose();key=null;
+    parent.DeleteSubKey(leaf,true); // Nonrecursive; fails if a child key appeared.
+    using(var remains=parent.OpenSubKey(leaf)){if(remains!=null)throw new InvalidOperationException("FAIL: owned fixture leaf still exists");}
+   }finally{if(key!=null)key.Dispose();parent.Dispose();}
+  }
  }
  public static class OwnedPill {
   [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);

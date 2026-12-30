@@ -171,18 +171,18 @@ $baseline=[SmoothIndependent.OwnedPill]::ExplorerSnapshot()
 if(!$baseline){throw 'BLOCKED: no visible baseline Explorer taskbar; cannot prove clean restoration on this desktop.'}
 try{
  foreach($idx in 0,1){
-  $id=[guid]::NewGuid();$name='SmoothFixture.'+$id.ToString('N');$senders+=@($name)
-  $class='HKCU:\Software\Classes\CLSID\'+$id.ToString('B')
-  $aumid='HKCU:\Software\Classes\AppUserModelId\'+$name
-  foreach($key in @($class,$aumid)){
-   if(Test-Path -LiteralPath $key){throw 'BLOCKED: own fixture ID is not unique'}
-   $null=New-Item -Path $key;$owned+=@($key)
-  }
-  Set-Item -LiteralPath $class -Value 'Electron Notification Activator'
-  $null=New-ItemProperty -LiteralPath $aumid -Name 'CustomActivator' -Value $id.ToString('B') -PropertyType String
+  $id=[guid]::NewGuid();$name='SmoothFixture.'+$id.ToString('N')
+  # The helper uses an atomic REG_CREATED_NEW_KEY disposition and owns only these two random leaves.
+  # Do not clear an AUMID's history until the corresponding unique leaf has actually been created.
+  $class=[SmoothIndependent.OwnedRegistryLeaf]::new('Software\Classes\CLSID',$id.ToString('B'))
+  $owned+=@($class)
+  $aumid=[SmoothIndependent.OwnedRegistryLeaf]::new('Software\Classes\AppUserModelId',$name)
+  $owned+=@($aumid);$senders+=@($name)
+  $class.Write('','Electron Notification Activator')
+  $aumid.Write('CustomActivator',$id.ToString('B'))
   $display=if($denied){'QA Sender '+$id.ToString('N').Substring(0,12)}else{"Smooth QA $idx"}
   $displayNames+=@($display)
-  $null=New-ItemProperty -LiteralPath $aumid -Name 'DisplayName' -Value $display -PropertyType String
+  $aumid.Write('DisplayName',$display)
   $recorders+=@([SmoothIndependent.Recorder]::new($id,$name))
  }
  if($denied){
@@ -278,8 +278,8 @@ try{
  if(!$process){$process=$script:ownedCandidate}
  if($process -and !$process.HasExited){try{Quit-Normal $process}catch{$teardownFailed=$true;Write-Warning 'Normal teardown did not finish; fixture failure must not be reported as a pass'};if(!$process.HasExited){$process.Kill();$null=$process.WaitForExit(3000)}}
  foreach($name in $senders){try{[Windows.UI.Notifications.ToastNotificationManager]::History.Clear($name)}catch{}}
- foreach($r in $recorders){$r.Dispose()}
- foreach($key in $owned){Remove-Item -LiteralPath $key -Recurse -Force}
+ foreach($r in $recorders){try{$r.Dispose()}catch{$teardownFailed=$true;Write-Warning 'Owned COM recorder teardown failed.'}}
+ foreach($key in $owned){try{$key.Dispose()}catch{$teardownFailed=$true;Write-Warning 'Owned registry leaf cleanup failed; unexpected contents are never removed recursively.'}}
  if([SmoothIndependent.OwnedPill]::ExplorerSnapshot() -cne $baseline -or !(Clean-OwnStartup)){$teardownFailed=$true;Write-Warning 'Native Explorer/startup registration not restored; this run is not evidence of a pass.'}
  # A normal stop also ends its own short-lived guard; do not remove an in-use image or kill another process by name.
  Wait-For {@(Get-Process -Name smooth -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $copy}).Count -eq 0} 12000 'a guard still owns the private candidate executable'

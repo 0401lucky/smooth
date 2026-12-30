@@ -75,3 +75,8 @@ def run():
 
 if __name__ == '__main__':
     run()
+    # Run supplementary privacy gates only after the original shell/desktop
+    # checks so even a real notification-fixture failure cannot mask tray or
+    # takeover results. Both suites still have to pass in the native job.
+    import hosted_notification
+    hosted_notification.run(Path(os.environ['GITHUB_WORKSPACE'])/'target/x86_64-pc-windows-msvc/release/smooth.exe')
