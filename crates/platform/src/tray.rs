@@ -3,11 +3,12 @@
 use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, text};
 use crate::Post;
+use smooth_core::config::tray_key;
 use smooth_core::tray_replay::{Discovery, Request as ReplayRequest, TrayReplay, MESSAGE_WINDOWS};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -44,6 +45,18 @@ impl Icon {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
     }
 
+    /// Runtime identity for opt-in icon animation; not a persisted preference. GUID clients
+    /// may change callback windows. Numeric clients sharing the same handle and number with a
+    /// GUID sibling remain separate. A new owner process never inherits an old animation.
+    /// An unknown registration PID (last field is zero) is not evidence of a blinking owner.
+    pub fn blink_key(&self) -> (u128, isize, u32, u32) {
+        if self.guid != 0 {
+            (self.guid, 0, 0, self.registered_pid)
+        } else {
+            (0, self.hwnd, self.uid, self.registered_pid)
+        }
+    }
+
     fn matches(&self, guid: u128, hwnd: isize, uid: u32) -> bool {
         if guid != 0 {
             self.guid == guid
@@ -59,12 +72,12 @@ fn pin_key(r: &Request, by_guid: bool) -> String {
     }
     let h = hwnd(r.hwnd);
     if let Some(path) = crate::util::process_path(crate::wins::pid(h)) {
-        return format!("app:{}:{}", crate::util::file_stem(&path).to_lowercase(), r.uid);
+        return tray_key(&format!("app:{}", crate::util::file_stem(&path).to_lowercase()), r.uid);
     }
     // A higher-integrity process may not allow a query for its executable.
     let mut name = [0u16; 256];
     let len = unsafe { GetClassNameW(h, &mut name) };
-    format!("class:{}:{}", String::from_utf16_lossy(&name[..len as usize]), r.uid)
+    tray_key(&format!("class:{}", String::from_utf16_lossy(&name[..len as usize])), r.uid)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -469,12 +482,50 @@ impl TaskMarks {
     }
 }
 
+/// Opening the tray may discover a late client. Coalesce openings on the host timer instead
+/// of queueing Windows messages; never spend the timed recovery reserved for a route change.
+/// A brief loss of the primary bar, a DPI change or further openings do not refill this budget.
+#[derive(Default)]
+struct PanelLook {
+    shell: Option<(isize, u32)>,
+    used: bool,
+    pending: bool,
+    last: Option<Instant>,
+}
+impl PanelLook {
+    fn allow(&mut self, now: Instant, shell: Option<(isize, u32)>, ours: bool, opening: bool, timed: Option<ReplayRequest>) -> bool {
+        let Some(generation) = shell else { return false };
+        if self.shell != Some(generation) {
+            self.shell = Some(generation);
+            self.used = false;
+            self.pending = false;
+        }
+        self.pending |= opening && !self.used;
+        if let Some(timed) = timed {
+            self.last = Some(now);
+            // A full ordinary sweep already fulfils an open panel's request.
+            if timed == ReplayRequest::Recovery {
+                self.pending = false;
+            }
+            return false;
+        }
+        if !ours || !self.pending || self.used || !self.last.is_some_and(|last| now.saturating_duration_since(last) >= Duration::from_secs(8)) {
+            return false;
+        }
+        self.pending = false;
+        self.used = true;
+        self.last = Some(now);
+        true
+    }
+}
+
 struct Host {
     icons: Vec<Icon>,
     marks: TaskMarks,
     post: Post<Event>,
     restart: Restart,
     replay: TrayReplay,
+    panel: PanelLook,
     missed: MissedOwners,
     discovery: Discovery,
     discovery_shell: Option<(isize, u32)>,
@@ -488,6 +539,7 @@ impl Host {
             post,
             restart: Restart::default(),
             replay: TrayReplay::default(),
+            panel: PanelLook::default(),
             missed: MissedOwners::default(),
             discovery: Discovery::default(),
             discovery_shell: None,
@@ -514,6 +566,7 @@ impl Host {
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+static LOOK_PENDING: AtomicBool = AtomicBool::new(false);
 
 fn explorer() -> Option<HWND> {
     crate::taskbar::primary_explorer_bar()
@@ -591,6 +644,24 @@ fn sh_shared() -> Option<&'static ShShared> {
 
 fn appbar_needs_remarshal(cb_data: u32, msg: &AppBarMsg) -> bool {
     cb_data as usize == size_of::<AppBarMsg>() && msg.data.size as usize == size_of::<AppBarDataV2>() && msg.shared != 0 && msg.source_pid != 0
+}
+
+/// Explorer's taskbar is set to hide itself while ours is there, but it never comes back at the edge. Told that it waits
+/// there, Windows Terminal leaves a gap for it when maximised. Bars of other programs that hide are a different matter.
+unsafe fn answer_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
+    let answer = unsafe { forward_appbar(w, c) };
+    let about_hiding = !c.lpData.is_null() && c.cbData as usize == size_of::<AppBarMsg>() && {
+        let msg = unsafe { std::ptr::read_unaligned(c.lpData as *const AppBarMsg) };
+        matches!(msg.message, ABM_GETAUTOHIDEBAR | ABM_GETAUTOHIDEBAREX)
+    };
+    if about_hiding && answer.0 != 0 && crate::taskbar::hidden() && names(answer, &crate::taskbar::explorer_bars()) {
+        return LRESULT(0);
+    }
+    answer
+}
+/// Is a window among these? Only the lower half of a handle counts, and an answer may bring no more along.
+fn names(answer: LRESULT, bars: &[HWND]) -> bool {
+    bars.iter().any(|b| id(*b) as u32 == answer.0 as u32)
 }
 
 /// `SHAppBarMessage` allocates its shared `APPBARDATA` block for whichever process owns the
@@ -791,9 +862,21 @@ impl Pass<'_> {
     }
 }
 
-fn request_icons(request: Option<ReplayRequest>, shell: Option<(isize, u32)>, ask: &[isize]) {
+/// A panel only asks callbacks that are not represented, never siblings by PID alone. Build
+/// the temporary identity set from the bounded enumeration, not all icons in the session.
+fn panel_candidates(mut windows: Vec<Owner>, icons: &[Icon]) -> Vec<Owner> {
+    windows.truncate(MAX_WINDOWS_PER_PASS);
+    let mut keys: HashSet<_> = windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+    for icon in icons {
+        keys.remove(&(icon.hwnd, icon.registered_pid));
+    }
+    windows.retain(|w| keys.remove(&(w.hwnd, w.pid)));
+    windows
+}
+
+fn request_icons(request: Option<ReplayRequest>, panel: bool, shell: Option<(isize, u32)>, ask: &[isize]) {
     let Some((_, explorer_pid)) = shell else { return };
-    if request.is_none() && ask.is_empty() {
+    if request.is_none() && !panel && ask.is_empty() {
         return;
     }
     let message = taskbar_created();
@@ -808,21 +891,24 @@ fn request_icons(request: Option<ReplayRequest>, shell: Option<(isize, u32)>, as
             post(h, message);
         }
     }
-    match request {
-        Some(ReplayRequest::Initial) => unsafe {
+    match (request, panel) {
+        (Some(ReplayRequest::Initial), _) => unsafe {
             let _ = SendNotifyMessageW(HWND_BROADCAST, message, WPARAM(0), LPARAM(0));
         },
-        Some(ReplayRequest::Recovery) => {
-            unsafe extern "system" fn visit(h: HWND, l: LPARAM) -> BOOL {
-                let pass = unsafe { &mut *(l.0 as *mut Pass<'_>) };
-                pass.visit(id(h), window_pid(id(h)), |h, m| unsafe {
-                    let _ = PostMessageW(Some(hwnd(h)), m, WPARAM(0), LPARAM(0));
-                })
-                .into()
+        (Some(ReplayRequest::Recovery), _) | (None, true) => {
+            struct Batch<'a> {
+                pass: Pass<'a>,
+                top: Vec<Owner>,
             }
-            let mut pass = Pass { remaining: MAX_WINDOWS_PER_PASS - MESSAGE_WINDOWS, message, explorer_pid, already_asked: ask };
+            unsafe extern "system" fn visit(h: HWND, l: LPARAM) -> BOOL {
+                let b = unsafe { &mut *(l.0 as *mut Batch<'_>) };
+                let (h, pid) = (id(h), window_pid(id(h)));
+                b.pass.visit(h, pid, |hwnd, _| b.top.push(Owner { hwnd, pid })).into()
+            }
+            let pass = Pass { remaining: MAX_WINDOWS_PER_PASS - MESSAGE_WINDOWS, message, explorer_pid, already_asked: ask };
+            let mut batch = Batch { pass, top: vec![] };
             unsafe {
-                let _ = EnumWindows(Some(visit), LPARAM(&mut pass as *mut Pass<'_> as isize));
+                let _ = EnumWindows(Some(visit), LPARAM(&mut batch as *mut Batch<'_> as isize));
             }
             // A broadcast cannot reach HWND_MESSAGE. Walk a separate, fixed part of the same budget.
             let mut last = None;
@@ -839,7 +925,14 @@ fn request_icons(request: Option<ReplayRequest>, shell: Option<(isize, u32)>, as
                     windows.push(Owner { hwnd: w, pid });
                 }
             }
-            let missing = HOST.with_borrow_mut(|host| host.as_mut().map(|h| message_candidates(&mut h.discovery, windows, &h.icons, explorer_pid))).unwrap_or_default();
+            let mut top = batch.top;
+            let missing = if panel {
+                top.extend(windows);
+                HOST.with_borrow(|host| host.as_ref().map(|h| panel_candidates(top, &h.icons))).unwrap_or_default()
+            } else {
+                top.extend(HOST.with_borrow_mut(|host| host.as_mut().map(|h| message_candidates(&mut h.discovery, windows, &h.icons, explorer_pid))).unwrap_or_default());
+                top
+            };
             for owner in missing {
                 if owner.current(window_pid) && client_pid(owner.pid, explorer_pid) {
                     post(owner.hwnd, message);
@@ -864,7 +957,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     }
                 }
                 if c.dwData == 0 {
-                    return forward_appbar(w, c);
+                    return answer_appbar(w, c);
                 }
                 // Reuse the same Explorer handle for forwarding and targeted owner filtering.
                 let bar = explorer();
@@ -916,6 +1009,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 let mut ask = vec![];
                 let mut replay = None;
+                let mut look = false;
+                let opening = LOOK_PENDING.swap(false, Relaxed);
+                let now = Instant::now();
                 let dead = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
@@ -925,13 +1021,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         host.discovery_shell = bar;
                     }
                     ask = host.restart.tick(bar.map_or(0, |(h, _)| h), first == Some(h), &host.icons, window_pid);
-                    replay = host.replay.observe(Instant::now(), bar, first == Some(h), was_other);
+                    replay = host.replay.observe(now, bar, first == Some(h), was_other);
+                    look = host.panel.allow(now, bar, first == Some(h), opening, replay);
                     (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
                 });
                 if let Some((p, i)) = dead {
                     p(Event::Icons(i));
                 }
-                request_icons(replay, bar, &ask);
+                request_icons(replay, look, bar, &ask);
                 LRESULT(0)
             }
             WM_CLOSE => {
@@ -994,11 +1091,18 @@ pub fn start(post: Post<Event>) {
             }
         });
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        LOOK_PENDING.store(false, Relaxed);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
         let first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
-        let replay = HOST.with_borrow_mut(|host| host.as_mut()?.replay.observe(Instant::now(), bar, first == Some(h), false));
-        request_icons(replay, bar, &[]);
+        let replay = HOST.with_borrow_mut(|host| {
+            let host = host.as_mut()?;
+            let now = Instant::now();
+            let timed = host.replay.observe(now, bar, first == Some(h), false);
+            host.panel.allow(now, bar, first == Some(h), false, timed);
+            timed
+        });
+        request_icons(replay, false, bar, &[]);
         // And for their badges. Some set them again when they hear of a new button, others wait until theirs changes.
         let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarButtonCreated")), WPARAM(0), LPARAM(0));
         let mut m = MSG::default();
@@ -1013,6 +1117,12 @@ pub fn start(post: Post<Event>) {
         WINDOW.store(0, Relaxed);
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });
+}
+/// A person opened the tray. No new timer, thread, synchronous query or unbounded message queue.
+pub fn ask_again() {
+    if WINDOW.load(Relaxed) != 0 {
+        LOOK_PENDING.store(true, Relaxed);
+    }
 }
 pub fn stop() {
     let h = WINDOW.load(Relaxed);
@@ -1220,6 +1330,19 @@ mod tests {
             assert_eq!(icons.len(), 1);
             assert_eq!((icons[0].guid, icons[0].tip.as_str()), (9, "named"));
         }
+    }
+
+    #[test]
+    fn blink_identity_never_combines_numeric_and_guid_siblings_or_a_reused_owner() {
+        let icon = |guid, hwnd, uid, registered_pid| Icon { guid, hwnd, uid, registered_pid, ..Default::default() };
+        let (a, b, number) = (icon(0xaaa, 11, 7, 100), icon(0xbbb, 11, 7, 100), icon(0, 11, 7, 100));
+        assert_eq!(HashSet::from([a.blink_key(), b.blink_key(), number.blink_key()]).len(), 3);
+        assert_eq!(a.blink_key(), icon(0xaaa, 12, 9, 100).blink_key(), "a GUID registration may change its callback and number");
+        for sibling in [icon(0, 12, 7, 100), icon(0, 11, 8, 100), icon(0, 11, 7, 101)] {
+            assert_ne!(number.blink_key(), sibling.blink_key());
+        }
+        assert_ne!(a.blink_key(), icon(0xaaa, 11, 7, 101).blink_key(), "a new process must not inherit the old pulse");
+        assert_eq!(icon(0, 11, 7, 0).blink_key().3, 0, "unknown ownership is not evidence");
     }
 
     #[test]
@@ -1623,6 +1746,57 @@ mod tests {
         assert_eq!(parse(&[]), None);
         assert_eq!(parse(&[1; 40]), None);
         assert!(parse(&wire(ADD, 1, 0, "a")[..40]).is_some_and(|r| r.tip.is_empty()));
+    }
+    #[test]
+    fn a_panel_cannot_spend_startup_or_route_loss_recovery_or_replenish_its_own_budget() {
+        let now = Instant::now();
+        let at = |s| now + Duration::from_secs(s);
+        let s = Some((20, 101));
+        let mut look = PanelLook::default();
+        let mut replay = TrayReplay::default();
+        let first = replay.observe(now, s, true, false);
+        assert_eq!(first, Some(ReplayRequest::Initial));
+        assert!(!look.allow(now, s, true, true, first));
+        assert!(!look.allow(at(2), s, true, true, None));
+        let ordinary = replay.observe(at(8), s, true, false);
+        assert_eq!(ordinary, Some(ReplayRequest::Recovery));
+        assert!(!look.allow(at(8), s, true, true, ordinary));
+        // An open shortly *after* a sweep may have missed a late client. Defer on the
+        // same timer; the person doesn't have to close and reopen the panel to try again.
+        assert!(!look.allow(at(10), s, true, true, None));
+        assert!(!look.allow(at(16), s, false, false, None));
+        assert!(look.allow(at(17), s, true, false, None));
+        for n in 18..1_000 {
+            assert!(!look.allow(at(n), None, true, true, None));
+            assert!(!look.allow(at(n), s, true, true, None));
+        }
+        // An actual route loss still gets its ordinary final sweep.
+        assert_eq!(replay.observe(at(1_000), s, true, true), Some(ReplayRequest::Recovery));
+        // Reusing the shell HWND for a new PID does get a fresh budget, but not a burst.
+        let next = Some((20, 202));
+        assert!(!look.allow(at(1_001), next, true, true, Some(ReplayRequest::Recovery)));
+        assert!(!look.allow(at(1_002), next, true, true, None));
+        assert!(look.allow(at(1_009), next, true, true, None));
+    }
+
+    #[test]
+    fn panel_uses_exact_callback_owners_even_for_hidden_blinking_and_recycled_windows() {
+        let icon = |hwnd, registered_pid, hidden| Icon { hwnd, registered_pid, hidden, ..Default::default() };
+        let owner = |hwnd, pid| Owner { hwnd, pid };
+        let known = [icon(10, 500, true), icon(12, 500, false), icon(13, 501, false)];
+        let seen = vec![owner(10, 500), owner(11, 500), owner(12, 501), owner(13, 501), owner(11, 500)];
+        assert_eq!(panel_candidates(seen, &known), [owner(11, 500), owner(12, 501)]);
+        let flood = (0..5_000).map(|n| owner(n, 500)).collect();
+        assert_eq!(panel_candidates(flood, &[]).len(), MAX_WINDOWS_PER_PASS);
+    }
+
+    #[test]
+    fn only_the_hidden_taskbar_is_no_bar_that_waits() {
+        let bars = [hwnd(0x1_04D2), hwnd(-0x7FFF_FF00)];
+        assert!(names(LRESULT(0x1_04D2), &bars));
+        assert!(names(LRESULT(0x8000_0100), &bars), "without the sign");
+        assert!(!names(LRESULT(0x1_04D3), &bars), "the bar of another program");
+        assert!(!names(LRESULT(0x1_04D2), &[]));
     }
     #[test]
     fn appbar_wire_layout_matches_windows() {

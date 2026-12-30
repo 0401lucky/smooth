@@ -1,14 +1,13 @@
 //! The numbers of apps from the Store. They do not talk to the taskbar about them: Windows keeps them in the list of its
 //! notifications.
-use crate::notify::{database, stamp, watch, Cmd, EPOCH, SECOND, TURN};
+use crate::notify::{database, stamp, Cmd, EPOCH, SECOND, TURN};
 use crate::sqlite::Db;
 use crate::Post;
-use smooth_core::looks::Looks;
+use smooth_core::looks::{Granted, Looks, Observation};
 use smooth_core::toast::badge;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
 
 /// What to write on the badge of an app, by its id in small letters. Empty for a sign that only wants to be noticed.
 pub type Numbers = HashMap<String, String>;
@@ -26,26 +25,35 @@ fn read(db: &Db, now: i64) -> Option<Numbers> {
     Some(out)
 }
 
-/// Goes on until it is told to stop. Nothing happens until something is written to that list.
-pub fn start(post: Post<Numbers>) -> Sender<Cmd> {
+/// Goes on until it is told to stop. The list is only read when something was written to it.
+pub fn start(post: Post<Numbers>, wanted: impl Fn() -> bool + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let _ = tx.send(Cmd::Look);
-    watch(tx.clone());
     crate::util::thread("badges", move || {
-        let (mut last, mut looks) = (Numbers::new(), Looks::default());
+        let mut source = Granted::<(Numbers, Looks<_>)>::default();
         loop {
-            match rx.recv_timeout(if looks.quiet() { Duration::MAX } else { TURN }) {
+            match rx.recv_timeout(TURN) {
                 Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                 _ => {}
             }
-            if !looks.due(stamp()) {
-                continue;
+            if !wanted() {
+                break;
             }
-            let now = if crate::tray::badges_wanted() { database().and_then(|p| read(&Db::open(&p)?, crate::util::now())) } else { Some(Numbers::new()) };
-            // When it cannot be read just now, what was there stays.
-            if let Some(now) = now.filter(|n| *n != last) {
+            let allowed = || wanted() && crate::tray::badges_wanted() && crate::notify::permitted();
+            match source.observe(allowed, |(last, looks)| {
+                if !looks.due(stamp()) {
+                    return None;
+                }
+                let now = read(&Db::open(&database()?)?, crate::util::now())?;
+                if now == *last {
+                    return None;
+                }
                 last.clone_from(&now);
-                post(now);
+                Some(now)
+            }) {
+                Observation::Denied => post(Numbers::new()),
+                Observation::New(now) => post(now),
+                Observation::Same => {}
             }
         }
     });

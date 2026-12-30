@@ -8,14 +8,14 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> **State: based on upstream 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it beside the Windows taskbar without taking over its shortcuts.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
 
 ## 简体中文
 
-Smooth 0.6 内置简体中文和繁體中文，不需要另外安装语言包。在 **Settings → General → Language**（设置 → 常规 → 语言）选择 **简体中文**，
+Smooth 内置简体中文和繁體中文，不需要另外安装语言包。在 **Settings → General → Language**（设置 → 常规 → 语言）选择 **简体中文**，
 也可以保留 **Automatic**，让 Smooth 跟随 Windows 的简体中文显示语言。应用名、无线网络名、设备名以及通知、剪贴板、日历等外部内容保持原样。
 
 Claude 桌面客户端的本地额度来源与 WSL 中的 T3 Code 额度来源分别默认关闭，旧版升级后不会自动开启；需要时可在 **设置 → AI 额度** 分别开启。
@@ -24,13 +24,13 @@ Claude 桌面客户端的本地额度来源与 WSL 中的 T3 Code 额度来源�
 要试用尚未发布的改动，可以登录 GitHub，从[本 fork 的 CI](https://github.com/0401lucky/smooth/actions/workflows/ci.yml) 中选中所需分支上成功的构建，
 在 **Artifacts** 下载并解压 `smooth-x64`。这是有保留期限的预览构建，不是正式版。
 
-0.6.5 新增开始菜单文件夹、剪贴板图片文字识别和悬浮栏阴影强度调整。详见[本分支更新日志](CHANGELOG.md#065)。
+本分支保留窗口黄点和红色高亮、Chrome 启动入口与托盘找回；也可把悬浮栏放在屏幕两侧。详见[本分支更新日志](CHANGELOG.md)。
 
 正式支持的系统是 **Windows 11 x64**。Windows 10 22H2 x64 的兼容性仍在验证中：0.6.0 已在一台 22H2 设备上启动并安装，但个别应用图标显示异常。
 想试用时，先退出已运行的 Smooth，再在 EXE 所在目录运行 `.\smooth.exe --try`。这会保留 Windows 任务栏和系统快捷键；用 `.\smooth.exe --quit` 退出，无需安装。
 对于打包应用，Smooth 会优先使用该应用自带、适合当前浅色或深色主题的无底板任务栏素材；高对比度模式或找不到合适素材时沿用 Windows 图标，不随壁纸色彩重染图标。
 
-如果后台窗口请求 Windows 闪动任务栏，悬浮栏会高亮对应应用。仅托盘图标变动不会触发这项提醒；Smooth 不读取聊天消息。
+如果后台窗口请求 Windows 闪动任务栏，悬浮栏会高亮对应应用。原来的黄点和红色高亮不依赖托盘图标。也可在设置中主动开启托盘闪烁提示：它只表示应用请求注意，不是未读计数，不读取聊天记录。
 
 这个版本只从 `0401lucky/smooth` 检查更新；
 已经使用本 fork 的正式版时，可在 **设置 → 关于** 检查更新；CI 预览包不会在这里出现。上游原版需要先手动换成本 fork 的程序。维护者可[在云端构建和发布](CONTRIBUTING.md#making-a-release)。
@@ -43,9 +43,10 @@ Chrome 已在运行时，右键悬浮栏里的浏览器图标，选择 **Google 
 **The bar** has one island per thing: apps, date and weather, memory, processor, graphics card, disks, network, AI plan
 limits, GitHub activity, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
 ends, or put them all on one strip of glass from side to side. Icons grow under the pointer, windows show live previews
-that can be dragged to where the window should go, a window asking for attention keeps its yellow dot and lights up its app button in red. It appears on every screen, at
-the bottom or at the top. It can hide by itself, always or only while a window reaches it: touch the edge of the screen
-and it comes out from under the pointer, spreading to both sides.
+that can be dragged to where the window should go, a window asking for attention keeps its yellow dot and lights its app button in red. It appears on every screen, at
+the bottom, at the top or upright at one of the sides. It can hide by itself, always or only while a window reaches it:
+touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
+when a program wants you.
 
 To launch a running app from Start without opening Start, right-click its icon on the bar and choose its name.
 For example, **Google Chrome** launches the matching Start entry; Chrome decides whether to show its profile picker.
@@ -65,7 +66,8 @@ notification, a volume change, a microphone or camera in use, a login code to co
 - player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event. The pill can remind you a few
-  minutes before one, and when it is a video call, a click joins it.
+  minutes before one, and when it is a video call, a click joins it. The days of a second calendar can stand below those of the
+  month: the Persian, Islamic or Hebrew one, or the lunar one of China, Vietnam or Korea. The first three can also count the months.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
@@ -101,7 +103,8 @@ under *Notifications*.
 **Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, sound output, a volume for every app, brightness
 (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
 The tiles can be chosen and put in order under *Settings → Quick settings*, where more of them wait: dark mode, airplane mode,
-hotspot, VPN, battery saver and muting the microphones.
+hotspot, VPN, battery saver, muting the microphones, and what a second screen shows, as with <kbd>Win</kbd>+<kbd>P</kbd>.
+While a USB stick, a card or an external disk is plugged in, it has a line there to open or eject it.
 
 **The language of the keyboard** stands next to them as soon as you have more than one: a click opens the list, the wheel
 goes to the next. The clock can have seconds and other dates, the batteries of your Bluetooth devices can be small rings, and what
@@ -115,9 +118,11 @@ While Windows saves energy, Smooth does too: calmer, with glass made from the wa
 If you use a contrast theme in Windows, Smooth takes on its colours, with plain backgrounds instead of glass and outlines around cards,
 buttons and fields.
 
-**Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
-简体中文, 繁體中文 and 한국어. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word
-or another language is [a small change](CONTRIBUTING.md#languages).
+**Languages:** English, Bahasa Indonesia, Català, Čeština, Dansk, Deutsch, Eesti, Español, Français, Hrvatski, Italiano, Latviešu, Lietuvių,
+Magyar, Nederlands, Norsk bokmål, Polski, Português, Română, Slovenčina, Slovenščina, Srpski, Suomi, Svenska, Tiếng Việt, Türkçe, Ελληνικά,
+Български, Қазақша, Русский, Українська, العربية, فارسی, हिन्दी, বাংলা, ไทย, 日本語, 简体中文, 繁體中文 and 한국어. Arabic and Persian turn the layout around,
+from right to left. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word or another
+language is [a small change](CONTRIBUTING.md#languages).
 
 | Keys | |
 |---|---|
@@ -163,12 +168,16 @@ there, and so are overlays that let clicks through. Switch one on to see its win
 To keep a notification-area icon on the bar, open quick settings and drag it there, or choose *Pin icons* beside *In the background*.
 You can also use *Settings → Islands → Tray icons*, where icons you never need can be hidden. Pinned icons appear together while their
 apps are running. Drag them to change their order or to take one off the bar, and the rim of the group to move it. When space runs out,
-select the count to see the rest in quick settings. Switch on *An arrow for the other tray icons* there to open all that are not pinned
+select the count to see the rest in quick settings. If a click on an app that only runs in the notification area starts a second one, choose
+*Open by its tray icon* in its menu on the bar. Switch on *An arrow for the other tray icons* there to open all that are not pinned
 in a small panel at the bar instead.
 
 If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,
 switch on *Hide the banners of Windows*. To keep the banners, set *Show new ones* to *Off*. If you turn off the banners of an app in Windows itself,
 leave its notifications in the notification center on: Smooth reads them there.
+
+A right click on a message, in the pill or in the home panel, keeps its app quiet from then on. If it only said that a window or an icon flashes, that
+alone can be ignored. *Settings → Notifications* lists both.
 
 ## Your taskbar always comes back
 
@@ -227,11 +236,11 @@ Upstream measured its own release build on a Ryzen 7 9800X3D, Radeon RX 7900 XTX
 
 | | |
 |---|---|
-| Program file | 3.2 MB, nothing beside it |
+| Program file | 4 MB, nothing beside it |
 | From starting it to seeing the bar | 120–150 ms |
-| Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
-| Private memory, three screens | 37 MB |
-| Processor while nothing is touched | 0.4–0.9 % of one core (of sixteen), with the memory, processor and disk islands on |
+| Private memory, one 1080p screen | 20 MB; 44 MB after Start has shown its apps |
+| Private memory, three screens | 26 MB |
+| Processor while nothing is touched | 0.2–0.4 % of one core (of sixteen), with the memory, processor and disk islands on |
 | The guard process | under 1 MB |
 
 The interface sleeps between events, and the compositor moves things at the refresh rate of each screen without it. Processor
@@ -246,19 +255,33 @@ else talks to the network only once you switch it on:
 | | |
 |---|---|
 | New versions | a request to [this fork on GitHub](https://github.com/0401lucky/smooth/releases) |
-| Weather, and air quality if enabled | the town you search for and then its coordinates, to [Open-Meteo](https://open-meteo.com) |
+| Weather, and the air if you ask for it | what you type to find your town, then its coordinates (or those of where you are, to about a kilometre, if you choose that), to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
-pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
+pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. In the default storage location, new images and the history index are protected for your Windows account. A picture you export or drag out is an ordinary file. A custom SMOOTH_HOME is portable and not encrypted by this feature. It can be switched off, and
 leaves out what password managers mark as private. By default it also skips text that looks like an access key.
 AI quota data can come from local files and an optional Claude Code status line. Claude Desktop, T3 Code inside WSL and Orca have separate opt-ins.
 Smooth only runs Claude Code or Codex to ask for a fresh reading if you turn on the corresponding option. The CLI uses its own sign-in.
 The pictures of people in notifications come from the list Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
+
+A program in the place of the taskbar sees more than most. None of this leaves your computer:
+
+- **Keys.** To answer <kbd>Win</kbd>, <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Win</kbd>+<kbd>V</kbd> and the volume keys before Windows does, every key passes through
+  [a hook](crates/platform/src/keys.rs), which some virus scanners warn about. It knows which keys are down, picks out its shortcuts and lets the rest through;
+  only while the window switcher is open it takes what you type there. It is gone once the Windows key, Alt+Tab, the volume keys, Win+V and *Small changes*
+  are switched off. The colour picker has one of its own while you choose.
+- **Sound.** While the wave of the music is on the screen, Smooth measures what the speakers play. Nothing is kept but the height of five bars. It never
+  records a microphone or a camera, and only asks Windows which programs do.
+- **Screen.** Windows draws the previews of windows itself, without giving Smooth the pictures. Only the colour picker looks at the screen, at the one point
+  under the pointer.
+- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
+  what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
+  file beside it, and the shortcut to a recent file that you take off the list.
 
 ## Several accounts of Claude Code
 

@@ -5,7 +5,7 @@
 //! credentials, network requests, real notifications or user directories are used.
 
 use smooth_core::{
-    config::{Config, Island},
+    config::{Config, Island, Week},
     date::Date,
     store::{self, KeptTimer, OwnEvent, ScreenTime, Todo},
 };
@@ -224,8 +224,10 @@ fn old_config_keeps_appearance_pin_order_and_privacy_choices() {
     // Missing new keys default without rewriting the user's file at load.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), CONFIG);
     assert!(!config.ai.claude);
+    assert_eq!(config.general.week, Week::Sunday);
     config.save(&path).unwrap();
     let mut newer = table(&path);
+    assert_eq!(newer["general"]["week"].as_str(), Some("sunday"), "the selected weekday must migrate, not default");
     assert_eq!(newer["ai"].as_table_mut().unwrap().remove("claude"), Some(toml::Value::Boolean(false)));
     assert_eq!(newer["ai"]["wsl"], toml::Value::Boolean(false));
     // Check EVERY v0.5 key. New sections/keys are allowed, but dropping an old field,
@@ -238,12 +240,71 @@ fn old_config_keeps_appearance_pin_order_and_privacy_choices() {
             } else {
                 value.clone()
             };
-            assert_eq!(newer[&section][key], expected, "{section}.{key}");
+            let actual = newer.get(&section).and_then(|s| s.get(key)).unwrap_or_else(|| panic!("missing old field {section}.{key}"));
+            assert_eq!(*actual, expected, "{section}.{key}");
         }
     }
     assert_eq!(Config::load(&path), config);
     assert!(!path.with_extension("broken.toml").exists());
     assert!(!path.with_extension("tmp").exists());
+}
+
+// The relevant frozen v0.6.5 General schema (708f4fef): #[serde(default)],
+// pub week_starts_monday: bool, default true. Unknown TOML fields are ignored
+// by that version's General deserializer. Use precisely that consumer here.
+#[derive(serde::Deserialize)]
+#[serde(default)]
+struct OldWeek {
+    week_starts_monday: bool,
+}
+impl Default for OldWeek {
+    fn default() -> Self {
+        Self { week_starts_monday: true }
+    }
+}
+fn back_to_old(path: &Path) -> bool {
+    let general: OldWeek = table(path).remove("general").unwrap().try_into().unwrap();
+    general.week_starts_monday
+}
+
+#[test]
+fn legacy_weekday_round_trips_in_both_directions_and_rolls_back() {
+    let root = Fixture::new();
+    for (old, modern, name) in [(true, Week::Monday, "monday"), (false, Week::Sunday, "sunday")] {
+        let input = CONFIG.replace("week_starts_monday = false", &format!("week_starts_monday = {old}"));
+        let path = root.write("config.toml", &input);
+        assert_eq!(back_to_old(&path), old);
+        let new = Config::load(&path);
+        assert_eq!(new.general.week, modern);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), input, "loading alone does not rewrite an old file");
+        new.save(&path).unwrap();
+        assert_eq!(table(&path)["general"]["week"].as_str(), Some(name));
+        assert_eq!(back_to_old(&path), old, "the fallback executable reads the same explicit choice");
+        assert_eq!(Config::load(&path), new, "modern reopen");
+        // A legacy program saves its own schema again after rollback.
+        let mut rollback = table(&path);
+        rollback["general"].as_table_mut().unwrap().remove("week");
+        std::fs::write(&path, toml::to_string_pretty(&rollback).unwrap()).unwrap();
+        assert_eq!(Config::load(&path).general.week, modern, "upgrading again preserves the old choice");
+        // Import and the file watcher receive older exports, too.
+        let legacy_fragment = format!("[general]\nweek_starts_monday = {old}");
+        assert_eq!(Config::default().changed(&legacy_fragment).unwrap().general.week, modern);
+        assert_eq!(Config::given(&legacy_fragment).unwrap().general.week, modern);
+        let conflicting = format!("[general]\nweek_starts_monday = {}\nweek = \"{name}\"", !old);
+        assert_eq!(Config::parse(&conflicting).general.week, modern);
+        assert_eq!(Config::default().changed(&conflicting).unwrap().general.week, modern);
+    }
+    assert!(Config::default().changed("[general]\nweek_starts_monday = \"not a boolean\"").is_none());
+    for (modern, name) in [(Week::Auto, "auto"), (Week::Saturday, "saturday")] {
+        let path = root.write("config.toml", "[general]\nweek_starts_monday = false");
+        let mut new = Config::load(&path);
+        new.general.week = modern;
+        new.save(&path).unwrap();
+        let saved = table(&path);
+        assert_eq!(saved["general"]["week"].as_str(), Some(name));
+        assert!(saved["general"].get("week_starts_monday").is_none(), "the legacy schema cannot represent this choice");
+        assert_eq!(Config::load(&path).general.week, modern);
+    }
 }
 
 #[test]

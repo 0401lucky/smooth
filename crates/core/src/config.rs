@@ -18,7 +18,10 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// Where on the screen the bar is. At the left and the right it stands upright.
+    Edge { Bottom, Top, Left, Right }
+);
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -86,7 +89,7 @@ choice!(
 );
 choice!(
     /// Where an AI account is shown.
-    Seat { Bar, Panel, Hidden }
+    Showing { Bar, Panel, Hidden }
 );
 choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
@@ -146,6 +149,18 @@ choice!(
 );
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(
+    /// The day a week begins with. `Auto`: the one Windows has for the region.
+    Week { Auto, Monday, Saturday, Sunday }
+);
+choice!(
+    /// The calendars a day can be shown in. `Off` is only for the second one.
+    Calendar { Off, Gregorian, Persian, Islamic, Hebrew, Chinese, Vietnamese, Korean }
+);
+impl Calendar {
+    /// Those whose months can be the ones on show.
+    pub const MAIN: [Self; 4] = [Self::Gregorian, Self::Persian, Self::Islamic, Self::Hebrew];
+}
 choice!(Units { Celsius, Fahrenheit });
 choice!(
     /// How Start shows all apps: as tiles, or as a list under letters.
@@ -278,6 +293,7 @@ pub enum Tile {
     BatterySaver,
     Microphones,
     Cast,
+    Project,
     Accessibility,
 }
 
@@ -300,6 +316,7 @@ impl Tile {
         Tile::BatterySaver,
         Tile::Microphones,
         Tile::Cast,
+        Tile::Project,
         Tile::Accessibility,
     ];
     /// The wide ones come first, and also say how things stand.
@@ -419,7 +436,11 @@ pub struct General {
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
     pub clock: Clock,
-    pub week_starts_monday: bool,
+    pub week: Week,
+    /// What months, days and years are counted by.
+    pub calendar: Calendar,
+    /// Another one, whose days stand below those of the month.
+    pub second_calendar: Calendar,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
@@ -483,6 +504,8 @@ pub struct Bar {
     pub edge_glow: bool,
     /// A thin line stays at the edge while the bar is hidden.
     pub line: bool,
+    /// It comes out while a program wants the user.
+    pub on_alert: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// How far the bar is from the edge of the screen, in units of the interface.
@@ -526,6 +549,8 @@ pub struct Bar {
     pub desktops: Desks,
     pub scrolling: Scrolling,
     pub gpu: GpuShows,
+    /// The name of the graphics card to measure. Empty is the busiest one.
+    pub card: String,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -537,10 +562,13 @@ pub struct Bar {
     /// Start follows the bar until its first edit.
     pub start_button: StartButton,
     pub start_pins: Option<crate::start::StartPins>,
-    /// Persistent notification icon identities, in the order they were pinned.
+    /// Persistent notification icon identities, in the order they were pinned: `guid:…`, or what `tray_key` says.
     pub tray_pins: Vec<String>,
     /// The others the way somebody has put them. New ones come last.
     pub tray_order: Vec<String>,
+    /// Apps that are brought back by their icon in the notification area while they have no window. Starting them again would
+    /// give a second one.
+    pub by_tray: Vec<String>,
     /// Those that nobody wants to see.
     pub tray_hidden: Vec<String>,
     /// An arrow next to the pinned ones opens the others, instead of the quick settings.
@@ -714,6 +742,30 @@ impl Bar {
             self.tray_hidden.push(key.to_owned());
         }
     }
+    /// Resolve preferences for a concrete tray icon. Exact identity wins. A large UID may be
+    /// ephemeral, so accept a previous generation (or legacy ':any') only if both the current
+    /// icon cohort and the remembered identities are unambiguous. Do not rewrite saved keys
+    /// during repair: two icons of the same owner may have different preferences.
+    pub fn tray_preference_key<'a>(&'a self, exact: &'a str, cohort: impl IntoIterator<Item = &'a str>) -> &'a str {
+        let remembered = || self.tray_pins.iter().chain(&self.tray_hidden).chain(&self.tray_order).map(String::as_str);
+        if remembered().any(|k| k == exact) {
+            return exact;
+        }
+        let Some(owner) = dynamic_tray_owner(exact) else { return exact };
+        // Count the whole cohort, including currently unavailable icons. Two live siblings
+        // can never borrow each other's preferences, even if one was registered first.
+        let mut matching = cohort.into_iter().filter(|&k| dynamic_tray_owner(k) == Some(owner));
+        if matching.next() != Some(exact) || matching.next().is_some() {
+            return exact;
+        }
+        let mut possible = remembered().filter(|&k| dynamic_tray_owner(k) == Some(owner));
+        let Some(candidate) = possible.next() else { return exact };
+        if possible.any(|k| k != candidate) {
+            exact
+        } else {
+            candidate
+        }
+    }
     /// What letting go of a dragged tray icon does to the pins. The order in the panels is up to `tray_order`.
     pub fn drop_tray(&mut self, key: &str, to: &TrayDrop) {
         match to {
@@ -746,10 +798,67 @@ impl Bar {
         self.screens.retain(|_, s| *s != OnScreen::default());
         let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
         self.profiles.retain(|id, profile| (pins.iter().flatten().chain(hidden).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id))) && profile.repair(id));
+        for keys in [&mut self.tray_pins, &mut self.tray_order, &mut self.tray_hidden] {
+            let mut seen = std::collections::HashSet::new();
+            keys.retain(|k| seen.insert(k.clone()));
+        }
+        self.tray_hidden.retain(|k| !self.tray_pins.contains(k));
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
         self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
         self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+    }
+}
+
+/// How a tray icon without a GUID is remembered: its owner and the exact numeric UID.
+/// A large UID may change on restart; the preference lookup handles that without conflating
+/// simultaneously present icons.
+pub fn tray_key(owner: &str, number: u32) -> String {
+    format!("{owner}:{number}")
+}
+fn dynamic_tray_owner(key: &str) -> Option<&str> {
+    let (owner, uid) = key.rsplit_once(':')?;
+    (!key.starts_with("guid:") && (uid == "any" || uid.parse::<u32>().is_ok_and(|n| n > 0xFFFF))).then_some(owner)
+}
+
+/// Once we have seen siblings with different large UIDs, a surviving sibling is not proof
+/// of an identity change. Keep the observed ambiguity for this run, without retaining any
+/// unbounded per-icon history or writing window identifiers to another file.
+#[derive(Default)]
+pub struct TrayFamilies {
+    uncertain: std::collections::HashSet<String>,
+    saturated: bool,
+}
+impl TrayFamilies {
+    const MAX: usize = 256;
+    pub fn observe<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>) {
+        if self.saturated {
+            return;
+        }
+        let mut current = std::collections::HashMap::new();
+        for key in keys {
+            let Some(owner) = dynamic_tray_owner(key) else { continue };
+            if self.uncertain.contains(owner) {
+                continue;
+            }
+            if let Some(first) = current.get(owner) {
+                if *first != key {
+                    self.uncertain.insert(owner.to_owned());
+                }
+            } else {
+                current.insert(owner, key);
+            }
+            if self.uncertain.len() >= Self::MAX || current.len() > Self::MAX {
+                // Failing closed also bounds the per-snapshot work map. Precision is preserved
+                // for exact keys; only the speculative previous-generation lookup is disabled.
+                self.saturated = true;
+                self.uncertain.clear();
+                return;
+            }
+        }
+    }
+    pub fn uncertain(&self, exact: &str) -> bool {
+        dynamic_tray_owner(exact).is_some_and(|owner| self.saturated || self.uncertain.contains(owner))
     }
 }
 
@@ -778,6 +887,11 @@ impl Bar {
     pub const GROWTH_MAX: f32 = 1.8;
     pub const RECENT_MAX: u8 = 5;
 
+    /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: most
+    /// are so high that hardly an island would keep its place.
+    pub fn floats(&self) -> bool {
+        self.floating_panels || self.edge.upright()
+    }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
         self.growth.min(47.0 / self.icon_size)
@@ -860,6 +974,8 @@ pub struct QuickCfg {
     pub all_screens: bool,
     /// Play the sound of Windows when the volume slider is let go.
     pub chime: bool,
+    /// What can be pulled out, while there is something.
+    pub drives: bool,
 }
 
 impl QuickCfg {
@@ -967,6 +1083,8 @@ pub struct Alerts {
     /// So do files that were downloaded.
     pub downloads: bool,
     pub muted: Vec<String>,
+    /// Apps whose flashing means nothing. Their notifications still count.
+    pub no_flash: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1020,7 +1138,7 @@ pub struct Ai {
     pub grouped: bool,
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
-    pub accounts: BTreeMap<String, Seat>,
+    pub accounts: BTreeMap<String, Showing>,
 }
 
 impl General {
@@ -1044,7 +1162,9 @@ impl Default for General {
             clips_key: true,
             search_key: true,
             clock: Clock::Auto,
-            week_starts_monday: true,
+            week: Week::Auto,
+            calendar: Calendar::Gregorian,
+            second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
         }
@@ -1086,6 +1206,7 @@ impl Default for Bar {
             hide: Hide::Never,
             edge_glow: true,
             line: false,
+            on_alert: false,
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,
@@ -1114,6 +1235,7 @@ impl Default for Bar {
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
             gpu: GpuShows::Load,
+            card: String::new(),
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],
@@ -1123,6 +1245,7 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             tray_order: vec![],
+            by_tray: vec![],
             tray_hidden: vec![],
             tray_arrow: false,
         }
@@ -1131,7 +1254,13 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false, chime: false }
+        Self {
+            tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility],
+            percent: false,
+            all_screens: false,
+            chime: false,
+            drives: true,
+        }
     }
 }
 impl Default for Status {
@@ -1228,6 +1357,7 @@ impl Default for Alerts {
             shots: true,
             downloads: false,
             muted: vec![],
+            no_flash: vec![],
         }
     }
 }
@@ -1337,6 +1467,10 @@ impl Config {
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
         }
+        // Up to 0.6 a week began on Monday or on Sunday, whatever Windows said.
+        if let Some(monday) = t.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday")?.as_bool()) {
+            c.general.week = if monday { Week::Monday } else { Week::Sunday };
+        }
         c.repair();
         c
     }
@@ -1357,6 +1491,9 @@ impl Config {
         let language = crate::i18n::find(&self.general.language).map_or(crate::i18n::AUTO, |l| l.code);
         if self.general.language != language {
             self.general.language = language.into();
+        }
+        if !Calendar::MAIN.contains(&self.general.calendar) {
+            self.general.calendar = Calendar::Gregorian;
         }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
@@ -1392,11 +1529,19 @@ impl Config {
         }
         // Unlike cold-start salvage, don't default a malformed field while a good live value exists.
         let mut next: Self = table.try_into().ok()?;
+        // Old exports and edits also use this alias. A modern explicit choice wins over a
+        // compatibility mirror, even when the two disagree. A malformed legacy-only edit
+        // must not replace the live value.
+        let old_week = edit.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday"));
+        if let Some(old) = old_week {
+            next.general.week = if old.as_bool()? { Week::Monday } else { Week::Sunday };
+        }
         let recognized = toml::Table::try_from(&next).ok()?;
-        let known_field = edit.iter().any(|(name, value)| {
-            let keys = value.as_table().into_iter().flat_map(|v| v.keys());
-            keys.into_iter().any(|k| recognized.get(name).and_then(|s| s.get(k)).is_some())
-        });
+        let known_field = old_week.is_some()
+            || edit.iter().any(|(name, value)| {
+                let keys = value.as_table().into_iter().flat_map(|v| v.keys());
+                keys.into_iter().any(|k| recognized.get(name).and_then(|s| s.get(k)).is_some())
+            });
         if !known_field {
             return None;
         }
@@ -1463,7 +1608,24 @@ impl Config {
     }
     /// What the settings file says.
     pub fn text(&self) -> std::io::Result<String> {
-        toml::to_string_pretty(self).map_err(std::io::Error::other)
+        let monday = match self.general.week {
+            Week::Monday => true,
+            Week::Sunday => false,
+            // Older versions cannot express automatic or Saturday. Do not invent a preference.
+            Week::Auto | Week::Saturday => return toml::to_string_pretty(self).map_err(std::io::Error::other),
+        };
+        // A successful write must remain readable by the earlier executable if an update
+        // rolls back. Keep the legacy boolean on disk only when the value is equivalent.
+        // The modern enum remains authoritative in memory, on import and on cold start.
+        let mut text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        // Insert the mirror into the known, generated first table. Re-serializing a generic
+        // TOML map would widen f32 values and change unrelated settings (e.g. tint 0.8).
+        let header = "[general]\n";
+        if !text.starts_with(header) {
+            return Err(std::io::Error::other("missing general settings"));
+        }
+        text.insert_str(header.len(), if monday { "week_starts_monday = true\n" } else { "week_starts_monday = false\n" });
+        Ok(text)
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         crate::store::write_atomic(path, self.text()?.as_bytes())
@@ -1603,6 +1765,18 @@ mod tests {
     }
 
     #[test]
+    fn a_week_begins_as_before() {
+        let week = |t: &str| Config::parse(t).general.week;
+        assert_eq!([week(""), week("[general]\nweek_starts_monday = true"), week("[general]\nweek_starts_monday = false")], [Week::Auto, Week::Monday, Week::Sunday]);
+        assert_eq!(week("[general]\nweek_starts_monday = true\nweek = \"saturday\""), Week::Saturday, "what was chosen since counts");
+    }
+    #[test]
+    fn not_every_calendar_can_be_the_main_one() {
+        let of = |main: &str| Config::parse(&format!("[general]\ncalendar = \"{main}\"\nsecond_calendar = \"chinese\"")).general;
+        let read = ["persian", "chinese", "off", "maya"].map(|c| (of(c).calendar, of(c).second_calendar));
+        assert_eq!(read, [Calendar::Persian, Calendar::Gregorian, Calendar::Gregorian, Calendar::Gregorian].map(|c| (c, Calendar::Chinese)));
+    }
+    #[test]
     fn a_file_of_another_program_holds_no_settings() {
         for t in ["", "[package]\nname = \"smooth\"", "bar = 3", "[bar"] {
             assert_eq!(Config::given(t), None, "{t:?}");
@@ -1664,6 +1838,89 @@ mod tests {
         assert!(b.tray_pins == ["b"] && b.tray_hidden == ["a"]);
         b.toggle_tray_pin("a");
         assert!(b.tray_pins == ["b", "a"] && b.tray_hidden.is_empty(), "whoever pins it wants to see it");
+    }
+    #[test]
+    fn a_tray_icon_is_known_again_after_a_restart() {
+        assert_eq!(tray_key("app:chat", 1), "app:chat:1");
+        assert_eq!(tray_key("app:chat", 0xFFFF), "app:chat:65535");
+        let a = tray_key("app:synth", 0x000A_04D2);
+        let b = tray_key("app:synth", 0x0021_0B3C);
+        assert_ne!(a, b, "large UIDs can belong to simultaneously present icons");
+        let mut bar = Bar::default();
+        assert_eq!(bar.tray_preference_key(&a, [a.as_str()]), a);
+        bar.toggle_tray_pin(&a);
+        assert_eq!(bar.tray_preference_key(&b, [b.as_str()]), a, "a single icon may have a new UID");
+        assert_eq!(bar.tray_preference_key(&b, [a.as_str(), b.as_str()]), b, "never share preferences between siblings");
+        let (a, b) = (a.as_str(), b.as_str());
+        bar.toggle_tray_hidden(b);
+        assert_eq!(bar.tray_preference_key(a, [a, b]), a);
+        assert_eq!(bar.tray_preference_key(b, [a, b]), b);
+        assert_eq!(bar.tray_pins, [a]);
+        assert_eq!(bar.tray_hidden, [b]);
+        let c = "app:synth:999999";
+        assert_eq!(bar.tray_preference_key(c, [c]), c, "two remembered UIDs are ambiguous after restart");
+    }
+    #[test]
+    fn a_surviving_sibling_does_not_borrow_a_missing_icons_preference() {
+        let (a, b) = ("app:chat:70000", "app:chat:80000");
+        let mut families = TrayFamilies::default();
+        let mut bar = Bar::default();
+        bar.toggle_tray_hidden(a);
+        families.observe([a]);
+        assert!(!families.uncertain(a));
+        families.observe([a, b]); // they are siblings, not generations of the same icon
+        families.observe([b]);
+        assert!(families.uncertain(b));
+        let resolved = if families.uncertain(b) { b } else { bar.tray_preference_key(b, [b]) };
+        assert_eq!(resolved, b);
+        assert!(!bar.tray_hidden.contains(&resolved.to_owned()));
+        assert!(families.uncertain(a));
+        // Sequential generations, without any simultaneous siblings, remain eligible.
+        let mut clean = TrayFamilies::default();
+        clean.observe([a]);
+        clean.observe([b]);
+        assert!(!clean.uncertain(b));
+        assert_eq!(bar.tray_preference_key(b, [b]), a);
+        assert!(!families.uncertain("app:chat:1"));
+    }
+    #[test]
+    fn tray_family_history_has_a_conservative_bound() {
+        let mut families = TrayFamilies::default();
+        for n in 0..TrayFamilies::MAX {
+            let a = format!("app:synthetic-{n}:70000");
+            let b = format!("app:synthetic-{n}:80000");
+            families.observe([a.as_str(), b.as_str()]);
+        }
+        assert!(families.saturated);
+        assert!(families.uncertain("app:never-seen:90000"));
+        assert!(!families.uncertain("app:never-seen:5"));
+        assert!(families.uncertain.is_empty());
+    }
+    #[test]
+    fn independently_saved_tray_keys_stay_independent() {
+        let c = Config::parse(
+            r#"[bar]
+            tray_pins = ["app:synth:656594", "app:chat:1", "guid:00000000000000000000000000656594", "app:synth:2165564", "app:synth:656594"]
+            tray_order = ["app:chat:2", "class:Some:Window:7340038"]
+            tray_hidden = ["app:synth:99999", "app:chat:2", "app:old:88888", "app:synth:656594"]"#,
+        );
+        assert_eq!(c.bar.tray_pins, ["app:synth:656594", "app:chat:1", "guid:00000000000000000000000000656594", "app:synth:2165564"]);
+        assert_eq!(c.bar.tray_order, ["app:chat:2", "class:Some:Window:7340038"]);
+        assert_eq!(c.bar.tray_hidden, ["app:synth:99999", "app:chat:2", "app:old:88888"]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let bar = Config::parse(
+            r#"[bar]
+            tray_hidden = ["app:legacy:any"]
+            tray_order = ["app:legacy:any"]"#,
+        )
+        .bar;
+        let a = "app:legacy:70000";
+        let b = "app:legacy:80000";
+        assert_eq!(bar.tray_preference_key(a, [a]), "app:legacy:any");
+        assert_eq!(bar.tray_preference_key(a, [a, b]), a);
+        assert_eq!(bar.tray_preference_key(b, [b, a]), b);
+        assert_eq!(bar.tray_preference_key("app:legacy:10", ["app:legacy:10"]), "app:legacy:10");
+        assert_eq!(bar.tray_preference_key("guid:70000", ["guid:70000"]), "guid:70000");
     }
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
@@ -1842,7 +2099,7 @@ mod tests {
         assert_eq!(c.bar.order, [Island::Tray, Island::Status, Island::Apps, Island::Pill]);
         assert_eq!(c.bar.pins, Some(vec!["a".into(), "b".into()]));
         let c = Config::parse("[ai.accounts]\nclaude = \"hidden\"\ncodex = \"somewhere\"\n");
-        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Seat::Hidden)]));
+        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Showing::Hidden)]));
         // Nothing in it makes sense, or it is only whole with all its parts.
         assert_eq!(Config::parse("[bar]\norder = [\"x\", 1]\n").bar.order, Bar::default().order);
         assert_eq!(Config::parse("[weather.town]\nname = \"Rome\"\nregion = \"\"\nlat = \"x\"\nlon = 1.0\n").weather.town, None);
